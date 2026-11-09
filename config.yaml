@@ -1,0 +1,89 @@
+# storypipe config. Paths are relative to this file.
+
+work_dir: work
+review_dir: review
+
+# Files or folders of gameplay footage (folders are scanned for .mp4/.mov/.mkv).
+footage:
+  - videos
+
+# Raw posts go in stories/. Rewritten 45-70s scripts go in scripts/ (format in CLAUDE.md).
+# `python -m storypipe batch` renders every script in scripts_dir that isn't in review/ yet.
+stories_dir: stories
+scripts_dir: scripts
+
+# Target video length in seconds; the voice stage warns when a script lands outside it.
+length:
+  min: 45
+  max: 70
+
+# Background music: files or folders (.mp3/.wav/.m4a/.aac/.flac/.ogg). One track is picked at random
+# per video, started at a random point, looped if too short. Leave the folder empty for no music.
+music:
+  paths:
+    - music
+  volume: 0.12          # relative to the voice (1.0 = same level)
+  fade_in: 1.0
+  fade_out: 2.0
+  # Attribution added to the post caption, keyed by file name. Tracks not listed get "Music: <file name>".
+  credits:
+    Batty_McFadden_-_Slower__Kevin_MacLeod_No_Copyright_Music.mp3: >-
+      Music: "Batty McFadden - Slower" by Kevin MacLeod (incompetech.com),
+      licensed under Creative Commons: By Attribution 4.0 (creativecommons.org/licenses/by/4.0/)
+
+tts:
+  backend: kokoro
+  voice: af_heart       # Kokoro voices: af_heart, af_bella, am_adam, am_michael, bf_emma, ...
+  speed: 1.1
+  title_pause: 0.4      # seconds of silence after the title
+  paragraph_pause: 0.15
+
+video:
+  width: 1080
+  height: 1920
+  fps: 30
+  crf: 20
+
+captions:
+  font: /System/Library/Fonts/Supplemental/Arial Black.ttf
+  size: 96
+  max_words: 3
+  color: "#FFFFFF"
+  highlight: "#FFE030"
+  stroke: 10
+  stroke_color: "#000000"
+  y: 0.62               # vertical center of captions as a fraction of height
+  uppercase: true
+
+# Spoken replacements, applied as whole words (case-insensitive).
+# Kokoro already spells out unknown acronyms (BSN -> "B S N"), so only list ones that should become words.
+abbreviations:
+  AITA: Am I the a-hole
+  WIBTA: Would I be the a-hole
+  AITAH: Am I the a-hole
+  NTA: not the a-hole
+  YTA: you're the a-hole
+  ESH: everyone sucks here
+  BF: boyfriend
+  GF: girlfriend
+  MIL: mother-in-law
+  FIL: father-in-law
+  SIL: sister-in-law
+  BIL: brother-in-law
+  DH: my husband
+  tbh: to be honest
+  idk: I don't know
+  ngl: not gonna lie
+  imo: in my opinion
+  rn: right now
+  smh: shaking my head
+  w/: with
+
+# Lines (Reddit flair) to drop if they appear on their own right after the title.
+flair:
+  - Not the A-hole
+  - Asshole
+  - Everyone Sucks
+  - No A-holes here
+  - Not enough info
+  - TL;DR
