@@ -1,0 +1,31 @@
+# environment / secrets
+.venv/
+.env
+__pycache__/
+.pytest_cache/
+.DS_Store
+
+# generated output
+work/
+review/
+
+# media (keep the folders, not the files)
+videos/*
+music/*
+!videos/.gitkeep
+!music/.gitkeep
+*.mp4
+*.mov
+*.mkv
+*.mp3
+*.wav
+*.m4a
+*.jpg
+*.png
+
+# story content (Reddit posts and rewritten scripts)
+stories/*
+scripts/*
+!stories/.gitkeep
+!scripts/.gitkeep
+sample_story.md

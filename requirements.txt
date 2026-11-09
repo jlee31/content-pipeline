@@ -1,0 +1,8 @@
+kokoro==0.9.4
+numpy==2.5.4
+pillow==13.0.0
+python-dotenv==1.2.4
+PyYAML==6.0.3
+requests==2.34.2
+soundfile==0.14.0
+pytest==9.2.0
