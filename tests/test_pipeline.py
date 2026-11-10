@@ -125,3 +125,85 @@ def test_plain_story_with_dashes_is_not_a_header(tmp_path):
     f.write_text("TIFU by x\nfirst line\n---\nmore")
     s = ingest.from_text(f)
     assert s["title"] == "TIFU by x" and s["hook"] is None and "---" in s["body"]
+
+
+def test_voice_alias_and_override():
+    from storypipe.voice import resolve_voice
+    assert resolve_voice(CFG, None) == CFG["tts"]["voice"]
+    assert resolve_voice(CFG, "Male") == CFG["tts"]["voices"]["male"]
+    assert resolve_voice(CFG, "am_fenrir") == "am_fenrir"
+
+
+def test_footage_pools_and_bg_header(tmp_path):
+    assert set(CFG["footage"]) >= {"default", "gta6"}
+    f = tmp_path / "x.md"
+    f.write_text("title: AITA for X?\nhook: h\nbg: gta6\n---\nBody.")
+    assert ingest.from_text(f)["bg"] == "gta6"
+
+
+def test_scan_marks_dead_seconds_and_picks_loud_peaks():
+    import numpy as np
+    from storypipe import scan
+    n = 120
+    motion, bright, loud = np.full(n, 5.0), np.full(n, 100.0), np.full(n, -30.0) + np.random.default_rng(0).normal(0, 1, n)
+    motion[0:20] = 0.1          # pause menu
+    loud[60] = loud[61] = -5     # explosion
+    loud[10] = 0                 # loud but in the menu -> ignored
+    s, dead = scan.score(motion, bright, loud)
+    assert dead[:20].all() and not dead[20:].any()
+    m = scan.pick_moments(s, top=3, pre=10, post=5, min_score=3)
+    assert len(m) == 1 and m[0]["start"] <= 60 <= m[0]["end"]
+
+
+def test_live_window_avoids_dead_stretch():
+    import random
+    from storypipe import scan
+    data = {"duration": 200, "dead": list(range(0, 150))}
+    for seed in range(5):
+        start = scan.live_window(data, 40, random.Random(seed))
+        assert start is not None and start >= 149
+    assert scan.live_window({"duration": 200, "dead": list(range(200))}, 40, random.Random(0)) is None
+
+
+def test_meme_parse(tmp_path):
+    from storypipe import meme
+    f = tmp_path / "jet.md"
+    f.write_text("clip: videos/gta6/a.mkv\nstart: 12:31.5\nend: 12:43.5\ncaption: when the cop says pull over\n"
+                 "speed: 1.5\n---\n2 | WAIT FOR IT\n3-7 | BRO\n")
+    m = meme.parse(f)
+    assert m["id"] == "jet" and m["start"] == 751.5 and m["duration"] == 8.0
+    assert m["title"] == "when the cop says pull over" and m["layout"] == "fit"
+    # first beat is cut off by the second; second is capped at the video end
+    assert m["beats"] == [(2.0, 3.0, "WAIT FOR IT"), (3.0, 7.0, "BRO")]
+    assert meme.seconds("1:02:03") == 3723
+
+
+def test_meme_cmd_fit_with_beats_and_game_audio(tmp_path):
+    from storypipe import meme
+    f = tmp_path / "m.md"
+    f.write_text("clip: a.mkv\nstart: 10\nend: 20\ncaption: hi\n---\n1 | YO\n")
+    cmd = meme.build_cmd(CFG, meme.parse(f), tmp_path, tmp_path / "o.mp4")
+    graph = cmd[cmd.index("-filter_complex") + 1]
+    assert "boxblur" in graph and "enable='between(t,1.000,3.000)'" in graph and "loudnorm" in graph
+    assert cmd[cmd.index("-map") + 1] == "[v1]" and (tmp_path / "caption.png").exists()
+
+
+
+def test_long_fast_script_headers(tmp_path):
+    from storypipe.voice import length_range
+    f = tmp_path / "x.md"
+    f.write_text("title: AITA for X?\nid: x-long\nspeed: 2\nlength: 90-150\n---\nBody.")
+    s = ingest.from_text(f)
+    assert s["id"] == "x-long" and s["speed"] == 2.0 and length_range(CFG, s) == [90.0, 150.0]
+    assert length_range(CFG, {"length": None}) == (CFG["length"]["min"], CFG["length"]["max"])
+
+
+def test_posted_ledger_skips_and_clears_review(tmp_path):
+    cfg = {"posted_file": tmp_path / "posted.txt", "review_dir": tmp_path}
+    (tmp_path / "a.mp4").write_text("")
+    (tmp_path / "a.txt").write_text("")
+    assert config.done(cfg, "a") and not config.done(cfg, "b")
+    assert config.mark_posted(cfg, ["a", "b"]) == ["a", "b"]
+    assert config.mark_posted(cfg, ["a"]) == []
+    assert not (tmp_path / "a.mp4").exists() and not (tmp_path / "a.txt").exists()
+    assert config.done(cfg, "a") and config.done(cfg, "b")

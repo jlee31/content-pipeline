@@ -4,11 +4,19 @@
   script|voice|bg|captions|card|render <id>  -> run one stage
   make <reddit-url> | make --text story.md | make <id>   -> every stage
   batch                                      -> make every script in scripts/ not rendered yet
+
+  scan [file|folder] [--force]               -> find good moments + dead seconds in recordings
+  peek <file> <start> <end>                  -> frame sheet of one stretch (to fine-tune a clip)
+  meme memes/<name>.md                       -> render one captioned clip
+  memes                                      -> render every meme in memes/ not rendered yet
+  cuts [file|folder]                         -> raw 16:9 clip of every scanned moment -> cuts/ (to edit yourself)
+  posted <id ...> | posted all               -> mark uploaded: delete from review/, never re-render
 """
 import argparse
 import time
+from pathlib import Path
 
-from storypipe import background, captions, card, clean, config, ingest, render, voice
+from storypipe import background, captions, card, clean, config, ingest, meme, render, scan, voice
 
 STAGES = {
     "script": clean.run,
@@ -32,13 +40,37 @@ def resolve(cfg, source, text):
 def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["add", "make", "batch", *STAGES])
-    p.add_argument("source", nargs="?", help="reddit URL or story id")
+    p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "posted"])
+    p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
+    p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
+    p.add_argument("--force", action="store_true", help="scan: rescan files already scanned")
     args = p.parse_args()
     cfg = config.load()
     if args.command == "batch":
         return batch(cfg)
+    if args.command == "scan":
+        return scan.run(cfg, args.source, force=args.force)
+    if args.command == "memes":
+        return meme.batch(cfg)
+    if args.command == "meme":
+        return meme.run(cfg, args.source)
+    if args.command == "cuts":
+        return scan.cuts(cfg, args.source)
+    if args.command == "posted":
+        ids = [args.source, *args.times] if args.source else []
+        if ids == ["all"]:
+            ids = sorted(f.stem for f in cfg["review_dir"].glob("*.mp4"))
+        if not ids:
+            p.error("posted <id ...> | posted all")
+        new = config.mark_posted(cfg, ids)
+        return print(f"posted: {len(new)} marked, review/ cleared for {', '.join(ids)}")
+    if args.command == "peek":
+        if not args.source or len(args.times) != 2:
+            p.error("peek <file> <start> <end>")
+        a, b = (meme.seconds(t) for t in args.times)
+        dest = cfg["work_dir"] / "scan" / "peek" / f"{Path(args.source).stem}_{scan.stamp(a)}-{scan.stamp(b)}.jpg"
+        return print(scan.contact_sheet(args.source, a, b, dest))
     if not args.source and not args.text:
         p.error("give a reddit URL, a story id, or --text FILE")
 
@@ -62,7 +94,7 @@ def make(cfg, story_id):
 
 def batch(cfg):
     files = sorted(f for f in cfg["scripts_dir"].glob("*") if f.suffix.lower() in {".md", ".txt"})
-    todo = [f for f in files if not (cfg["review_dir"] / f"{ingest.from_text(f)['id']}.mp4").exists()]
+    todo = [f for f in files if not config.done(cfg, ingest.from_text(f)["id"])]
     print(f"batch: {len(todo)} new of {len(files)} scripts in {cfg['scripts_dir']}")
     results = []
     for i, f in enumerate(todo, 1):
@@ -71,8 +103,9 @@ def batch(cfg):
             story_id = ingest.run(cfg, text=f)
             make(cfg, story_id)
             dur = config.read_json(cfg["work_dir"] / story_id / "words.json")["duration"]
-            ok = cfg["length"]["min"] <= dur <= cfg["length"]["max"]
-            results.append(f"  {'ok  ' if ok else 'LONG' if dur > cfg['length']['max'] else 'SHORT'} {dur:5.1f}s  {f.name}")
+            lo, hi = voice.length_range(cfg, config.read_json(cfg["work_dir"] / story_id / "story.json"))
+            ok = lo <= dur <= hi
+            results.append(f"  {'ok  ' if ok else 'LONG' if dur > hi else 'SHORT'} {dur:5.1f}s  {f.name}")
         except (Exception, SystemExit) as e:
             results.append(f"  FAIL         {f.name}: {e}")
     print("\nbatch done:\n" + "\n".join(results))
