@@ -14,7 +14,11 @@ def load(path=ROOT / "config.yaml"):
     cfg["review_dir"] = ROOT / cfg["review_dir"]
     cfg["stories_dir"] = ROOT / cfg["stories_dir"]
     cfg["scripts_dir"] = ROOT / cfg["scripts_dir"]
-    cfg["footage"] = [ROOT / p for p in cfg["footage"]]
+    cfg["memes_dir"] = ROOT / cfg["memes"]["dir"]
+    cfg["cuts_dir"] = ROOT / cfg.get("cuts_dir", "cuts")
+    cfg["posted_file"] = ROOT / cfg.get("posted_file", "posted.txt")
+    pools = cfg["footage"] if isinstance(cfg["footage"], dict) else {"default": cfg["footage"]}
+    cfg["footage"] = {name: [ROOT / p for p in paths] for name, paths in pools.items()}
     cfg["music"]["paths"] = [ROOT / p for p in cfg["music"]["paths"]]
     return cfg
 
@@ -24,6 +28,27 @@ def story_dir(cfg, story_id):
     if not d.exists():
         raise SystemExit(f"no story '{story_id}' in {cfg['work_dir']}")
     return d
+
+
+def posted(cfg):
+    """Ids already uploaded (and removed from review/), so batch/memes don't render them again."""
+    p = cfg["posted_file"]
+    return set(p.read_text().split()) if p.exists() else set()
+
+
+def done(cfg, item_id):
+    return item_id in posted(cfg) or (cfg["review_dir"] / f"{item_id}.mp4").exists()
+
+
+def mark_posted(cfg, ids):
+    """Add ids to posted.txt and delete their review/ files. Returns the ids marked."""
+    new = [i for i in ids if i not in posted(cfg)]
+    with cfg["posted_file"].open("a") as f:
+        f.writelines(f"{i}\n" for i in new)
+    for i in ids:
+        for ext in (".mp4", ".jpg", ".txt"):
+            (cfg["review_dir"] / f"{i}{ext}").unlink(missing_ok=True)
+    return new
 
 
 def read_json(path):

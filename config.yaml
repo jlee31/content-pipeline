@@ -2,10 +2,34 @@
 
 work_dir: work
 review_dir: review
+cuts_dir: cuts            # `cuts`: raw clips of every scanned moment, to edit yourself
+posted_file: posted.txt   # `posted <id>`: ids uploaded already; batch/memes skip them
 
-# Files or folders of gameplay footage (folders are scanned for .mp4/.mov/.mkv).
+# Pools of gameplay footage: files or folders (folders are scanned for .mp4/.mov/.mkv, not recursively).
+# A story script picks a pool with `bg: gta6`; otherwise `default`.
 footage:
-  - videos
+  default:              # Minecraft only for now; switch to gta6 once recordings are in
+    - "videos/Minecraft Parkour Gameplay No Copyright - Orbital - No Copyright Gameplay (1080p).mp4"
+  gta5:
+    - "videos/BEST GTA 5 MEGA RAMP No Copyright Gameplay for TIKTOK & YOUTUBE 4K 60fps 410 - Dope Gameplays (1080p).mp4"
+  gta6:
+    - videos/gta6       # OBS recordings go here
+
+# `python -m storypipe scan` finds loud/busy moments in recordings and marks dead seconds (menus, loading).
+scan:
+  top: 15               # candidate moments per recording
+  pre: 10               # seconds before the peak in each candidate window
+  post: 5               # seconds after
+
+# Captioned gameplay clips: one file per clip in memes/ (format in CLAUDE.md); `python -m storypipe memes`.
+memes:
+  dir: memes
+  tags: "#gta6 #gta #gtavi #gaming #fyp"
+  font: /System/Library/Fonts/Supplemental/Arial Bold.ttf   # top caption (black on white)
+  size: 64
+  beat_font: /System/Library/Fonts/Supplemental/Impact.ttf  # punchline text over the clip
+  beat_size: 120
+  loudness: -14         # LUFS for the game audio
 
 # Raw posts go in stories/. Rewritten 45-70s scripts go in scripts/ (format in CLAUDE.md).
 # `python -m storypipe batch` renders every script in scripts_dir that isn't in review/ yet.
@@ -20,8 +44,7 @@ length:
 # Background music: files or folders (.mp3/.wav/.m4a/.aac/.flac/.ogg). One track is picked at random
 # per video, started at a random point, looped if too short. Leave the folder empty for no music.
 music:
-  paths:
-    - music
+  paths: []            # off. To turn it back on: paths: [music]
   volume: 0.12          # relative to the voice (1.0 = same level)
   fade_in: 1.0
   fade_out: 2.0
@@ -33,8 +56,16 @@ music:
 
 tts:
   backend: kokoro
-  voice: af_heart       # Kokoro voices: af_heart, af_bella, am_adam, am_michael, bf_emma, ...
-  speed: 1.1
+  voice: af_heart       # default; Kokoro voices: af_heart, af_bella, am_michael, am_fenrir, am_puck, ...
+  voices:               # aliases a script can pick with `voice: male` / `voice: female`
+    female: af_heart
+    male: am_michael
+  speed: 1.1         # kokoro only
+  playback: 1.5       # narration sped up after TTS (pitch kept); a script can override with `speed:`
+  chatterbox:           # a script can pick it with `tts: chatterbox` (needs .venv-tts, see README)
+    exaggeration: 0.5     # 0.25-1: higher = more dramatic delivery
+    cfg_weight: 0.5       # lower = slower, more deliberate pacing
+    voice_prompt:         # optional: a 10s .wav to clone a voice from (default: built-in voice)
   title_pause: 0.4      # seconds of silence after the title
   paragraph_pause: 0.15
 

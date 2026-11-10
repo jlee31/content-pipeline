@@ -29,3 +29,16 @@ scripts/*
 !stories/.gitkeep
 !scripts/.gitkeep
 sample_story.md
+
+# captioned clips (meme scripts)
+memes/*
+!memes/.gitkeep
+!videos/gta6/
+videos/gta6/*
+!videos/gta6/.gitkeep
+
+.venv-tts/
+
+# uploaded ids, raw cuts
+posted.txt
+cuts/
