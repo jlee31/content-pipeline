@@ -7,4 +7,7 @@ def get_backend(cfg):
     if name == "kokoro":
         from storypipe.tts.kokoro_backend import KokoroBackend
         return KokoroBackend(cfg["tts"])
+    if name == "chatterbox":
+        from storypipe.tts.chatterbox_backend import ChatterboxBackend
+        return ChatterboxBackend(cfg["tts"])
     raise SystemExit(f"unknown tts backend '{name}'")
