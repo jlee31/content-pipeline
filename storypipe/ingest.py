@@ -81,7 +81,7 @@ def guess_subreddit(title):
     return TITLE_SUBREDDITS.get(first, "AskReddit")
 
 
-HEADER_KEYS = {"title", "hook", "part", "subreddit", "source"}
+HEADER_KEYS = {"title", "hook", "part", "subreddit", "source", "voice", "bg", "speed", "length", "id", "tts"}
 
 
 def parse_header(text):
@@ -107,7 +107,7 @@ def from_text(path):
         title = title.lstrip("# ").strip()
     part = fields.get("part")
     return {
-        "id": slugify(title) + (f"-p{part.split('/')[0].strip()}" if part else ""),
+        "id": fields.get("id") or slugify(title) + (f"-p{part.split('/')[0].strip()}" if part else ""),
         "source": "text",
         "url": None,
         "subreddit": fields.get("subreddit") or guess_subreddit(title),
@@ -118,6 +118,11 @@ def from_text(path):
         "hook": fields.get("hook"),
         "part": part,
         "original": fields.get("source"),
+        "voice": fields.get("voice"),
+        "bg": fields.get("bg"),
+        "tts": fields.get("tts"),
+        "speed": float(fields["speed"]) if fields.get("speed") else None,
+        "length": [float(x) for x in fields["length"].split("-")] if fields.get("length") else None,
         "body": body.strip(),
     }
 
