@@ -20,7 +20,13 @@ Goal: **views**. Retention is the metric — every script decision serves "does 
 ```
 title: <original Reddit title, verbatim — goes in the post caption>
 hook: <the opening line: shown on the Reddit card AND read aloud first>
+voice: male               # male | female (default) | any Kokoro voice name
 part: 1/2                 # only for multi-part stories
+bg: gta6                  # footage pool from config.yaml; omit for `default`
+speed: 2                  # optional: override the default 1.5x narration speed-up (pitch kept)
+length: 60-180            # long version only: seconds range instead of 45–70
+id: <stem>-long-15x       # needed when two scripts share a title, or they overwrite each other
+tts: chatterbox           # optional: other TTS backend (default kokoro)
 source: stories/<file>.md
 ---
 <body paragraphs, blank line between them>
@@ -30,8 +36,9 @@ source: stories/<file>.md
 
 ## Writing the script
 
-**Length:** 140–195 words total (hook + body + question); aim for ~165. Measured: 186 words in 10 paragraphs
-rendered at 64.5s (~2.9 words/sec including pauses). More paragraphs = more pauses = longer.
+**Length:** narration plays at 1.5x by default (`tts.playback` in config.yaml). 210–320 words total
+(hook + body + question); aim for ~270. Measured at 1.5x: 524 words rendered at 113.3s (~4.6 words/sec
+including pauses). More paragraphs = more pauses = longer.
 Count with `wc -w` before rendering.
 
 **Hook (most important line):** the viewer decides in 1–2 seconds. Lead with the most shocking, specific
@@ -50,26 +57,82 @@ Write 5 candidates in your head, pick the strongest. Under ~20 words.
   "nursing school" instead of "BSN"). The pipeline already expands AITA/BF/MIL/(23F)-style shorthand.
 - No emojis, no markdown, no parentheses.
 
+**Voice:** match the narrator. Set `voice: male` when the poster is a man or reads like one ("my wife",
+"my girlfriend", "one of my buddies", (25M)). Leave it out for women and neutral stories. The male voice
+(am_michael) reads ~8% slower, so keep male scripts at or under ~300 words.
+
 **Ending:** one short question that makes people comment and pick a side ("So… am I the a-hole?",
 "Would you have taken her in?"). If it can loop naturally into the hook, even better.
 
-**Multi-part:** only if cutting to ~195 words would gut the story. Each part 45–70s on its own. End part 1 on
+**Multi-part:** only if cutting to ~320 words would gut the story. Each part 45–70s on its own. End part 1 on
 a cliffhanger mid-escalation ("And that's when my mom showed up at my work."), no ending question. Part 2+
 opens with a one-line recap as its hook.
 
 **Skip and tell the user** if a story is about real tragedy happening right now, targets an identifiable
 private person, or is sexual/graphic — don't render it.
 
+**Long version** (when asked): keep most of the story, ~500–550 words (≈115s at 1.5x), `length: 60-180`,
+its own `id:`. Same hook/ending rules; trim only filler.
+
+**Background:** once `videos/gta6/` has recordings, set `bg: gta6` on every new story script.
+
+## GTA 6 clips (captioned memes)
+
+When the user adds OBS recordings to `videos/gta6/` (or Replay Buffer clips to `videos/gta6/clips/`):
+
+1. `.venv/bin/python -m storypipe scan videos/gta6` (and `videos/gta6/clips`). Each recording gets
+   `work/scan/<stem>.json` + `work/scan/<stem>/mNN_<time>.jpg` frame sheets of its loudest/busiest moments.
+   About 3 minutes per hour of 1080p footage. The scan also marks menus/loading screens so story
+   backgrounds skip them.
+2. Look at every sheet (Read the .jpg). Keep only moments with a clear payoff: crash, ragdoll, explosion,
+   near miss, police chaos, NPC doing something dumb, a stunt landing. Skip ones that are just driving.
+3. Tighten each keeper with `peek <file> <start> <end>` (8 frames; zoom into a few seconds to find the
+   exact payoff frame). Start 1–3 seconds before the payoff starts building, end ~1.5s after it lands.
+   **8–20 seconds.** No dead lead-in: something must be moving in the first second.
+4. Write `memes/<short-name>.md`:
+
+```
+clip: videos/gta6/<file>.mkv
+start: 12:31.5
+end: 12:44
+caption: <top caption, black on white>
+layout: fit               # fit (default): gameplay band + caption box | crop: full-screen
+zoom: 1.25                # fit only, 1–1.5: bigger gameplay, crops the sides
+speed: 1                  # 0.5–2; 0.5 for a slow-mo payoff clip
+audio: game               # game (default) | music | both
+title: <post text; defaults to the caption>
+---
+1.5 | WAIT FOR IT         # optional punchline text at 1.5s (output time), shown 2s
+9-11 | NAILED IT          # or a start-end range
+```
+
+5. `.venv/bin/python -m storypipe memes` renders every meme not in `review/` or `posted.txt` yet.
+6. Also run `cuts videos/gta6` so the user gets raw clips of every moment to edit themselves.
+
+**Captions:** a relatable setup the clip "answers", lowercase, under ~15 words. Formats that work:
+"me when…", "POV: …", "when the … says …", "nobody: / me: …", "my … after …". The joke is the
+contrast between the caption and the gameplay; never just describe what happens. Write 5, pick the best.
+Beats: at most 2, 1–3 words, ALL CAPS, timed right before or on the payoff ("WAIT FOR IT", "BRO", "NAH").
+Several memes can use the same moment with different captions; give each its own file.
+No real people's names, no slurs, nothing about real tragedies.
+
 ## Commands
 
 - `.venv/bin/python -m storypipe batch` — render all new scripts
 - `.venv/bin/python -m storypipe make --text scripts/<file>.md` — one script
 - Single stages: `script|voice|bg|captions|card|render <id>` (ids are in `work/`); `bg <id>` re-rolls footage/music
+- `scan [file|folder] [--force]` — find moments in recordings; `peek <file> <start> <end>` — one frame sheet
+- `memes` — render all new memes; `meme memes/<name>.md` — one
+- `cuts [file|folder]` — raw 16:9 clip (15s, source quality) of every scanned moment -> `cuts/<stem>/`,
+  for the user to edit in Palmier Pro
+- `posted <id ...>` | `posted all` — user uploaded these: deletes their `review/` files and adds the ids to
+  `posted.txt` so `batch`/`memes` never re-render them. Tell the user to use this instead of deleting review files.
 - Tests: `.venv/bin/python -m pytest -q tests`
 
 ## Layout
 
-- `stories/` raw posts (user's) · `scripts/` rewritten scripts (yours) · `videos/` gameplay · `music/` tracks
-- `review/<id>.mp4|.jpg|.txt` finished video, thumbnail, post caption (includes required music credits)
+- `stories/` raw posts (user's) · `scripts/` rewritten scripts (yours) · `memes/` meme clips (yours) ·
+  `videos/` gameplay (`videos/gta6/` = OBS recordings) · `music/` tracks
+- `review/<id>.mp4|.jpg|.txt` finished video, thumbnail, post caption (includes required music credits) · `posted.txt` already uploaded · `cuts/` raw clips
 - `config.yaml` voice, speed, captions, music volume + credits, length target
 - Homebrew ffmpeg has no libass: captions are Pillow PNGs overlaid via the concat demuxer, not `.ass`.
