@@ -22,10 +22,12 @@ def collect(paths, exts):
     return files
 
 
-def footage_files(cfg):
-    files = collect(cfg["footage"], VIDEO_EXTS)
+def footage_files(cfg, pool="default"):
+    if pool not in cfg["footage"]:
+        raise SystemExit(f"no footage pool '{pool}'; pools in config.yaml: {', '.join(cfg['footage'])}")
+    files = collect(cfg["footage"][pool], VIDEO_EXTS)
     if not files:
-        raise SystemExit("no footage found; check 'footage' in config.yaml")
+        raise SystemExit(f"no footage in pool '{pool}'; check 'footage' in config.yaml")
     return files
 
 
@@ -38,13 +40,18 @@ def probe_duration(path):
 
 
 def run(cfg, d):
+    from storypipe import scan  # scan imports this module
+
     need = read_json(d / "words.json")["duration"]
-    candidates = [(f, probe_duration(f)) for f in footage_files(cfg)]
+    pool = read_json(d / "story.json").get("bg") or "default"
+    candidates = [(f, probe_duration(f)) for f in footage_files(cfg, pool)]
     candidates = [(f, dur) for f, dur in candidates if dur > need + 10]
     if not candidates:
-        raise SystemExit(f"no footage file is longer than the narration ({need:.0f}s)")
+        raise SystemExit(f"no footage file in pool '{pool}' is longer than the narration ({need:.0f}s)")
     f, dur = random.choice(candidates)
-    start = round(random.uniform(5, dur - need - 5), 2)
+    # scanned recordings: avoid pause menus / loading screens
+    data = scan.load(cfg, f)
+    start = (data and scan.live_window(data, need, random)) or round(random.uniform(5, dur - need - 5), 2)
     music = pick_music(cfg)
     write_json(d / "bg.json", {"file": str(f), "start": start, "duration": need, "music": music})
     print(f"background: {f.name} @ {start:.1f}s for {need:.1f}s")
