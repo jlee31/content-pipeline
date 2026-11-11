@@ -113,7 +113,7 @@ So am I the a-hole for paying for two sandwiches?
 
 ```
 title: My manager wrote me up for being 4 minutes late, so I started leaving at exactly 5:00
-hook: My manager said if I wasn't at my desk by nine on the dot I'd be written up. So I started leaving at five on the dot.
+hook: My manager wrote me up for being four minutes late. So I started leaving at exactly five, mid-call.
 voice: male
 source: original
 ---
