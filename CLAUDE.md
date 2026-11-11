@@ -36,6 +36,9 @@ source: stories/<file>.md
 
 ## Writing the script
 
+Read `WRITING.md` first: voice, sentence, show-don't-tell and never-list rules, plus a sample. The rules
+below are the format and length constraints.
+
 **Length:** narration plays at 1.5x by default (`tts.playback` in config.yaml). 210–320 words total
 (hook + body + question); aim for ~270. Measured at 1.5x: 524 words rendered at 113.3s (~4.6 words/sec
 including pauses). More paragraphs = more pauses = longer.
