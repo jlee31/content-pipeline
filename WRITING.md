@@ -13,6 +13,17 @@ narrator, spoken aloud at 1.5x, over gameplay. Everything below serves one thing
 - The narrator doesn't admit the soft feelings out loud. Let them leak through what they notice and what
   they do, never through "I felt hurt".
 
+## Length by playback speed
+
+Measured on real renders (female voice; male reads ~8% slower, so take ~8% fewer words):
+
+| `speed:` | words/sec | 45s | 60s (aim) | 70s |
+| --- | --- | --- | --- | --- |
+| 1.5 (default) | ~4.7 | 210 | 280 | 320 |
+| 2 | ~6.4 | 290 | 380 | 450 |
+
+A "full" 60-second story at 2x is ~380–400 words: ten to twelve short paragraphs, not six.
+
 ## Sentences (it's read by TTS)
 
 - Short. One idea per sentence. Fragments are fine. "Fourteen hundred dollars. For the sandwiches."
@@ -109,29 +120,36 @@ I left the ten on the table. It's probably still there, or in the bin with the p
 So am I the a-hole for paying for two sandwiches?
 ```
 
-### Sample 2: malicious compliance, full ~60s
+### Sample 2: malicious compliance, full 60s at 2x
+
+At 2x playback a full minute needs ~380-400 words (measured: 547 words = 85s at 2x, ~6.4 words/sec).
 
 ```
 title: My manager wrote me up for being 4 minutes late, so I started leaving at exactly 5:00
 hook: My manager wrote me up for being four minutes late. So I started leaving at exactly five, mid-call.
 voice: male
+speed: 2
 source: original
 ---
-I'd been there four years. Never missed a deadline. Then we got a new manager, Craig, who bought a badge scanner and a whiteboard that said ACCOUNTABILITY in capital letters.
+I'd been there four years. Never missed a deadline, never asked for a raise, fixed everyone's printer. Then we got a new manager, Craig, who bought a badge scanner and a whiteboard that said ACCOUNTABILITY in capital letters.
 
-He pulled me into the glass office over being at my desk at 9:04. Four minutes. I'd been in the building since 8:40, in the kitchen, fixing the printer he'd jammed. He didn't ask. He slid a write-up across the table and tapped where I should sign.
+He pulled me into the glass office over being at my desk at 9:04. Four minutes. I'd been in the building since 8:40, in the kitchen, un-jamming the printer he'd jammed. He didn't ask. He slid a write-up across the table and tapped where I should sign. The pen was chained to the desk like at a bank.
 
-So I read the handbook. All of it. On the clock.
+So I read the handbook. All forty pages. On the clock.
 
-Next morning I was in my chair at 8:59. At five I stood up mid-sentence on a client call, said "my shift's over," and put the phone down. Craig's head came up over the partition like a meerkat.
+Turns out my contract says nine to five, a thirty minute lunch, and that company devices are for company hours. Nothing about Friday reports. Nothing about printers.
 
-By Thursday I'd stopped answering his texts after five. Stopped covering the Friday reports that were, technically, his. Stopped fixing the printer. It jammed on Monday. It stayed jammed.
+Next morning I was in my chair at 8:59. At five I stood up mid-sentence on a client call, said "my shift's over, Craig will take it from here," and put the phone down on his desk. His head came up over the partition like a meerkat.
 
-The client called Craig's boss, not Craig. Asked why the only person who knew their account had hung up on them. Craig said I had an attitude problem. His boss asked him to forward the write-up.
+By Thursday I'd stopped answering his texts after five. Stopped covering the Friday reports, which were, technically, his. Stopped fixing the printer. It jammed on Monday. It stayed jammed. People started walking to the third floor to print, and they walked past his office to do it.
 
-Then he asked for the badge logs. All of them. Craig's average arrival time, it turned out, was 9:37.
+Two guys from accounts started leaving at five too. Nobody said anything. We'd just all stand up at once like a flock of birds.
 
-The whiteboard's gone. Craig is "working from home for a bit." I still leave at five on the dot. Yesterday his boss walked past my desk at 4:58, looked at the clock, and said "fair."
+The client called Craig's boss, not Craig. Asked why the only person who knew their account had hung up on them, and why the Friday numbers were two weeks late. Craig said I had an attitude problem. His boss asked him to forward the write-up.
+
+Then he asked for the badge logs. All of them. Everyone's. Craig's average arrival time, it turned out, was 9:37. On Fridays, 10:15.
+
+The whiteboard's gone. Craig is "working from home for a bit." The printer works again. I still leave at five on the dot, and so does half the floor. Yesterday his boss walked past my desk at 4:58, looked at the clock, looked at me, and said "fair."
 
 Would you have gone back to staying late?
 ```
