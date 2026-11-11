@@ -46,6 +46,25 @@ narrator, spoken aloud at 1.5x, over gameplay. Everything below serves one thing
 - Exposition in the first line. The hook starts mid-motion or on one vivid specific.
 - Clichés and idioms. If you've heard the phrase before, replace it with what actually happened.
 
+## Formats that work on Shorts (not just AITA)
+
+Each has a shape the audience already knows; the hook names the format in the first line without saying it.
+
+| Format | Hook leads with | Where the payoff goes |
+| --- | --- | --- |
+| **AITA / judge me** | the thing I did that sounds bad | the detail that complicates it; end on the question |
+| **Malicious compliance** | the unreasonable rule, quoted | the rule-maker suffering from their own rule, last 10s |
+| **Petty / pro revenge** | what they did to me, with a number | the plan landing; one line of their reaction |
+| **Entitled parent / Karen** | the demand, in public | a bystander or employee shutting it down |
+| **TIFU** | the one dumb decision | each paragraph makes it worse; the final cost |
+| **Workplace / boss** | the boss's line | HR, the client, or the boss's boss finding out |
+| **Wedding / family drama** | the ultimatum | who showed up, who didn't |
+| **Caught cheating** | the receipt (text, photo, bank line) | the confrontation; nothing explicit |
+| **Creepy encounter** | the first wrong detail | the moment they got out; never a real recent crime |
+
+Revenge and compliance stories end on the consequence, then a short question ("Too far?", "Would you
+have stayed late?"). The question is still required: it's what makes people comment.
+
 ## Shape
 
 1. **Hook**: the most specific, shocking detail, in motion. Under 20 words. Numbers and stakes.
@@ -88,4 +107,31 @@ I don't know if that's true. She knows I don't know. That's the whole point of s
 I left the ten on the table. It's probably still there, or in the bin with the paper plates. She's texted me the invoice every morning since. Same photo. No words.
 
 So am I the a-hole for paying for two sandwiches?
+```
+
+### Sample 2: malicious compliance, full ~60s
+
+```
+title: My manager wrote me up for being 4 minutes late, so I started leaving at exactly 5:00
+hook: My manager said if I wasn't at my desk by nine on the dot I'd be written up. So I started leaving at five on the dot.
+voice: male
+source: original
+---
+I'd been there four years. Never missed a deadline. Then we got a new manager, Craig, who bought a badge scanner and a whiteboard that said ACCOUNTABILITY in capital letters.
+
+He pulled me into the glass office over being at my desk at 9:04. Four minutes. I'd been in the building since 8:40, in the kitchen, fixing the printer he'd jammed. He didn't ask. He slid a write-up across the table and tapped where I should sign.
+
+So I read the handbook. All of it. On the clock.
+
+Next morning I was in my chair at 8:59. At five I stood up mid-sentence on a client call, said "my shift's over," and put the phone down. Craig's head came up over the partition like a meerkat.
+
+By Thursday I'd stopped answering his texts after five. Stopped covering the Friday reports that were, technically, his. Stopped fixing the printer. It jammed on Monday. It stayed jammed.
+
+The client called Craig's boss, not Craig. Asked why the only person who knew their account had hung up on them. Craig said I had an attitude problem. His boss asked him to forward the write-up.
+
+Then he asked for the badge logs. All of them. Craig's average arrival time, it turned out, was 9:37.
+
+The whiteboard's gone. Craig is "working from home for a bit." I still leave at five on the dot. Yesterday his boss walked past my desk at 4:58, looked at the clock, and said "fair."
+
+Would you have gone back to staying late?
 ```
