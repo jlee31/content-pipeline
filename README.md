@@ -107,3 +107,15 @@ Memes: `memes/<name>.md` names a clip, in/out times, a top caption, and optional
 ## Notes
 
 - Homebrew's ffmpeg has no libass, so captions are drawn with Pillow and overlaid instead of using an `.ass` file.
+
+## Reddit API credentials (for `fetch` and URL ingest)
+
+Reddit blocks anonymous listing requests, so `fetch` needs a free app-only token:
+
+1. Open https://www.reddit.com/prefs/apps → **create another app** → type **script**, redirect URI `http://localhost`.
+2. Put the id (under the app name) and secret in `.env`:
+   ```
+   REDDIT_CLIENT_ID=...
+   REDDIT_CLIENT_SECRET=...
+   ```
+3. `.venv/bin/python -m storypipe fetch 5`

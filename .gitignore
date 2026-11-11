@@ -42,3 +42,6 @@ videos/gta6/*
 # uploaded ids, raw cuts
 posted.txt
 cuts/
+
+# storydesk binary
+desk/storydesk

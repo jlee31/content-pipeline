@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from storypipe import background, captions, card, clean, config, ingest, meme, render, scan, voice
+from storypipe import agent, fetch
 
 STAGES = {
     "script": clean.run,
@@ -40,7 +41,8 @@ def resolve(cfg, source, text):
 def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "posted"])
+    p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "posted",
+                                       "fetch", "auto"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
@@ -49,6 +51,10 @@ def main():
     cfg = config.load()
     if args.command == "batch":
         return batch(cfg)
+    if args.command == "fetch":
+        return fetch.run(cfg, args.source)
+    if args.command == "auto":
+        return agent.run(cfg, args.source)
     if args.command == "scan":
         return scan.run(cfg, args.source, force=args.force)
     if args.command == "memes":

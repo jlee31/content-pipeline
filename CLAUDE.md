@@ -118,6 +118,13 @@ No real people's names, no slurs, nothing about real tragedies.
 
 ## Commands
 
+- `fetch [n]` — pull top Reddit self-posts (subreddits in `config.yaml` → `fetch:`), score them, write the best
+  `n` into `stories/<MMDD>-NN.md`; picks are remembered in `work/seen.json`
+- `auto [n]` — for each story without a script, run headless Claude Code (`claude -p`, your login) to write,
+  render and fix it per this file until it's 45–70s; transcripts in `work/agent/<stem>.log`
+- `storydesk` (Go app in `desk/`, installed to `~/go/bin`) — terminal UI over all of this: story list with rule
+  checks, `F` fetch, `a` auto, `w` write, `f` fix, `b` batch, `p` posted. Reinstall after changes:
+  `cd desk && go install -ldflags "-X main.defaultRoot=$(cd .. && pwd)" .`
 - `.venv/bin/python -m storypipe batch` — render all new scripts
 - `.venv/bin/python -m storypipe make --text scripts/<file>.md` — one script
 - Single stages: `script|voice|bg|captions|card|render <id>` (ids are in `work/`); `bg <id>` re-rolls footage/music

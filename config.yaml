@@ -118,3 +118,15 @@ flair:
   - No A-holes here
   - Not enough info
   - TL;DR
+
+fetch:                      # `fetch [n]`: top Reddit self-posts -> stories/<MMDD>-NN.md; picks remembered in work/seen.json
+  subreddits: [AITAH, AmItheAsshole, tifu, TrueOffMyChest, pettyrevenge, MaliciousCompliance]
+  time: day                 # top of: hour | day | week | month
+  per_subreddit: 50
+  min_words: 150
+  max_words: 2500
+  picks: 5                  # how many stories to write per run
+
+auto:                       # `auto [n]`: headless Claude Code writes + renders each story without a script
+  timeout_min: 30           # per story
+  # model: claude-sonnet-5-5   # default: your Claude Code default model

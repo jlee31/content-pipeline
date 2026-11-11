@@ -1,0 +1,84 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// Scripts are written by headless Claude Code (`claude -p`) run in the project, so it reads CLAUDE.md's
+// script rules and uses the person's existing login. It returns text only; this program writes the file.
+
+const outputRules = `Output ONLY the finished script file, starting with "title:". No code fences, no commentary.
+If CLAUDE.md says this story must be skipped, output exactly "SKIP: <reason>" instead.
+If it truly needs multiple parts, output exactly "SKIP: needs multi-part".`
+
+func runClaude(root, prompt string) (string, error) {
+	args := []string{"-p", prompt, "--output-format", "text", "--tools", ""}
+	if m := os.Getenv("STORYDESK_MODEL"); m != "" {
+		args = append(args, "--model", m)
+	}
+	cmd := exec.Command("claude", args...)
+	cmd.Dir = root
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("claude: %v %s", err, strings.TrimSpace(errb.String()))
+	}
+	text := strings.TrimSpace(out.String())
+	text = strings.TrimPrefix(strings.TrimPrefix(text, "```markdown"), "```")
+	return strings.TrimSpace(strings.TrimSuffix(text, "```")), nil
+}
+
+// draft asks for a script, then re-asks up to twice while the word-count estimate is out of range.
+// It returns the file it wrote, or a skip reason.
+func draft(root, stem, script, prompt string, log func(string)) (file, skip string, err error) {
+	story, err := os.ReadFile(filepath.Join(root, "stories", stem+".md"))
+	if err != nil {
+		return "", "", err
+	}
+	if script == "" {
+		script = stem + ".md"
+	}
+	for attempt := 1; attempt <= 3; attempt++ {
+		text, err := runClaude(root, prompt)
+		if err != nil {
+			return "", "", err
+		}
+		if strings.HasPrefix(text, "SKIP:") {
+			return "", strings.TrimSpace(strings.TrimPrefix(text, "SKIP:")), nil
+		}
+		if !strings.HasPrefix(text, "title:") {
+			return "", "", fmt.Errorf("claude didn't return a script: %.80q", text)
+		}
+		r := Row{Stem: stem}
+		checkScript(&r, text, string(story), false)
+		log(fmt.Sprintf("%s: draft %d, %d words, ~%ds", stem, attempt, r.Words, r.Estimate))
+		if (r.Estimate >= r.Lo && r.Estimate <= r.Hi) || attempt == 3 {
+			return script, "", os.WriteFile(filepath.Join(root, "scripts", script), []byte(text+"\n"), 0o644)
+		}
+		dir := "shorter: cut filler"
+		if r.Estimate < r.Lo {
+			dir = "longer: restore story detail you cut (never invent events)"
+		}
+		prompt = fmt.Sprintf("This storypipe script is %d words, about %ds; it must be %d-%ds. Rewrite it %s. Keep the rules in CLAUDE.md.\n\n%s\n\nScript:\n%s",
+			r.Words, r.Estimate, r.Lo, r.Hi, dir, outputRules, text)
+	}
+	return "", "", nil
+}
+
+func newPrompt(root, stem string) string {
+	story, _ := os.ReadFile(filepath.Join(root, "stories", stem+".md"))
+	return fmt.Sprintf("Write the storypipe script for stories/%s.md, following CLAUDE.md's \"Writing the script\" and \"Script file format\" rules exactly (source: stories/%s.md).\n\n%s\n\nStory:\n%s",
+		stem, stem, outputRules, story)
+}
+
+func revisePrompt(root string, r Row, instruction string) string {
+	script, _ := os.ReadFile(filepath.Join(root, "scripts", r.Script))
+	story, _ := os.ReadFile(filepath.Join(root, "stories", r.Stem+".md"))
+	return fmt.Sprintf("Revise this storypipe script per CLAUDE.md's rules. %s\nKeep every header field unless the change needs it.\n\n%s\n\nOriginal story:\n%s\n\nCurrent script:\n%s",
+		instruction, outputRules, story, script)
+}

@@ -1,0 +1,59 @@
+from storypipe import agent, config, fetch
+
+CFG = config.load()
+
+
+def post(**kw):
+    base = {"id": "abc", "title": "AITA for refusing to pay my sister's $3,000 wedding bill?", "subreddit": "AITAH",
+            "permalink": "/r/AITAH/comments/abc/x/", "score": 800, "num_comments": 400, "over_18": False,
+            "stickied": False, "selftext": " ".join(["I told her no and she screamed at me."] * 60)}
+    return {**base, **kw}
+
+
+def test_score_prefers_conflict_with_stakes_over_bland():
+    bland = post(title="Nice day at the park", selftext=" ".join(["We walked around and it was pleasant."] * 60),
+                 score=800, num_comments=20)
+    assert fetch.score(post()) > fetch.score(bland) + 2
+
+
+def test_usable_filters():
+    fc = fetch.settings(CFG)
+    assert fetch.usable(post(), fc)
+    assert not fetch.usable(post(over_18=True), fc)
+    assert not fetch.usable(post(selftext="[removed]"), fc)
+    assert not fetch.usable(post(selftext="too short"), fc)
+
+
+def test_run_writes_stories_and_remembers_them(tmp_path, monkeypatch):
+    cfg = {**CFG, "stories_dir": tmp_path / "stories", "work_dir": tmp_path / "work",
+           "fetch": {"subreddits": ["AITAH"], "picks": 2}}
+    posts = [post(id="a", score=100), post(id="b", score=900, title="My husband hid $40k. AITA?"), post(id="c", score=50)]
+    monkeypatch.setattr(fetch, "listing", lambda sub, t, limit: posts)
+
+    written = fetch.run(cfg)
+    assert [p.name[-5:] for p in written] == ["01.md", "02.md"]
+    first = written[0].read_text().splitlines()
+    assert first[0].startswith("My husband hid $40k")  # highest score first, title on line 1
+    assert len(first) >= 2
+
+    # second run skips what was picked and keeps numbering going
+    written2 = fetch.run(cfg)
+    assert [p.name[-5:] for p in written2] == ["03.md"]
+    seen = config.read_json(cfg["work_dir"] / "seen.json")
+    assert set(seen) == {"a", "b", "c"}
+
+
+def test_pending_matches_desk_rule(tmp_path):
+    cfg = {**CFG, "stories_dir": tmp_path / "stories", "scripts_dir": tmp_path / "scripts"}
+    for d in ("stories", "scripts"):
+        (tmp_path / d).mkdir()
+    for name in ("1111-01.md", "1111-02.md", "1111-03.md"):
+        (tmp_path / "stories" / name).write_text("t\nbody\n")
+    (tmp_path / "scripts" / "1111-01.md").write_text("title: x\n---\nbody")
+    (tmp_path / "scripts" / "1111-02-p1.md").write_text("title: x\n---\nbody")
+    assert [s.name for s in agent.pending(cfg)] == ["1111-03.md"]
+
+
+def test_parse_results():
+    text = "blah\nRESULT: my-story 58.3s\nSKIPPED: graphic\nnot a result"
+    assert agent.parse_results(text) == [("RESULT", "my-story 58.3s"), ("SKIPPED", "graphic")]
