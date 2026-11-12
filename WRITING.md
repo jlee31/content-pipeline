@@ -4,6 +4,27 @@ Applies to every script in `scripts/` and to any original story written for the 
 the format and length rules in `CLAUDE.md`. The medium is a 45–70 second first-person voiceover: one
 narrator, spoken aloud at 1.5x, over gameplay. Everything below serves one thing: the viewer keeps watching.
 
+## Sound like a real person, not a writer
+
+The viewer has to believe a real person typed this at 1am. Polished prose breaks that. Real posts have:
+
+- **A life around the event.** Age, who they live with, how long at the job, who the people are to them,
+  and why this one particular thing mattered ("I took this job because it's eight minutes from her
+  school"). Two or three paragraphs of this before anything happens is the build-up; it's what makes the
+  payoff land. Cut the context that doesn't raise the stakes, keep the context that does.
+- **A before and an after.** How things were (the old manager who didn't care when you showed up), then
+  the change. The story is the gap between them.
+- **Stakes that are personal, not plot.** Not "he was unfair" but "I was doing drop-off alone that week."
+- **Admissions.** "I signed it. I don't know why." "My hands were shaking in the car." "I'm not a
+  confrontational person." Real people confess small weaknesses; writers don't.
+- **Doubt at the end.** Someone in their life disagrees with them ("my ex thinks I should apologise").
+  The narrator half-agrees. That's where the question comes from.
+- **Plain comparisons or none.** "He looked up over the wall" not "like a meerkat". A clever image reads
+  as written. One per story at most, and make it something a normal person would say.
+- **Loose edges.** "Some background." "By the way." "Honestly." One slightly-too-long sentence. A detail
+  that doesn't pay off. Not many, but a few, or it reads like a script.
+- **Time words.** "In March." "Three weeks running." "That night." Real stories happen on a calendar.
+
 ## Voice
 
 - One narrator, first person, guarded and a little sharp-tongued. They tell it like they're still annoyed.
@@ -79,12 +100,14 @@ have stayed late?"). The question is still required: it's what makes people comm
 ## Shape
 
 1. **Hook**: the most specific, shocking detail, in motion. Under 20 words. Numbers and stakes.
-2. **Where we are**: one or two sentences, grounded in a place and a sound.
+2. **Build-up**: two or three short paragraphs of life and context: who the narrator is, how things were
+   before, why this matters to them. Then the change ("Dana left in March. We got Craig.").
 3. **Escalation**: each paragraph raises it. The other person's worst line lands around two-thirds in.
 4. **The turn**: one quiet detail that complicates things and that the narrator can't quite dismiss.
-5. **Open ending**: a one-line question the viewer has to pick a side on. Don't answer it.
+5. **Doubt + open ending**: someone disagrees with the narrator; one-line question the viewer has to
+   pick a side on. Don't answer it.
 
-Six to nine paragraphs. Save the best line for late.
+Eight to twelve paragraphs at 2x, six to nine at 1.5x. Save the best line for late.
 
 ## Hard limits
 
@@ -120,36 +143,38 @@ I left the ten on the table. It's probably still there, or in the bin with the p
 So am I the a-hole for paying for two sandwiches?
 ```
 
-### Sample 2: malicious compliance, full 60s at 2x
+### Sample 2: malicious compliance, full 60s at 2x, written like a real poster
 
 At 2x playback a full minute needs ~380-400 words (measured: 547 words = 85s at 2x, ~6.4 words/sec).
 
 ```
-title: My manager wrote me up for being 4 minutes late, so I started leaving at exactly 5:00
-hook: My manager wrote me up for being four minutes late. So I started leaving at exactly five, mid-call.
+title: My manager wrote me up for being 4 minutes late the week my daughter had strep. Now I leave at exactly 5.
+hook: My manager wrote me up for being four minutes late while my kid had strep. Now I leave at exactly five.
 voice: male
 speed: 2
 source: original
 ---
-I'd been there four years. Never missed a deadline, never asked for a raise, fixed everyone's printer. Then we got a new manager, Craig, who bought a badge scanner and a whiteboard that said ACCOUNTABILITY in capital letters.
+Some background. I'm 34, divorced, I have my daughter half the week. I took this job four years ago because it's eight minutes from her school, and my old manager Dana didn't care when I showed up as long as the work got done. And it got done. I was the guy who stayed till seven fixing the Friday reports nobody else understood.
 
-He pulled me into the glass office over being at my desk at 9:04. Four minutes. I'd been in the building since 8:40, in the kitchen, un-jamming the printer he'd jammed. He didn't ask. He slid a write-up across the table and tapped where I should sign. The pen was chained to the desk like at a bank.
+Dana left in March. We got Craig.
 
-So I read the handbook. All forty pages. On the clock.
+Craig is maybe 28, came from a bigger company, and the first thing he did was put a whiteboard by the kitchen that said ACCOUNTABILITY. I should have paid more attention.
 
-Turns out my contract says nine to five, a thirty minute lunch, and that company devices are for company hours. Nothing about Friday reports. Nothing about printers.
+The week my daughter had strep I was doing drop-off alone, pharmacy runs, the whole thing. One morning I badged in at 9:04. Four minutes. I'd been up since five. He called me into his office and slid a written warning across the desk. Didn't ask if everything was okay. Didn't ask anything. Just tapped where to sign.
 
-Next morning I was in my chair at 8:59. At five I stood up mid-sentence on a client call, said "my shift's over, Craig will take it from here," and put the phone down on his desk. His head came up over the partition like a meerkat.
+I signed it. I don't know why. I think I was just tired.
 
-By Thursday I'd stopped answering his texts after five. Stopped covering the Friday reports, which were, technically, his. Stopped fixing the printer. It jammed on Monday. It stayed jammed. People started walking to the third floor to print, and they walked past his office to do it.
+That night I read my actual contract for the first time. Nine to five, thirty minute lunch, that's it. Nothing about staying late. Nothing about Friday reports.
 
-Two guys from accounts started leaving at five too. Nobody said anything. We'd just all stand up at once like a flock of birds.
+So the next day I left at five. I was on a call with our biggest client and I said, "it's five, Craig can finish this up," put the phone on his desk and walked out. My hands were shaking in the car, honestly. I'm not a confrontational person.
 
-The client called Craig's boss, not Craig. Asked why the only person who knew their account had hung up on them, and why the Friday numbers were two weeks late. Craig said I had an attitude problem. His boss asked him to forward the write-up.
+I kept doing it. Five o'clock, every day. Stopped answering his texts at night. Stopped doing the Friday reports. Two other guys on my team started leaving at five too, which I didn't ask for and kind of made me feel worse.
 
-Then he asked for the badge logs. All of them. Everyone's. Craig's average arrival time, it turned out, was 9:37. On Fridays, 10:15.
+The reports went out late three weeks running. The client called Craig's boss. Craig told him I had an attitude problem, so his boss pulled the badge logs for the whole floor. Craig's average arrival was 9:37.
 
-The whiteboard's gone. Craig is "working from home for a bit." The printer works again. I still leave at five on the dot, and so does half the floor. Yesterday his boss walked past my desk at 4:58, looked at the clock, looked at me, and said "fair."
+He's "working from home" now. Nobody has said anything official to me.
 
-Would you have gone back to staying late?
+My ex thinks I was childish and should apologise to Craig. My daughter's fine, by the way. But I keep thinking about signing that paper.
+
+Was I wrong to make it this big?
 ```
