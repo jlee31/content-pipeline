@@ -237,6 +237,11 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 		m.batching = true
 		m.say("auto: headless Claude writes + renders every new story (see work/agent/*.log)")
 		m.stream(batchDone{}, "auto")
+	case "u":
+		if r.Status == "rendered" || r.Status == "stale" {
+			m.say("uploading " + r.ID + " (see README for one-time YouTube/TikTok setup)")
+			m.stream(doneMsg(""), "upload", r.ID)
+		}
 	case "p":
 		if r.Status != "rendered" && r.Status != "stale" {
 			break
@@ -327,7 +332,7 @@ func (m model) View() string {
 	}
 	logBox := lipgloss.NewStyle().Height(logLines).Render(strings.Join(logs, "\n"))
 
-	footer := dim.Render("↑↓ move · F fetch · a auto · w write · W write all · f fix · i revise · e edit · b batch · o open · p posted · q quit")
+	footer := dim.Render("↑↓ move · F fetch · a auto · w write · W write all · f fix · i revise · e edit · b batch · o open · u upload · p posted · q quit")
 	if m.input.Focused() {
 		footer = m.input.View()
 	}

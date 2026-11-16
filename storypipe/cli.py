@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 from storypipe import background, captions, card, clean, config, ingest, meme, render, scan, voice
-from storypipe import agent, fetch
+from storypipe import agent, fetch, publish
 
 STAGES = {
     "script": clean.run,
@@ -42,11 +42,14 @@ def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "posted",
-                                       "fetch", "auto"])
+                                       "fetch", "auto", "upload", "tiktok-auth"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
     p.add_argument("--force", action="store_true", help="scan: rescan files already scanned")
+    p.add_argument("--yt", action="store_true", help="upload: YouTube only")
+    p.add_argument("--tt", action="store_true", help="upload: TikTok only")
+    p.add_argument("--at", help="upload: YouTube scheduled publish time, ISO 8601 UTC (e.g. 2026-11-20T18:00:00Z)")
     args = p.parse_args()
     cfg = config.load()
     if args.command == "batch":
@@ -55,6 +58,12 @@ def main():
         return fetch.run(cfg, args.source)
     if args.command == "auto":
         return agent.run(cfg, args.source)
+    if args.command == "upload":
+        ids = [args.source, *args.times] if args.source else []
+        both = args.yt == args.tt  # neither or both flags -> both platforms
+        return publish.run(cfg, ids, yt=both or args.yt, tt=both or args.tt, publish_at=args.at)
+    if args.command == "tiktok-auth":
+        return publish.tiktok_auth(cfg)
     if args.command == "scan":
         return scan.run(cfg, args.source, force=args.force)
     if args.command == "memes":

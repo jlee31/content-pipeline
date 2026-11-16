@@ -130,3 +130,12 @@ fetch:                      # `fetch [n]`: top Reddit self-posts -> stories/<MMD
 auto:                       # `auto [n]`: headless Claude Code writes + renders each story without a script
   timeout_min: 30           # per story
   # model: claude-sonnet-5-5   # default: your Claude Code default model
+
+publish:                    # `upload <id ...> [--yt] [--tt] [--at 2026-11-20T18:00:00Z]`
+  youtube:
+    privacy: private        # public | unlisted | private. Unverified API apps are forced private by Google anyway.
+    category: "22"          # 22 People & Blogs, 24 Entertainment
+    shorts_tag: true        # append #Shorts to the title
+  tiktok:
+    mode: inbox             # inbox: lands in your TikTok drafts (works unaudited) | direct: posts straight away (needs app audit)
+    privacy: SELF_ONLY      # direct only; PUBLIC_TO_EVERYONE once the app is audited

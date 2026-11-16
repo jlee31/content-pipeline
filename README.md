@@ -119,3 +119,36 @@ Reddit blocks anonymous listing requests, so `fetch` needs a free app-only token
    REDDIT_CLIENT_SECRET=...
    ```
 3. `.venv/bin/python -m storypipe fetch 5`
+
+## Uploading to YouTube and TikTok (`upload`)
+
+`.venv/bin/python -m storypipe upload <id ...>` (or `upload all`, or `u` in storydesk) posts `review/<id>.mp4`
+with the caption from `review/<id>.txt`, records the result in `work/published.json`, and marks the id posted.
+`--yt` / `--tt` pick one platform; `--at 2026-11-20T18:00:00Z` schedules the YouTube publish time.
+Settings in `config.yaml` → `publish:`.
+
+**YouTube (one-time setup)**
+1. https://console.cloud.google.com → new project → *APIs & Services* → enable **YouTube Data API v3**.
+2. *OAuth consent screen*: External, add yourself as a test user.
+3. *Credentials* → Create → **OAuth client ID** → type **Desktop app** → download the JSON to
+   `secrets/youtube_client_secret.json`.
+4. First `upload` opens a browser to log in; the token is cached in `work/youtube_token.json`.
+
+Google forces videos from unverified API apps to **private**. Until you submit the app for verification, uploads
+land private with full title/description/tags, and you flip them to public in YouTube Studio (or use `--at` to
+schedule). Quota is 10,000 units/day; an upload costs ~1,600, so about 6 a day.
+
+**TikTok (one-time setup)**
+1. https://developers.tiktok.com → create an app → add the **Content Posting API** product and the **Login Kit**.
+2. Add a redirect URI (must be https; any page you control works) and put it in `.env` with the keys:
+   ```
+   TIKTOK_CLIENT_KEY=...
+   TIKTOK_CLIENT_SECRET=...
+   TIKTOK_REDIRECT_URI=https://your-site.example/tiktok
+   ```
+3. `.venv/bin/python -m storypipe tiktok-auth` → log in, approve, paste the URL you land on. Token cached in
+   `work/tiktok_token.json` (refreshes itself).
+
+Unaudited apps can't post publicly. The default `mode: inbox` sends the video to your TikTok **drafts**: open
+the app, add a sound if you like, post. After TikTok audits the app, set `mode: direct` and
+`privacy: PUBLIC_TO_EVERYONE`.

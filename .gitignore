@@ -45,3 +45,6 @@ cuts/
 
 # storydesk binary
 desk/storydesk
+
+# platform credentials (upload)
+secrets/
