@@ -44,15 +44,18 @@ def run(cfg, d):
 
     audio, words, t = [], [], 0.0
     title_end = None
-    for i, (text, pause) in enumerate(pieces):
-        clip, ws = tts.speak(text)
-        for w in ws:
-            words.append({"text": w["text"], "start": round(w["start"] + t, 3), "end": round(w["end"] + t, 3)})
-        audio += [clip, np.zeros(int(pause * sr), dtype=np.float32)]
-        t += len(clip) / sr + pause
-        if i == 0:
-            title_end = round(t, 3)
-        print(f"  [{i + 1}/{len(pieces)}] {t:6.1f}s  {text[:60]}")
+    try:
+        for i, (text, pause) in enumerate(pieces):
+            clip, ws = tts.speak(text)
+            for w in ws:
+                words.append({"text": w["text"], "start": round(w["start"] + t, 3), "end": round(w["end"] + t, 3)})
+            audio += [clip, np.zeros(int(pause * sr), dtype=np.float32)]
+            t += len(clip) / sr + pause
+            if i == 0:
+                title_end = round(t, 3)
+            print(f"  [{i + 1}/{len(pieces)}] {t:6.1f}s  {text[:60]}")
+    finally:
+        getattr(tts, "close", lambda: None)()  # a worker-backed TTS holds its model until closed
 
     sf.write(d / "voice.wav", np.concatenate(audio), sr)
     speed = story.get("speed") or cfg["tts"].get("playback", 1)

@@ -1,6 +1,7 @@
 """Chatterbox TTS (Resemble AI, MIT). Lives in .venv-tts because it pins an older torch, so it runs as
 a long-lived worker process. Word timings come from faster-whisper on the generated audio."""
 import json
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -38,3 +39,19 @@ class ChatterboxBackend:
         audio, sr = sf.read(out, dtype="float32")
         assert sr == self.sample_rate, sr
         return audio, json.loads(line)["words"]
+
+    def close(self):
+        """Stop the worker (it holds the model in memory; batch would otherwise leave one running per story)."""
+        if self.proc.poll() is None:
+            self.proc.stdin.close()
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass

@@ -19,7 +19,8 @@ DEFAULTS = {
     "youtube": {"privacy": "private", "category": "22", "shorts_tag": True},
     "tiktok": {"mode": "inbox", "privacy": "SELF_ONLY"},
 }
-YT_SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+# Full youtube scope: upload + thumbnails.set + videos.list/update (upload-only can't read back or fix metadata)
+YT_SCOPES = ["https://www.googleapis.com/auth/youtube"]
 TT_API = "https://open.tiktokapis.com/v2"
 TT_SCOPES = "user.info.basic,video.upload,video.publish"
 
