@@ -26,6 +26,12 @@ def scan_path(cfg, video):
     return cfg["work_dir"] / "scan" / f"{Path(video).stem}.json"
 
 
+def signals_path(cfg, video):
+    p = cfg["work_dir"] / "scan" / f"{Path(video).stem}.npz"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p
+
+
 def load(cfg, video):
     """The scan for a footage file, or None if it hasn't been scanned (or changed since)."""
     p = scan_path(cfg, video)
@@ -134,8 +140,10 @@ def scan(cfg, video, force=False):
     duration = probe_duration(video)
     print(f"scan: {Path(video).name} ({duration / 60:.1f} min)...")
     motion, bright, loud = signals(video, duration)
+    np.savez_compressed(signals_path(cfg, video), motion=motion, bright=bright, loud=loud)
     s, dead = score(motion, bright, loud)
-    moments = pick_moments(s, sc["top"], sc["pre"], sc["post"])
+    top = int(round(sc["top"] * max(1.0, duration / 3600)))  # `top` is per hour of footage
+    moments = pick_moments(s, top, sc["pre"], sc["post"])
     sheets = scan_path(cfg, video).with_suffix("")
     for i, m in enumerate(moments, 1):
         m["sheet"] = str(contact_sheet(video, m["start"], m["end"], sheets / f"m{i:02d}_{stamp(m['start'])}.jpg"))
@@ -198,3 +206,55 @@ def cuts(cfg, target=None):
             if not dest.exists():
                 cut(f, m["start"], m["end"], dest)
         print(f"cuts: {len(data['moments'])} clips -> {cfg['cuts_dir'] / f.stem}/")
+
+
+def drive_windows(motion, dead, length, n, min_gap=30):
+    """Up to n non-overlapping `length`-second windows of steady movement: no more than 2 dead seconds,
+    and the quietest 10 seconds still moving. Ranked by median motion (fast driving beats walking)."""
+    live = motion[~dead]
+    if len(live) < length:
+        return []
+    floor = np.percentile(live, 35)
+    cands = []
+    for start in range(0, len(motion) - length, 5):
+        win, d = motion[start: start + length], dead[start: start + length]
+        if d.sum() > 2:
+            continue
+        roll = np.convolve(win, np.ones(10) / 10, mode="valid")
+        if roll.min() < floor:
+            continue
+        cands.append((float(np.median(win)), start))
+    picked = []
+    for med, start in sorted(cands, reverse=True):
+        if all(abs(start - s) >= length + min_gap for _, s in picked):
+            picked.append((med, start))
+        if len(picked) == n:
+            break
+    return [{"start": s, "end": s + length, "motion": round(m, 2)} for m, s in sorted(picked, key=lambda x: x[1])]
+
+
+def drives(cfg, target=None, length=60, n=12):
+    """Find steady driving stretches in scanned recordings -> sheets in work/scan/<stem>/drives/ and
+    raw clips in cuts/<stem>/drives/. Look at the sheets; delete the clips that aren't driving."""
+    paths = [Path(target)] if target else [p for pool in cfg["footage"].values() for p in pool]
+    for f in dict.fromkeys(collect(paths, VIDEO_EXTS)):
+        data = scan(cfg, f)
+        npz = signals_path(cfg, f)
+        if not npz.exists():
+            data = scan(cfg, f, force=True)
+        sig = np.load(npz)
+        dead = np.zeros(len(sig["motion"]), bool)
+        dead[[i for i in data["dead"] if i < len(dead)]] = True
+        wins = drive_windows(sig["motion"], dead, int(length), int(n))
+        sheets = scan_path(cfg, f).with_suffix("") / "drives"
+        for i, w in enumerate(wins, 1):
+            name = f"d{i:02d}_{stamp(w['start'])}"
+            w["sheet"] = str(contact_sheet(f, w["start"], w["end"], sheets / f"{name}.jpg", n=12))
+            dest = cfg["cuts_dir"] / f.stem / "drives" / f"{name}.mp4"
+            if not dest.exists():
+                cut(f, w["start"], w["end"], dest)
+            w["clip"] = str(dest)
+            print(f"  {name}  {stamp(w['start'])}-{stamp(w['end'])}  motion {w['motion']}", flush=True)
+        data["drives"] = wins
+        write_json(scan_path(cfg, f), data)
+        print(f"drives: {len(wins)} x {length}s -> {cfg['cuts_dir'] / f.stem / 'drives'}/")

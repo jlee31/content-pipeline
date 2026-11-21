@@ -17,7 +17,7 @@ footage:
 
 # `python -m storypipe scan` finds loud/busy moments in recordings and marks dead seconds (menus, loading).
 scan:
-  top: 15               # candidate moments per recording
+  top: 15               # candidate moments per hour of footage
   pre: 10               # seconds before the peak in each candidate window
   post: 5               # seconds after
 

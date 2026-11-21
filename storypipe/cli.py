@@ -10,6 +10,7 @@
   meme memes/<name>.md                       -> render one captioned clip
   memes                                      -> render every meme in memes/ not rendered yet
   cuts [file|folder]                         -> raw 16:9 clip of every scanned moment -> cuts/ (to edit yourself)
+  drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> cuts/<stem>/drives/
   posted <id ...> | posted all               -> mark uploaded: delete from review/, never re-render
 """
 import argparse
@@ -41,7 +42,7 @@ def resolve(cfg, source, text):
 def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "posted",
+    p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "drives", "posted",
                                        "fetch", "auto", "upload", "tiktok-auth"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
@@ -72,6 +73,8 @@ def main():
         return meme.run(cfg, args.source)
     if args.command == "cuts":
         return scan.cuts(cfg, args.source)
+    if args.command == "drives":
+        return scan.drives(cfg, args.source, *(int(x) for x in args.times[:2]))
     if args.command == "posted":
         ids = [args.source, *args.times] if args.source else []
         if ids == ["all"]:

@@ -57,3 +57,17 @@ def test_pending_matches_desk_rule(tmp_path):
 def test_parse_results():
     text = "blah\nRESULT: my-story 58.3s\nSKIPPED: graphic\nnot a result"
     assert agent.parse_results(text) == [("RESULT", "my-story 58.3s"), ("SKIPPED", "graphic")]
+
+
+def test_drive_windows_finds_steady_motion_and_skips_menus():
+    import numpy as np
+    from storypipe import scan
+    rng = np.random.default_rng(0)
+    motion = rng.uniform(1, 3, 600)          # walking-ish
+    motion[100:200] = rng.uniform(8, 10, 100)  # fast steady driving
+    motion[300:420] = rng.uniform(6, 7, 120)   # slower driving
+    dead = np.zeros(600, bool)
+    dead[330:345] = True                       # pause menu inside the slower stretch
+    wins = scan.drive_windows(motion, dead, 60, 3)
+    assert wins and 100 <= wins[0]["start"] <= 140
+    assert all(not (w["start"] < 345 and w["end"] > 330) for w in wins)
