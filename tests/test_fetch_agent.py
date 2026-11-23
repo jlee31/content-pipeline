@@ -71,3 +71,14 @@ def test_drive_windows_finds_steady_motion_and_skips_menus():
     wins = scan.drive_windows(motion, dead, 60, 3)
     assert wins and 100 <= wins[0]["start"] <= 140
     assert all(not (w["start"] < 345 and w["end"] > 330) for w in wins)
+
+
+def test_agent_cannot_publish_or_mark_posted():
+    from storypipe import agent
+    bash = [a for a in agent.ALLOWED if a.startswith("Bash(.venv/bin/python")]
+    assert bash and all("storypipe:*" not in a for a in bash), "no blanket storypipe permission"
+    for cmd in ("make", "batch", "meme", "memes", "peek"):
+        assert f"Bash(.venv/bin/python -m storypipe {cmd}:*)" in bash
+    for cmd in ("upload", "posted", "tiktok-auth"):
+        assert f"Bash(.venv/bin/python -m storypipe {cmd}:*)" in agent.DENIED
+    assert "Bash(rm review/*..*)" in agent.DENIED  # no path traversal out of review/

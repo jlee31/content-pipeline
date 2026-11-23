@@ -11,10 +11,14 @@ from storypipe.config import ROOT
 # Headless runs can't answer permission prompts, so the agent gets exactly the tools the workflow needs.
 ALLOWED = [
     "Read", "Glob", "Grep", "Write", "Edit",
-    "Bash(.venv/bin/python -m storypipe:*)", "Bash(wc:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(rm review/:*)",
+    *(f"Bash(.venv/bin/python -m storypipe {c}:*)" for c in ("make", "batch", "meme", "memes", "peek")),
+    "Bash(wc:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(rm review/:*)",
 ]
 # Edit(path) rules cover every file-editing tool, Write included.
-DENIED = ["Edit(stories/**)", "Edit(config.yaml)", "WebSearch", "WebFetch"]
+DENIED = ["Edit(stories/**)", "Edit(config.yaml)", "WebSearch", "WebFetch",
+          # nothing publishes or marks posted without a human
+          *(f"Bash(.venv/bin/python -m storypipe {c}:*)" for c in ("upload", "posted", "tiktok-auth")),
+          "Bash(rm review/*..*)"]
 
 PROMPT = """Do the storypipe workflow in CLAUDE.md for ONE story only: stories/{name}
 

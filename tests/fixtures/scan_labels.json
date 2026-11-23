@@ -1,0 +1,293 @@
+{
+ "file": "2026-11-19 23-54-41.mov",
+ "moments": [
+  {
+   "start": 0,
+   "peak": 4,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 400,
+   "peak": 410,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 466,
+   "peak": 476,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 561,
+   "peak": 571,
+   "label": "gameplay",
+   "note": "walking to truck"
+  },
+  {
+   "start": 1341,
+   "peak": 1351,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 1426,
+   "peak": 1436,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 1448,
+   "peak": 1458,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 1478,
+   "peak": 1488,
+   "label": "gameplay",
+   "note": "driving"
+  },
+  {
+   "start": 1725,
+   "peak": 1735,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 1861,
+   "peak": 1871,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 2166,
+   "peak": 2176,
+   "label": "gameplay",
+   "note": "walking into house"
+  },
+  {
+   "start": 2571,
+   "peak": 2581,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 2715,
+   "peak": 2725,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 2990,
+   "peak": 3000,
+   "label": "gameplay",
+   "note": "running"
+  },
+  {
+   "start": 3184,
+   "peak": 3194,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 3401,
+   "peak": 3411,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 3847,
+   "peak": 3857,
+   "label": "real",
+   "note": "WASTED"
+  },
+  {
+   "start": 3862,
+   "peak": 3872,
+   "label": "gameplay",
+   "note": "stealth at impound"
+  },
+  {
+   "start": 4088,
+   "peak": 4098,
+   "label": "real",
+   "note": "WASTED"
+  },
+  {
+   "start": 4245,
+   "peak": 4255,
+   "label": "real",
+   "note": "WASTED"
+  },
+  {
+   "start": 4508,
+   "peak": 4518,
+   "label": "real",
+   "note": "WASTED (1:15:10, canal drop lead-in 1:14:40)"
+  },
+  {
+   "start": 4605,
+   "peak": 4615,
+   "label": "real",
+   "note": "cop chase, crash into fence"
+  },
+  {
+   "start": 4631,
+   "peak": 4641,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 4831,
+   "peak": 4841,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 5072,
+   "peak": 5082,
+   "label": "gameplay",
+   "note": "wrecked car, reset prompt"
+  },
+  {
+   "start": 5509,
+   "peak": 5519,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 5667,
+   "peak": 5677,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 6679,
+   "peak": 6689,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 7680,
+   "peak": 7690,
+   "label": "real",
+   "note": "FAILED (Arnold escaped)"
+  },
+  {
+   "start": 7974,
+   "peak": 7984,
+   "label": "gameplay",
+   "note": "dock cutscene"
+  },
+  {
+   "start": 8149,
+   "peak": 8159,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 8440,
+   "peak": 8450,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 8506,
+   "peak": 8516,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 8602,
+   "peak": 8612,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 8816,
+   "peak": 8826,
+   "label": "gameplay",
+   "note": "boat cutscene"
+  },
+  {
+   "start": 8848,
+   "peak": 8858,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 8919,
+   "peak": 8929,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 9040,
+   "peak": 9050,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 9581,
+   "peak": 9591,
+   "label": "gameplay",
+   "note": "underwater cutscene"
+  },
+  {
+   "start": 9867,
+   "peak": 9877,
+   "label": "gameplay",
+   "note": "boat cutscene"
+  },
+  {
+   "start": 10547,
+   "peak": 10557,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 10746,
+   "peak": 10756,
+   "label": "real",
+   "note": "highway crash"
+  },
+  {
+   "start": 10765,
+   "peak": 10775,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 10980,
+   "peak": 10990,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 11228,
+   "peak": 11238,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 11313,
+   "peak": 11323,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 11472,
+   "peak": 11482,
+   "label": "menu",
+   "note": "map / pause menu"
+  },
+  {
+   "start": 11491,
+   "peak": 11501,
+   "label": "menu",
+   "note": "map / pause menu"
+  }
+ ]
+}
