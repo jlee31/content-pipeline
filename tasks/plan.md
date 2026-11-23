@@ -105,7 +105,12 @@ Each task is one vertical slice: code + CLI + test + a real-data check.
   rendered, 9+ posted). Rendering a script flips it to `rendered`; `posted <id>` flips it to `posted`.
 - *Verify:* unit tests on a temp DB; `storypipe status` on the real project.
 
-**T2. Map / menu / loading detector in `scan`**
+**T2. Map / menu / loading detector in `scan` — DROPPED (2026-11-23)**
+- Tried on the 48 labelled moments (`tests/fixtures/scan_labels.json`: 7 real, 31 menu, 10 gameplay):
+  block flatness, brightness, minimap presence, scene-return similarity. Best safe result: 16 of 31 menus
+  removed. Menus look too varied (purple settings, bright/dark maps, blurred pause) and real death screens
+  are plain black like many menu fades. The T4 judge skips menus with a reason instead; expect ~31 menu
+  moments per 3h to cost tokens. Original spec kept below for reference.
 - Keyframe-only pass (`ffmpeg -skip_frame nokey`, fast) at ~320px colour: flag frames that are mostly
   flat colour (map) or blurred with a UI sidebar (pause menu), via low edge density plus colour
   uniformity. Flagged seconds join `dead`, so they're never picked as moments or story backgrounds.
