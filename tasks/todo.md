@@ -3,7 +3,7 @@
 See `tasks/plan.md` for design, acceptance criteria and verification.
 
 ## Phase 1: foundation and better clips
-- [ ] T1 SQLite state store (`db.py`, import existing files, `storypipe status`)
+- [x] T1 SQLite state store (`db.py`, import existing files, `storypipe status`)
 - [ ] T2 Map / menu / loading detector in `scan` (keyframe pass; ≥30 of 37 false moments gone, 7 real kept)
 - [ ] T3 Death/fail lead-ins (window = peak−18s…peak+2s for WASTED/FAILED)
 - [ ] **Checkpoint A:** re-scan the 3h recording, user reviews the new moment list

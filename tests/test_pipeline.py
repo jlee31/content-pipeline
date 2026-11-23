@@ -199,7 +199,7 @@ def test_long_fast_script_headers(tmp_path):
 
 
 def test_posted_ledger_skips_and_clears_review(tmp_path):
-    cfg = {"posted_file": tmp_path / "posted.txt", "review_dir": tmp_path}
+    cfg = {"posted_file": tmp_path / "posted.txt", "review_dir": tmp_path, "work_dir": tmp_path / "work"}
     (tmp_path / "a.mp4").write_text("")
     (tmp_path / "a.txt").write_text("")
     assert config.done(cfg, "a") and not config.done(cfg, "b")

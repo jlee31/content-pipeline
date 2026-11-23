@@ -12,13 +12,14 @@
   cuts [file|folder]                         -> raw 16:9 clip of every scanned moment -> cuts/ (to edit yourself)
   drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> cuts/<stem>/drives/
   posted <id ...> | posted all               -> mark uploaded: delete from review/, never re-render
+  status                                     -> counts per status + the queue (imports existing files first)
 """
 import argparse
 import time
 from pathlib import Path
 
 from storypipe import background, captions, card, clean, config, ingest, meme, render, scan, voice
-from storypipe import agent, fetch, publish
+from storypipe import agent, db, fetch, publish
 
 STAGES = {
     "script": clean.run,
@@ -43,7 +44,7 @@ def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "drives", "posted",
-                                       "fetch", "auto", "upload", "tiktok-auth"])
+                                       "fetch", "auto", "upload", "tiktok-auth", "status"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
@@ -53,6 +54,9 @@ def main():
     p.add_argument("--at", help="upload: YouTube scheduled publish time, ISO 8601 UTC (e.g. 2026-11-20T18:00:00Z)")
     args = p.parse_args()
     cfg = config.load()
+    if args.command == "status":
+        db.import_existing(cfg)
+        return print(db.report(cfg))
     if args.command == "batch":
         return batch(cfg)
     if args.command == "fetch":

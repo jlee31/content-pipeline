@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import requests
 
+from storypipe import db
 from storypipe.config import ROOT, mark_posted, read_json, write_json
 
 DEFAULTS = {
@@ -218,6 +219,7 @@ def run(cfg, ids, yt=True, tt=True, publish_at=None):
             print(f"{item_id}: uploading to {name}...", flush=True)
             try:
                 entry[name] = {**fn(), "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+                db.record_upload(cfg, item_id, name, entry[name])
                 summary.append(f"  ok       {item_id} -> {name} {entry[name].get('url') or entry[name].get('status')}")
             except (Exception, SystemExit) as e:
                 ok = False

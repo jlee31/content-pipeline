@@ -20,6 +20,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from storypipe import db
 from storypipe.background import pick_music, probe_duration
 from storypipe.config import ROOT, done
 from storypipe.render import thumbnail
@@ -242,6 +243,7 @@ def run(cfg, path):
     first_beat = meme["beats"][0][0] + 0.3 if meme["beats"] else meme["duration"] / 2
     thumbnail(out, review / f"{meme['id']}.jpg", at=min(first_beat, meme["duration"] - 0.1))
     (review / f"{meme['id']}.txt").write_text(post_text(cfg, meme, music))
+    db.upsert_item(cfg, meme["id"], kind="meme", status="rendered")
     print(f"meme: {meme['duration']:.1f}s -> {review / (meme['id'] + '.mp4')}")
     return meme["duration"]
 

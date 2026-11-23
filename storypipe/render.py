@@ -3,6 +3,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from storypipe import db
 from storypipe.captions import BOX_H
 from storypipe.config import read_json
 
@@ -74,4 +75,5 @@ def run(cfg, d):
     shutil.copy(out, review / f"{d.name}.mp4")
     thumbnail(out, review / f"{d.name}.jpg", at=min(1.0, read_json(d / "words.json")["title_end"] / 2))
     (review / f"{d.name}.txt").write_text(post_text(cfg, story, read_json(d / "bg.json").get("music")))
+    db.upsert_item(cfg, d.name, kind="story", status="rendered")
     print(f"render: {out}\nreview copy: {review / (d.name + '.mp4')} (+ .jpg thumbnail, .txt caption)")

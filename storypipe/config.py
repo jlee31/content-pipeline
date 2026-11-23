@@ -48,6 +48,9 @@ def mark_posted(cfg, ids):
     for i in ids:
         for ext in (".mp4", ".jpg", ".txt"):
             (cfg["review_dir"] / f"{i}{ext}").unlink(missing_ok=True)
+    from storypipe import db  # late import: db has no dependency on config
+    for i in ids:
+        db.set_status(cfg, i, "posted")
     return new
 
 
