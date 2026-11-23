@@ -1,10 +1,13 @@
 """Find the good moments in long gameplay recordings -> work/scan/<stem>.json + frame sheets.
 
 Per second we measure loudness (crashes, explosions, gunfire, sirens) and motion (frame difference).
+Moments right after a red WASTED/FAILED screen are tagged `death` and widened to include the lead-in.
 Seconds that barely move or are near-black are marked dead (pause menu, map, loading screen); the
 story background stage avoids them. The loudest/busiest moments become candidate meme clips, each
 with a contact sheet of frames (work/scan/<stem>/m01_12m31s.jpg) to decide what's actually funny."""
+import re
 import subprocess
+import threading
 from io import BytesIO
 from pathlib import Path
 
@@ -101,6 +104,42 @@ def pick_moments(s, top, pre, post, min_score=1.0):
     return sorted(moments, key=lambda m: m["start"])
 
 
+DEATH_RED = 0.1        # share of a keyframe that is red-dominant (WASTED / FAILED screens) to count as a death
+DEATH_LOOKBACK, DEATH_LEAD, DEATH_TAIL = 14, 32, 4
+
+
+def tag_deaths(moments, pts, red, duration):
+    """The loudest second of a death is the stinger over black; the action is the ~30s before the red
+    WASTED/FAILED screen. For moments with a red keyframe just before their peak, tag kind=death and
+    widen the window to [last red - 32s, last red + 4s] (T4 trims the final meme to 8-20s)."""
+    for m in moments:
+        sel = (pts >= m["peak"] - DEATH_LOOKBACK) & (pts <= m["peak"] + 2) & (red >= DEATH_RED)
+        if not sel.any():
+            continue
+        anchor = int(pts[sel].max())
+        m["kind"] = "death"
+        m["start"], m["end"] = max(0, anchor - DEATH_LEAD), min(int(duration), anchor + DEATH_TAIL)
+
+
+def keyframe_red(video, w=320, h=180):
+    """(pts, red) per keyframe (about every 2s; ~90s of work for 3h): share of red-dominant pixels."""
+    p = subprocess.Popen(["ffmpeg", "-v", "info", "-nostats", "-skip_frame", "nokey", "-i", str(video), "-an",
+                          "-vf", f"scale={w}:{h},showinfo", "-fps_mode", "passthrough", "-f", "rawvideo",
+                          "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    times = []
+    reader = threading.Thread(target=lambda: times.extend(
+        float(m.group(1)) for line in p.stderr if (m := re.search(rb"pts_time:([0-9.]+)", line))))
+    reader.start()
+    red, size = [], w * h * 3
+    while len(buf := p.stdout.read(size)) == size:
+        f = np.frombuffer(buf, np.uint8).reshape(h, w, 3).astype(np.int32)
+        red.append(((f[..., 0] > f[..., 1] * 1.8) & (f[..., 0] > f[..., 2] * 1.8) & (f[..., 0] > 70)).mean())
+    reader.join()
+    p.wait()
+    n = min(len(red), len(times))
+    return np.array(times[:n]), np.array(red[:n])
+
+
 def stamp(t):
     t = int(t)
     return f"{t // 3600}h{t // 60 % 60:02d}m{t % 60:02d}s" if t >= 3600 else f"{t // 60}m{t % 60:02d}s"
@@ -144,6 +183,8 @@ def scan(cfg, video, force=False):
     s, dead = score(motion, bright, loud)
     top = int(round(sc["top"] * max(1.0, duration / 3600)))  # `top` is per hour of footage
     moments = pick_moments(s, top, sc["pre"], sc["post"])
+    pts, red = keyframe_red(video)
+    tag_deaths(moments, pts, red, duration)
     sheets = scan_path(cfg, video).with_suffix("")
     for i, m in enumerate(moments, 1):
         m["sheet"] = str(contact_sheet(video, m["start"], m["end"], sheets / f"m{i:02d}_{stamp(m['start'])}.jpg"))

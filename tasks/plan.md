@@ -121,7 +121,7 @@ Each task is one vertical slice: code + CLI + test + a real-data check.
 
 **T3. Death/fail lead-ins**
 - Detect WASTED/FAILED screens (red-tinted or black frame plus a loud stinger at the moment's peak). For
-  those moments, set the window to `[peak - 18s, peak + 2s]` and tag `kind: death`. That is a 20s *scan*
+  those moments, tag `kind: death` and set the window to `[last red keyframe - 32s, + 4s]` (36s; anchored on the red WASTED/FAILED screen because the canal drop is ~38s before the peak, outside `peak - 18s`). That is a 20s *scan*
   window for judging; T4 always trims the final meme to 8-20s, and validation enforces it.
 - *Accept:* on the 3h recording, the 4 WASTED + 1 FAILED moments come out with windows that contain
   the action I found by hand (e.g. 1:14:40 → canal drop is inside the 1:15:10 death's window).

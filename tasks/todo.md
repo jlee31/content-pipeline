@@ -5,7 +5,7 @@ See `tasks/plan.md` for design, acceptance criteria and verification.
 ## Phase 1: foundation and better clips
 - [x] T1 SQLite state store (`db.py`, import existing files, `storypipe status`)
 - [~] T2 DROPPED (2026-11-23): cheap frame features removed at most 16 of 31 menus (see plan); the T4 judge skips menus instead
-- [ ] T3 Death/fail lead-ins (window = peak−18s…peak+2s for WASTED/FAILED)
+- [x] T3 Death/fail lead-ins (window = peak−18s…peak+2s for WASTED/FAILED)
 - [ ] **Checkpoint A:** re-scan the 3h recording, user reviews the new moment list
 
 ## Phase 2: judge and loop
