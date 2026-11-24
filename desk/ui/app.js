@@ -49,7 +49,7 @@ async function poll() {
   render();
 }
 
-const QUIET = ["edit", "meme-edit", "leet-folder", "reveal"]; // actions that don't start a job
+const QUIET = ["edit", "meme-edit", "leet-folder", "reveal", "flags"]; // actions that don't start a job
 
 async function act(body) {
   try {
@@ -375,12 +375,13 @@ function panelSig(type, key) {
     : type === "footage" ? d.footage.find((x) => x.file === key)
     : type === "meme" ? d.memes.find((x) => x.id === key) : null;
   if (!it) return "gone";
-  const { checks, status, ...rest } = it;
+  const { checks, status, flags, ...rest } = it; // flags: the open player owns them
   return JSON.stringify(rest);
 }
 
 function openOverlay(type, key) {
   S.open = { type, key, sig: panelSig(type, key) };
+  if (type === "footage") S.flags = (S.data?.footage.find((x) => x.file === key)?.flags || []).map((f) => ({ ...f }));
   S.armed = null;
   const ov = $("#overlay");
   ov.hidden = false;
@@ -464,15 +465,116 @@ function footagePanel(key) {
   if (!f) return `<div class="panel narrow">${head(key)}<div class="panel-body one">gone</div></div>`;
   const moments = f.moments.map((m) => `<div class="moment" data-sheet="${esc(file(m.sheet))}" title="view the frame sheet">
       <img src="${file(m.sheet)}" loading="lazy" alt="">
-      <div class="moment-meta"><b>${hms(m.start)} – ${hms(m.end)}</b>
+      <div class="moment-meta"><b>${hms(m.start)} – ${hms(m.end)}</b><button class="btn tiny" data-seek="${m.start}" title="play it in the player">▶</button>
         ${m.kind ? `<span class="chip bad">${esc(m.kind)}</span>` : ""}<span class="chip">score ${(+m.score).toFixed(1)}</span></div></div>`).join("");
   return `<div class="panel">${head(f.name, f.scanned ? "scanned" : "unscanned")}
     <div class="panel-body one">
+      <div class="block player-block">
+        <video id="player" class="player" src="${file(f.file)}" controls preload="metadata" playsinline></video>
+        <div class="timeline" id="timeline" title="click to jump">
+          ${f.moments.map((m) => `<i class="tick moment-tick" style="left:${(100 * m.start) / (f.duration || 1)}%"></i>`).join("")}
+          <span id="tl-flags"></span><b class="playhead" id="playhead"></b></div>
+        <div class="flag-controls">
+          <input id="fnote" placeholder="note for Claude (optional): what happens / caption idea" maxlength="300">
+          <button class="btn primary" data-flag>⚑ FLAG HERE <kbd>F</kbd></button>
+          <button class="btn" data-flagend>⇥ SET END <kbd>E</kbd></button>
+          <span class="keys">space play · ←/→ 5s · ⇧ 1s · J/L 30s · , . frame</span>
+        </div>
+        <div id="ov-flags"></div>
+      </div>
       <div class="block"><div class="sec">ACTIONS · ${esc(f.file)} · ${hms(f.duration)}${f.cuts ? ` · ${f.cuts} raw cuts` : ""}</div><div class="actions" id="ov-actions"></div></div>
       <div class="block" id="ov-log"></div>
       <div class="block"><div class="sec">MOMENTS · ${f.moments.length} · loudest / busiest seconds the scan found</div>
         ${f.scanned ? `<div class="moments">${moments}</div>` : `<div class="empty" style="padding:40px 0">scan it to find the moments worth clipping</div>`}</div>
     </div></div>`;
+}
+
+// --- clips player: hand flags (work/flags/<stem>.json) for Claude / cuts ---
+let flagSaveT;
+function saveFlags() {
+  clearTimeout(flagSaveT);
+  const key = S.open?.key;
+  const body = JSON.stringify(S.flags.map((f) => ({ t: +f.t.toFixed(2), end: f.end == null ? null : +f.end.toFixed(2), note: f.note || "" })));
+  flagSaveT = setTimeout(() => act({ do: "flags", key, text: body }), 300);
+}
+function renderFlags() {
+  const box = $("#ov-flags");
+  if (!box) return;
+  const v = $("#player");
+  const dur = v?.duration || S.data?.footage.find((x) => x.file === S.open?.key)?.duration || 1;
+  $("#tl-flags").innerHTML = S.flags.map((f) => f.end != null
+    ? `<i class="tick flag-range" style="left:${(100 * f.t) / dur}%;width:${Math.max(0.3, (100 * (f.end - f.t)) / dur)}%"></i>`
+    : `<i class="tick flag-tick" style="left:${(100 * f.t) / dur}%"></i>`).join("");
+  box.innerHTML = S.flags.length
+    ? `<div class="sec">FLAGS · ${S.flags.length} · Claude clips these first · point = payoff here, range = exact clip</div>
+       <div class="flags">${S.flags.map((f, i) => `<div class="flag${S.flagSel === i ? " sel" : ""}">
+         <button class="btn tiny" data-seek="${f.t}" data-sel="${i}">⚑ F${i + 1} · ${hms(f.t)}${f.end != null ? ` → ${hms(f.end)}` : ""}</button>
+         <input class="flag-note" data-note="${i}" value="${esc(f.note || "")}" placeholder="note for Claude" maxlength="300">
+         <button class="btn tiny danger" data-unflag="${i}" title="delete flag">✕</button></div>`).join("")}</div>`
+    : `<div class="empty" style="padding:14px 0">watch it and press F at anything funny: Claude and cuts will clip your flags</div>`;
+}
+function addFlag() {
+  const v = $("#player");
+  if (!v) return;
+  const t = v.currentTime;
+  const note = $("#fnote").value.trim();
+  S.flags.push({ t, end: null, note });
+  S.flags.sort((a, b) => a.t - b.t);
+  S.flagSel = S.flags.findIndex((f) => f.t === t);
+  $("#fnote").value = "";
+  SFX.play("arm");
+  renderFlags();
+  saveFlags();
+  toast(`flagged ${hms(t)}`);
+}
+function setFlagEnd() {
+  const v = $("#player");
+  const f = S.flags[S.flagSel];
+  if (!v || !f) return toast("flag a start first (F)", true);
+  if (v.currentTime <= f.t + 0.5) return toast("move past the flag's start, then press E", true);
+  f.end = v.currentTime;
+  SFX.play("click");
+  renderFlags();
+  saveFlags();
+  toast(`F${S.flagSel + 1}: ${hms(f.t)} → ${hms(f.end)}`);
+}
+function wirePlayer() {
+  const v = $("#player");
+  if (!v || v.dataset.wired) return;
+  v.dataset.wired = "1";
+  const ph = () => {
+    const p = $("#playhead");
+    if (p && v.duration) p.style.left = `${(100 * v.currentTime) / v.duration}%`;
+  };
+  v.addEventListener("timeupdate", ph);
+  v.addEventListener("loadedmetadata", () => (renderFlags(), ph()));
+  $("#timeline").addEventListener("click", (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    if (v.duration) v.currentTime = ((e.clientX - r.left) / r.width) * v.duration;
+  });
+  $("#ov-flags").addEventListener("change", (e) => {
+    const i = e.target.dataset.note;
+    if (i != null && S.flags[i]) (S.flags[i].note = e.target.value.trim()), saveFlags();
+  });
+  renderFlags();
+}
+function playerKey(e) {
+  const v = $("#player");
+  if (!v) return false;
+  const step = (d) => (v.currentTime = Math.max(0, Math.min(v.duration || 1e9, v.currentTime + d)));
+  const k = e.key;
+  if (k === "f" || k === "F") addFlag();
+  else if (k === "e" || k === "E") setFlagEnd();
+  else if (k === " ") v.paused ? v.play() : v.pause();
+  else if (k === "ArrowLeft") step(e.shiftKey ? -1 : -5);
+  else if (k === "ArrowRight") step(e.shiftKey ? 1 : 5);
+  else if (k === "j" || k === "J") step(-30);
+  else if (k === "l" || k === "L") step(30);
+  else if (k === ",") v.pause(), step(-1 / 30);
+  else if (k === ".") v.pause(), step(1 / 30);
+  else return false;
+  e.preventDefault();
+  return true;
 }
 
 function memePanel(id) {
@@ -508,11 +610,14 @@ function renderOverlayLive() {
   const { type, key } = S.open;
   const sig = panelSig(type, key);
   if (sig !== S.open.sig) { // e.g. a draft wrote the script, or a render finished: rebuild, keep typed text
-    const typed = [...$("#overlay").querySelectorAll("textarea")].map((t) => [t.id, t.value, t === document.activeElement]);
+    const typed = [...$("#overlay").querySelectorAll("textarea, #fnote")].map((t) => [t.id, t.value, t === document.activeElement]);
     const vid = $("#overlay video");
     if (vid && !vid.paused) return; // don't yank a playing video; rebuild on a later poll
     S.open.sig = sig;
+    const at = vid ? [vid.currentTime, vid.getAttribute("src")] : null;
     $("#overlay").innerHTML = PANELS[type](key);
+    const nv = $("#overlay video");
+    if (at && nv && nv.getAttribute("src") === at[1]) nv.addEventListener("loadedmetadata", () => (nv.currentTime = at[0]), { once: true });
     for (const [id, v, focused] of typed) {
       const t = document.getElementById(id);
       if (t) (t.value = v), focused && t.focus();
@@ -543,7 +648,9 @@ function renderOverlayLive() {
     status = f.scanned ? "scanned" : "unscanned";
     actions = [
       !f.scanned && `<button class="btn primary" data-do="scan" ${live ? "disabled" : ""}>◎ SCAN FOR MOMENTS</button>`,
-      f.scanned && `<button class="btn primary" data-do="automemes" ${live ? "disabled" : ""}>✦ CLAUDE: FIND MEMES</button>`,
+      f.flags.length > 0 && `<button class="btn primary" data-do="automemes-flags" ${live ? "disabled" : ""}>✦ CLAUDE: CLIP MY ${f.flags.length} FLAG${f.flags.length > 1 ? "S" : ""}</button>`,
+      f.scanned && `<button class="btn ${f.flags.length ? "" : "primary"}" data-do="automemes" ${live ? "disabled" : ""}>✦ CLAUDE: FIND MEMES${f.flags.length ? " + FLAGS" : ""}</button>`,
+      f.flags.length > 0 && `<button class="btn" data-do="cuts-flags" ${live ? "disabled" : ""}>✂ CUT MY FLAGS</button>`,
       f.scanned && `<button class="btn" data-do="cuts" ${live ? "disabled" : ""}>✂ CUT RAW CLIPS</button>`,
       `<button class="btn" data-reveal="${esc(f.file)}">⌕ REVEAL</button>`,
     ];
@@ -587,11 +694,30 @@ function renderOverlayLive() {
       if (atEnd) p2.scrollTop = p2.scrollHeight;
     }
   }
+  if (type === "footage") wirePlayer();
 }
 
 // ---------- events ----------
 document.addEventListener("click", async (e) => {
   if (e.target.closest("#lightbox")) return $("#lightbox").remove();
+  const seek = e.target.closest("[data-seek]");
+  if (seek && $("#player")) {
+    const v = $("#player");
+    v.currentTime = +seek.dataset.seek;
+    if (seek.dataset.sel != null) (S.flagSel = +seek.dataset.sel), renderFlags();
+    v.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    return;
+  }
+  if (e.target.closest("[data-flag]")) return addFlag();
+  if (e.target.closest("[data-flagend]")) return setFlagEnd();
+  const unflag = e.target.closest("[data-unflag]");
+  if (unflag) {
+    S.flags.splice(+unflag.dataset.unflag, 1);
+    S.flagSel = null;
+    SFX.play("close");
+    renderFlags();
+    return saveFlags();
+  }
   const sheet = e.target.closest("[data-sheet]");
   if (sheet) {
     SFX.play("open");
@@ -692,6 +818,8 @@ document.addEventListener("keydown", (e) => {
     const btn = document.activeElement?.id === "rv" ? $("[data-revise]") : document.activeElement?.id === "ln" ? $("[data-leetnotes]") : null;
     return btn?.click();
   }
+  if (e.key === "Enter" && document.activeElement?.id === "fnote") return e.preventDefault(), addFlag();
+  if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && S.open?.type === "footage" && playerKey(e)) return;
   if (typing || e.metaKey || e.ctrlKey || e.altKey || S.open) return;
   if (e.key === "/") {
     e.preventDefault();

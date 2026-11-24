@@ -316,3 +316,22 @@ textarea:focus, .field input:focus { border-color: var(--ac); box-shadow: var(--
 .moment-meta b { font: 600 11px/1 var(--mono); color: var(--fg); margin-right: auto; }
 #lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.88); display: flex; align-items: center; justify-content: center; padding: 3vh 3vw; cursor: zoom-out; }
 #lightbox img { max-width: 100%; max-height: 100%; border-radius: var(--r); box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7); }
+
+/* clips player + hand flags */
+.player { width: 100%; max-height: 56vh; background: #000; border-radius: var(--r); display: block; }
+.timeline { position: relative; height: 18px; margin: 8px 0 10px; background: var(--b0); border: 1px solid var(--border); border-radius: 3px; cursor: pointer; overflow: hidden; }
+.timeline .tick { position: absolute; top: 0; bottom: 0; width: 2px; pointer-events: none; }
+.timeline .moment-tick { background: color-mix(in srgb, var(--info) 45%, transparent); }
+.timeline .flag-tick { background: var(--warn); width: 3px; }
+.timeline .flag-range { background: color-mix(in srgb, var(--warn) 45%, transparent); border-left: 2px solid var(--warn); }
+.timeline .playhead { position: absolute; top: -1px; bottom: -1px; width: 2px; background: var(--fg); pointer-events: none; }
+.flag-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.flag-controls input, .flag-note { flex: 1 1 220px; min-width: 0; background: var(--b0); border: 1px solid var(--border); border-radius: 4px; color: var(--fg); font: 500 12px/1 var(--ui); padding: 8px 10px; outline: none; }
+.flag-controls input:focus, .flag-note:focus { border-color: var(--ac); }
+.flag-controls .keys { font: 400 10px/1.4 var(--mono); color: var(--muted); flex-basis: 100%; }
+#ov-flags { margin-top: 14px; }
+.flags { display: grid; gap: 6px; }
+.flag { display: flex; gap: 6px; align-items: center; }
+.flag.sel .btn:first-child { border-color: var(--warn); color: var(--warn); }
+.btn.tiny { padding: 4px 7px; font-size: 10px; flex: none; }
+.moment-meta .btn.tiny { margin-right: 4px; }
