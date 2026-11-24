@@ -2,7 +2,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from storypipe import agent, flags
+from storypipe import agent, flags, scan
 
 
 def cfg_for(tmp_path):
@@ -38,3 +38,15 @@ def test_automemes_runs_on_flags_without_a_scan(tmp_path, monkeypatch):
     prompt = seen["cmd"][2]
     assert "12:31.5" in prompt and "cop car flips" in prompt and "ONLY the flagged" in prompt
     assert "already scanned" not in prompt
+
+
+def test_cuts_flags_only(tmp_path, monkeypatch):
+    cfg = cfg_for(tmp_path)
+    video = tmp_path / "rec.mov"
+    video.write_bytes(b"")
+    write(cfg, "rec", [{"t": 100, "end": None}, {"t": 200, "end": 215}])
+    made = []
+    monkeypatch.setattr(scan, "cut", lambda f, s, e, dest: made.append((s, e, dest.name)))
+    monkeypatch.setattr(scan, "scan", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no scan")))
+    scan.cuts(cfg, video, only_flags=True)
+    assert made == [(92.0, 104.0, "flag-01_1m32s.mp4"), (200.0, 215.0, "flag-02_3m20s.mp4")]

@@ -95,7 +95,7 @@ def main():
     if args.command == "meme":
         return meme.run(cfg, args.source)
     if args.command == "cuts":
-        return scan.cuts(cfg, args.source)
+        return scan.cuts(cfg, args.source, args.flags)
     if args.command == "drives":
         return scan.drives(cfg, args.source, *(int(x) for x in args.times[:2]))
     if args.command == "posted":

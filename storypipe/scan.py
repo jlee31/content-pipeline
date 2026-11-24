@@ -234,19 +234,30 @@ def cut(video, start, end, dest):
     return dest
 
 
-def cuts(cfg, target=None):
-    """Every scanned moment as a raw clip: cuts/<stem>/mNN_<time>.mp4 (scans first if needed)."""
+def cuts(cfg, target=None, only_flags=False):
+    """Every scanned moment as a raw clip: cuts/<stem>/mNN_<time>.mp4 (scans first if needed), plus every
+    hand flag (Storydesk) as cuts/<stem>/flag-NN_<time>.mp4. only_flags: just the flags, no scan."""
+    from storypipe import flags as flagmod
     paths = [Path(target)] if target else [p for pool in cfg["footage"].values() for p in pool]
     files = list(dict.fromkeys(collect(paths, VIDEO_EXTS)))
     if not files:
         raise SystemExit("nothing to cut")
     for f in files:
-        data = scan(cfg, f)
-        for i, m in enumerate(data["moments"], 1):
-            dest = cfg["cuts_dir"] / f.stem / f"m{i:02d}_{stamp(m['start'])}.mp4"
+        marked = flagmod.load(cfg, f)
+        n = 0
+        if not only_flags:
+            data = scan(cfg, f)
+            for i, m in enumerate(data["moments"], 1):
+                dest = cfg["cuts_dir"] / f.stem / f"m{i:02d}_{stamp(m['start'])}.mp4"
+                if not dest.exists():
+                    cut(f, m["start"], m["end"], dest)
+            n = len(data["moments"])
+        for i, fl in enumerate(marked, 1):
+            start, end = flagmod.window(fl)
+            dest = cfg["cuts_dir"] / f.stem / f"flag-{i:02d}_{stamp(start)}.mp4"
             if not dest.exists():
-                cut(f, m["start"], m["end"], dest)
-        print(f"cuts: {len(data['moments'])} clips -> {cfg['cuts_dir'] / f.stem}/")
+                cut(f, start, end, dest)
+        print(f"cuts: {n} moments + {len(marked)} flags -> {cfg['cuts_dir'] / f.stem}/")
 
 
 def drive_windows(motion, dead, length, n, min_gap=30):
