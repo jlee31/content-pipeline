@@ -286,7 +286,7 @@ var leetNumRe = regexp.MustCompile(`(?i)^\s*(leetcode\s*)?#?\d+\s*[.:)-]?\s*`)
 var errBusy = fmt.Errorf("a batch / auto run is already going")
 
 // quietActs open something instead of starting a job.
-var quietActs = map[string]bool{"edit": true, "meme-edit": true, "leet-folder": true, "reveal": true}
+var quietActs = map[string]bool{"edit": true, "meme-edit": true, "leet-folder": true, "reveal": true, "flags": true}
 
 // keyBusy reports whether a job for this card is still running.
 func (s *server) keyBusy(key string) bool {
@@ -496,18 +496,36 @@ func (s *server) act(a action) (string, error) {
 			return "", err
 		}
 		return "", exec.Command("open", filepath.Join(s.root, "animations", leet.Slug)).Run()
-	case "scan", "cuts", "automemes":
+	case "flags": // the player saved its flags (a.Text = JSON list)
 		f, err := footage()
 		if err != nil {
 			return "", err
 		}
-		if s.busy("scan", "automemes") && a.Do != "cuts" {
+		var flags []Flag
+		if err := json.Unmarshal([]byte(a.Text), &flags); err != nil {
+			return "", fmt.Errorf("bad flags: %v", err)
+		}
+		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
+		return "", writeFlags(s.root, stem, flags)
+	case "scan", "cuts", "automemes", "cuts-flags", "automemes-flags":
+		f, err := footage()
+		if err != nil {
+			return "", err
+		}
+		kind := strings.TrimSuffix(a.Do, "-flags")
+		if s.busy("scan", "automemes") && kind != "cuts" {
 			return "", fmt.Errorf("a scan / meme run is already going")
 		}
-		title := map[string]string{"scan": "scan ", "cuts": "cuts ", "automemes": "claude memes: "}[a.Do] + filepath.Base(f)
-		s.storypipe(title, a.Key, a.Do, a.Do, f)
+		args := []string{kind, f}
+		if kind != a.Do {
+			args = append(args, "--flags")
+		}
+		title := map[string]string{"scan": "scan ", "cuts": "cuts ", "automemes": "claude memes: ",
+			"cuts-flags": "cut flags: ", "automemes-flags": "claude memes from flags: "}[a.Do] + filepath.Base(f)
+		s.storypipe(title, a.Key, kind, args...)
 		return map[string]string{"scan": "scanning " + filepath.Base(f) + " for moments (~3 min per hour)",
-			"cuts": "cutting raw clips into cuts/", "automemes": "Claude is picking the funny moments"}[a.Do], nil
+			"cuts": "cutting raw clips into cuts/", "automemes": "Claude is picking the funny moments",
+			"cuts-flags": "cutting your flagged moments into cuts/", "automemes-flags": "Claude is clipping your flags"}[a.Do], nil
 	case "memes":
 		if s.busy("memes") {
 			return "", fmt.Errorf("already rendering memes")
@@ -699,6 +717,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("/file/", func(w http.ResponseWriter, r *http.Request) {
 		rel := strings.TrimPrefix(r.URL.Path, "/file/")
 		ok := strings.HasPrefix(rel, "review/") || strings.HasPrefix(rel, "work/scan/") || strings.HasPrefix(rel, "cuts/") ||
+			(strings.HasPrefix(rel, "videos/") && videoExtRe.MatchString(rel)) || // the clips player
 			(strings.HasPrefix(rel, "animations/") && strings.Contains(rel, "/output/"))
 		p := s.safe(rel)
 		if !ok || p == "" {
