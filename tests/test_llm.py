@@ -1,0 +1,34 @@
+import pytest
+
+from storypipe import llm
+
+
+def test_default_is_claude_login_and_clears_routing(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://elsewhere")
+    args, env = llm.env_for({}, "auto")
+    assert args == [] and "ANTHROPIC_BASE_URL" not in env
+
+
+def test_claude_keeps_old_model_setting():
+    assert llm.setup({"auto": {"model": "claude-sonnet-5-5"}}, "auto")[0] == ["--model", "claude-sonnet-5-5"]
+
+
+def test_openrouter_per_task_and_override(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    cfg = {"agents": {"provider": "claude", "leet": "openrouter", "openrouter": {"model": "z-ai/glm-5.3"}}}
+    args, add, _ = llm.setup(cfg, "leet")
+    assert args == ["--model", "z-ai/glm-5.3"]
+    assert add["ANTHROPIC_BASE_URL"] == "https://openrouter.ai/api" and add["ANTHROPIC_AUTH_TOKEN"] == "k"
+    assert add["ANTHROPIC_API_KEY"] == "" and add["ANTHROPIC_DEFAULT_HAIKU_MODEL"] == "z-ai/glm-5.3"
+    assert llm.choice(cfg, "auto") == ("claude", None)
+    assert llm.choice(cfg, "auto", "openrouter:moonshotai/kimi-k3") == ("openrouter", "moonshotai/kimi-k3")
+
+
+def test_openrouter_needs_key_and_model(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    with pytest.raises(SystemExit, match="OPENROUTER_API_KEY"):
+        llm.setup({"agents": {"openrouter": {"model": "m"}}}, "auto", "openrouter")
+    with pytest.raises(SystemExit, match="model"):
+        llm.setup({}, "auto", "openrouter")
+    with pytest.raises(SystemExit, match="unknown llm"):
+        llm.choice({}, "auto", "gpt")
