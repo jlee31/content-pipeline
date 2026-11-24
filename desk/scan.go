@@ -25,8 +25,8 @@ const (
 )
 
 type Check struct {
-	Label string
-	Level int
+	Label string `json:"label"`
+	Level int    `json:"level"`
 }
 
 type Row struct {

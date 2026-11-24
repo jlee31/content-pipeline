@@ -96,8 +96,9 @@ def import_existing(cfg):
             known[item_id] = "posted"
     for f in sorted(Path(cfg["review_dir"]).glob("*.mp4")):
         if f.stem not in known:
-            upsert_item(cfg, f.stem, kind="meme" if (Path(cfg["memes_dir"]) / f"{f.stem}.md").exists() else "story",
-                        status="rendered")
+            kind = "leet" if f.stem.startswith("leet-") else \
+                "meme" if (Path(cfg["memes_dir"]) / f"{f.stem}.md").exists() else "story"
+            upsert_item(cfg, f.stem, kind=kind, status="rendered")
             known[f.stem] = "rendered"
     log = Path(cfg["work_dir"]) / "published.json"
     for item_id, platforms in (json.loads(log.read_text()) if log.exists() else {}).items():

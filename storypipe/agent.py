@@ -36,6 +36,53 @@ PROMPT = """Do the storypipe workflow in CLAUDE.md for ONE story only: stories/{
 End your reply with exactly one line per video: `RESULT: <id> <seconds>s` or, if skipped, `SKIPPED: <reason>`."""
 
 
+MEMES_PROMPT = """Do CLAUDE.md's "GTA 6 clips" workflow, steps 2-5, for ONE recording only: {video}
+It is already scanned: work/scan/{stem}.json lists its moments, and each has a frame sheet in work/scan/{stem}/.
+
+1. Read every sheet. Keep only moments with a clear payoff (crash, ragdoll, explosion, near miss, police chaos,
+   NPC doing something dumb, stunt landing). Skip plain driving, menus and loading screens.
+2. Tighten each keeper with `.venv/bin/python -m storypipe peek "{video}" <start> <end>` and read the sheet.
+3. Write memes/<short-name>.md per CLAUDE.md (caption rules, 8-20 seconds, at most 2 beats). Don't overwrite
+   an existing memes/ file; pick another name. Several captions on one moment are fine (own files).
+4. Render them: `.venv/bin/python -m storypipe memes`
+Never edit stories/, scripts/ or config.yaml.
+
+End your reply with one line per meme: `RESULT: <name> <seconds>s`, or `SKIPPED: <reason>` if nothing is worth it."""
+
+
+def memes(cfg, video):
+    """`automemes <recording>`: headless Claude picks the funny moments of one scanned recording and writes +
+    renders memes for them. Transcript: work/agent/memes-<stem>.log."""
+    from pathlib import Path
+    video = Path(video)
+    if not (cfg["work_dir"] / "scan" / f"{video.stem}.json").exists():
+        raise SystemExit(f"{video.name} isn't scanned yet: run `scan` on it first")
+    rel = video.resolve().relative_to(ROOT) if video.resolve().is_relative_to(ROOT) else video
+    log = cfg["work_dir"] / "agent" / f"memes-{video.stem}.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    shown = log.relative_to(ROOT) if log.is_relative_to(ROOT) else log
+    cmd = ["claude", "-p", MEMES_PROMPT.format(video=rel, stem=video.stem), "--output-format", "text",
+           "--permission-mode", "acceptEdits", "--allowedTools", *ALLOWED,
+           "--disallowedTools", *DENIED, "Edit(scripts/**)"]
+    if model := (cfg.get("auto") or {}).get("model"):
+        cmd += ["--model", model]
+    print(f"automemes: Claude is reading the moments of {video.name} (transcript {shown})", flush=True)
+    timeout = 60 * float((cfg.get("auto") or {}).get("timeout_min", 30))
+    try:
+        with log.open("w") as f:
+            subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"automemes: timed out after {timeout / 60:.0f} min")
+    except FileNotFoundError:
+        raise SystemExit("`claude` CLI not found; install Claude Code and log in first")
+    results = parse_results(log.read_text())
+    for kind, rest in results:
+        print(f"  {kind}: {rest}", flush=True)
+    if not results:
+        print(f"automemes: no RESULT lines, see {shown}")
+    return results
+
+
 def pending(cfg):
     """Stories with no script yet (scripts/<stem>.md or <stem>-*.md)."""
     scripts = {p.name for p in cfg["scripts_dir"].glob("*.md")}

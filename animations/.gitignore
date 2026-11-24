@@ -1,0 +1,6 @@
+.venv/
+output/
+audio/
+.building
+__pycache__/
+result.json

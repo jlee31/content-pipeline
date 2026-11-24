@@ -9,17 +9,21 @@
   peek <file> <start> <end>                  -> frame sheet of one stretch (to fine-tune a clip)
   meme memes/<name>.md                       -> render one captioned clip
   memes                                      -> render every meme in memes/ not rendered yet
+  automemes <recording>                      -> headless Claude writes + renders memes from a scanned recording
   cuts [file|folder]                         -> raw 16:9 clip of every scanned moment -> cuts/ (to edit yourself)
   drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> cuts/<stem>/drives/
   posted <id ...> | posted all               -> mark uploaded: delete from review/, never re-render
   status                                     -> counts per status + the queue (imports existing files first)
+  leet "<question>" [--notes "..."]          -> narrated LeetCode animation in animations/<slug>/ (headless Claude)
+  leet <slug> --notes "..."                  -> revise that animation with more notes
+  leet <slug> --stage                        -> copy its render to review/leet-<slug>.* so `upload` can post it
 """
 import argparse
 import time
 from pathlib import Path
 
 from storypipe import background, captions, card, clean, config, ingest, meme, render, scan, voice
-from storypipe import agent, db, fetch, publish
+from storypipe import agent, db, fetch, leet, publish
 
 STAGES = {
     "script": clean.run,
@@ -44,13 +48,15 @@ def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "drives", "posted",
-                                       "fetch", "auto", "upload", "tiktok-auth", "status"])
+                                       "fetch", "auto", "automemes", "upload", "tiktok-auth", "status", "leet"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
     p.add_argument("--force", action="store_true", help="scan: rescan files already scanned")
     p.add_argument("--yt", action="store_true", help="upload: YouTube only")
     p.add_argument("--tt", action="store_true", help="upload: TikTok only")
+    p.add_argument("--notes", help="leet: extra tips / tricks / features the video must cover")
+    p.add_argument("--stage", action="store_true", help="leet: just stage an existing render for upload")
     p.add_argument("--at", help="upload: YouTube scheduled publish time, ISO 8601 UTC (e.g. 2026-11-20T18:00:00Z)")
     args = p.parse_args()
     cfg = config.load()
@@ -63,6 +69,10 @@ def main():
         return fetch.run(cfg, args.source)
     if args.command == "auto":
         return agent.run(cfg, args.source)
+    if args.command == "automemes":
+        return agent.memes(cfg, args.source)
+    if args.command == "leet":
+        return leet.run(cfg, " ".join([args.source or "", *args.times]).strip(), args.notes, args.stage)
     if args.command == "upload":
         ids = [args.source, *args.times] if args.source else []
         both = args.yt == args.tt  # neither or both flags -> both platforms

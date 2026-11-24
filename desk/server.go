@@ -1,0 +1,627 @@
+package main
+
+// `storydesk serve`: the same board as the TUI, as a local web app (desk/ui, embedded) that the macOS shell
+// (desk/macos) shows in a window. Jobs (storypipe commands, Claude drafts) run in this process, so they keep
+// going when the window closes.
+
+import (
+	"bufio"
+	"embed"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed ui
+var uiFS embed.FS
+
+type Job struct {
+	ID      int       `json:"id"`
+	Title   string    `json:"title"`
+	Key     string    `json:"key"` // card this job belongs to ("" = global)
+	Kind    string    `json:"kind"`
+	Running bool      `json:"running"`
+	OK      bool      `json:"ok"`
+	Started time.Time `json:"started"`
+	Ended   time.Time `json:"ended"`
+	Lines   []string  `json:"lines"`
+}
+
+type server struct {
+	root  string
+	mu    sync.Mutex
+	jobs  []*Job
+	next  int
+	slots chan struct{} // at most 3 Claude drafts at once
+	durs  map[string]float64
+}
+
+func (s *server) start(title, key, kind string) *Job {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.next++
+	j := &Job{ID: s.next, Title: title, Key: key, Kind: kind, Running: true, Started: time.Now(), Lines: []string{}}
+	s.jobs = append(s.jobs, j)
+	if len(s.jobs) > 40 { // keep the newest; never drop a running one
+		var keep []*Job
+		for i, old := range s.jobs {
+			if old.Running || i >= len(s.jobs)-40 {
+				keep = append(keep, old)
+			}
+		}
+		s.jobs = keep
+	}
+	return j
+}
+
+func (s *server) log(j *Job, line string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j.Lines = append(j.Lines, line)
+	if len(j.Lines) > 400 {
+		j.Lines = j.Lines[len(j.Lines)-400:]
+	}
+}
+
+func (s *server) finish(j *Job, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j.Running, j.OK, j.Ended = false, ok, time.Now()
+}
+
+// busy reports whether a running job of one of these kinds exists.
+func (s *server) busy(kinds ...string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, j := range s.jobs {
+		for _, k := range kinds {
+			if j.Running && j.Kind == k {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// storypipe runs `.venv/bin/python -m storypipe <args>` as a job, streaming its output.
+func (s *server) storypipe(title, key, kind string, args ...string) *Job {
+	j := s.start(title, key, kind)
+	go func() {
+		cmd := exec.Command(filepath.Join(s.root, ".venv/bin/python"), append([]string{"-m", "storypipe"}, args...)...)
+		cmd.Dir = s.root
+		cmd.Env = append(os.Environ(), "PYTHONUNBUFFERED=1")
+		pr, pw := io.Pipe()
+		cmd.Stdout, cmd.Stderr = pw, pw
+		if err := cmd.Start(); err != nil {
+			s.log(j, "storypipe: "+err.Error())
+			s.finish(j, false)
+			return
+		}
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait(); pw.Close() }()
+		sc := bufio.NewScanner(pr)
+		sc.Buffer(make([]byte, 64*1024), 1024*1024)
+		for sc.Scan() {
+			if line := strings.TrimSpace(sc.Text()); line != "" {
+				s.log(j, line)
+			}
+		}
+		s.finish(j, <-done == nil)
+	}()
+	return j
+}
+
+// draft runs a Claude script draft (claude.go) as a job.
+func (s *server) draft(r Row, prompt string) *Job {
+	j := s.start(r.Key()+": writing", r.Key(), "draft")
+	go func() {
+		s.slots <- struct{}{}
+		defer func() { <-s.slots }()
+		file, skip, err := draft(s.root, r.Stem, r.Script, prompt, func(l string) { s.log(j, l) })
+		switch {
+		case err != nil:
+			s.log(j, "FAILED "+err.Error())
+		case skip != "":
+			s.log(j, "SKIPPED "+skip)
+		default:
+			s.log(j, "wrote scripts/"+file)
+		}
+		s.finish(j, err == nil && skip == "")
+	}()
+	return j
+}
+
+type storyJSON struct {
+	Key      string   `json:"key"`
+	Stem     string   `json:"stem"`
+	Script   string   `json:"script"`
+	ID       string   `json:"id"`
+	Status   string   `json:"status"`
+	Words    int      `json:"words"`
+	Estimate int      `json:"estimate"`
+	Rendered float64  `json:"rendered"`
+	Lo       int      `json:"lo"`
+	Hi       int      `json:"hi"`
+	Worst    int      `json:"worst"`
+	Checks   []Check  `json:"checks"`
+	Hook     string   `json:"hook"`
+	Body     []string `json:"body"`
+	Thumb    string   `json:"thumb,omitempty"`
+	Video    string   `json:"video,omitempty"`
+	Modified int64    `json:"modified"`
+}
+
+type leetJSON struct {
+	Slug     string  `json:"slug"`
+	ID       string  `json:"id"`
+	Title    string  `json:"title"`
+	Request  string  `json:"request"`
+	Status   string  `json:"status"`
+	Seconds  float64 `json:"seconds"`
+	Error    string  `json:"error,omitempty"`
+	Video    string  `json:"video,omitempty"`
+	Thumb    string  `json:"thumb,omitempty"`
+	Caption  string  `json:"caption,omitempty"`
+	Modified int64   `json:"modified"`
+}
+
+// duration ffprobes a video once per file version.
+func (s *server) duration(path string) float64 {
+	key := fmt.Sprintf("%s@%d", path, mtime(path))
+	s.mu.Lock()
+	d, ok := s.durs[key]
+	s.mu.Unlock()
+	if !ok {
+		out, _ := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path).Output()
+		fmt.Sscanf(strings.TrimSpace(string(out)), "%g", &d)
+		s.mu.Lock()
+		s.durs[key] = d
+		s.mu.Unlock()
+	}
+	return d
+}
+
+func (s *server) rel(p string) string {
+	r, err := filepath.Rel(s.root, p)
+	if err != nil {
+		return ""
+	}
+	return r
+}
+
+func (s *server) board() map[string]any {
+	stories := []storyJSON{}
+	for _, r := range scan(s.root) {
+		out := storyJSON{Key: r.Key(), Stem: r.Stem, Script: r.Script, ID: r.ID, Status: r.Status, Words: r.Words,
+			Estimate: r.Estimate, Rendered: r.Rendered, Lo: r.Lo, Hi: r.Hi, Worst: r.Worst(), Checks: r.Checks,
+			Hook: r.Hook, Body: r.Body}
+		if r.Hook == "" { // a new story: its Reddit title
+			if b, err := os.ReadFile(filepath.Join(s.root, "stories", r.Stem+".md")); err == nil {
+				out.Hook = strings.TrimSpace(strings.SplitN(string(b), "\n", 2)[0])
+			}
+		}
+		if out.Checks == nil {
+			out.Checks = []Check{}
+		}
+		if r.Script != "" {
+			out.Modified = mtime(filepath.Join(s.root, "scripts", r.Script))
+		} else {
+			out.Modified = mtime(filepath.Join(s.root, "stories", r.Stem+".md"))
+		}
+		if r.ID != "" && mtime(filepath.Join(s.root, "review", r.ID+".mp4")) != 0 {
+			out.Video = "review/" + r.ID + ".mp4"
+			out.Modified = max(out.Modified, mtime(filepath.Join(s.root, "review", r.ID+".mp4")))
+			if mtime(filepath.Join(s.root, "review", r.ID+".jpg")) != 0 {
+				out.Thumb = "review/" + r.ID + ".jpg"
+			}
+		}
+		stories = append(stories, out)
+	}
+	leets := []leetJSON{}
+	for _, l := range scanLeet(s.root) {
+		out := leetJSON{Slug: l.Slug, ID: l.ID(), Title: l.Title, Request: l.Request, Status: l.Status(),
+			Seconds: l.Seconds, Error: l.Error, Video: s.rel(l.Video),
+			Modified: mtime(filepath.Join(s.root, "animations", l.Slug, "request.md"))}
+		if l.Video != "" {
+			out.Modified = max(out.Modified, mtime(l.Video))
+			if out.Seconds == 0 {
+				out.Seconds = s.duration(l.Video)
+			}
+		}
+		if l.Staged {
+			out.Thumb = "review/" + l.ID() + ".jpg"
+		}
+		if b, err := os.ReadFile(filepath.Join(s.root, "animations", l.Slug, "caption.txt")); err == nil {
+			out.Caption = strings.TrimSpace(string(b))
+		}
+		leets = append(leets, out)
+	}
+	s.mu.Lock()
+	jobs := make([]Job, 0, len(s.jobs))
+	for i := len(s.jobs) - 1; i >= 0; i-- { // newest first
+		j := *s.jobs[i]
+		j.Lines = append([]string{}, j.Lines...)
+		jobs = append(jobs, j)
+	}
+	s.mu.Unlock()
+	memes := scanMemes(s.root)
+	if memes == nil {
+		memes = []Meme{}
+	}
+	return map[string]any{"root": s.root, "pid": os.Getpid(), "stories": stories, "leets": leets, "jobs": jobs,
+		"memes": memes, "footage": scanFootage(s.root, memes),
+		"now": time.Now()}
+}
+
+type action struct {
+	Do    string `json:"do"`
+	Key   string `json:"key"`   // story key or leet slug
+	Text  string `json:"text"`  // revise instruction / leet question
+	Notes string `json:"notes"` // leet notes
+}
+
+var leetNumRe = regexp.MustCompile(`(?i)^\s*(leetcode\s*)?#?\d+\s*[.:)-]?\s*`)
+
+var errBusy = fmt.Errorf("a batch / auto run is already going")
+
+// quietActs open something instead of starting a job.
+var quietActs = map[string]bool{"edit": true, "meme-edit": true, "leet-folder": true, "reveal": true}
+
+// keyBusy reports whether a job for this card is still running.
+func (s *server) keyBusy(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, j := range s.jobs {
+		if j.Running && j.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *server) act(a action) (string, error) {
+	// one job per card: a double click (or a click before the next poll greys the button) must not
+	// upload twice or start two drafts of the same script
+	if a.Key != "" && !quietActs[a.Do] && s.keyBusy(a.Key) {
+		return "", fmt.Errorf("%s already has a job running", a.Key)
+	}
+	if a.Do == "leet" && s.keyBusy(leetSlug(a.Text)) {
+		return "", fmt.Errorf("%s is already being made", leetSlug(a.Text))
+	}
+	var row *Row
+	if a.Key != "" {
+		for _, r := range scan(s.root) {
+			if r.Key() == a.Key {
+				row = &r
+				break
+			}
+		}
+	}
+	var leet *Leet
+	for _, l := range scanLeet(s.root) {
+		if l.Slug == a.Key {
+			leet = &l
+			break
+		}
+	}
+	var meme *Meme
+	for _, m := range scanMemes(s.root) {
+		if m.ID == a.Key {
+			meme = &m
+			break
+		}
+	}
+	footage := func() (string, error) { // a recording under videos/<game>/
+		p := s.safe(a.Key)
+		if p == "" || !strings.HasPrefix(a.Key, "videos/") || !videoExtRe.MatchString(p) || mtime(p) == 0 {
+			return "", fmt.Errorf("no recording %q", a.Key)
+		}
+		return a.Key, nil
+	}
+	needMeme := func() error {
+		if meme == nil {
+			return fmt.Errorf("no meme %q", a.Key)
+		}
+		return nil
+	}
+	needRow := func() error {
+		if row == nil {
+			return fmt.Errorf("no story %q", a.Key)
+		}
+		return nil
+	}
+	needLeet := func() error {
+		if leet == nil {
+			return fmt.Errorf("no animation %q", a.Key)
+		}
+		return nil
+	}
+
+	switch a.Do {
+	case "fetch":
+		s.storypipe("fetch reddit", "", "fetch", "fetch")
+		return "fetching top Reddit posts", nil
+	case "auto", "batch":
+		if s.busy("batch", "auto") {
+			return "", errBusy
+		}
+		if a.Do == "batch" {
+			// a script edited after its render: drop the old render so batch re-renders it
+			for _, r := range scan(s.root) {
+				if r.Status == "stale" {
+					for _, ext := range []string{".mp4", ".jpg", ".txt"} {
+						os.Remove(filepath.Join(s.root, "review", r.ID+ext))
+					}
+				}
+			}
+			s.storypipe("batch render", "", "batch", "batch")
+			return "rendering every new script", nil
+		}
+		s.storypipe("auto: write + render new stories", "", "auto", "auto")
+		return "headless Claude is writing + rendering every new story", nil
+	case "write":
+		if err := needRow(); err != nil {
+			return "", err
+		}
+		if row.Status != "new" {
+			return "", fmt.Errorf("%s already has a script; fix or revise it", a.Key)
+		}
+		s.draft(*row, newPrompt(s.root, row.Stem))
+		return "writing " + a.Key, nil
+	case "writeall":
+		n := 0
+		for _, r := range scan(s.root) {
+			if r.Status == "new" {
+				s.draft(r, newPrompt(s.root, r.Stem))
+				n++
+			}
+		}
+		return fmt.Sprintf("writing %d new stories", n), nil
+	case "fix":
+		if err := needRow(); err != nil {
+			return "", err
+		}
+		p := row.Problems()
+		if row.Script == "" || len(p) == 0 {
+			return "", fmt.Errorf("nothing to fix")
+		}
+		s.draft(*row, revisePrompt(s.root, *row, "Fix these problems: "+strings.Join(p, "; ")+"."))
+		return "fixing " + a.Key, nil
+	case "revise":
+		if err := needRow(); err != nil {
+			return "", err
+		}
+		if row.Script == "" || strings.TrimSpace(a.Text) == "" {
+			return "", fmt.Errorf("revise needs a script and an instruction")
+		}
+		s.draft(*row, revisePrompt(s.root, *row, a.Text))
+		return "revising " + a.Key, nil
+	case "upload":
+		if err := needRow(); err != nil {
+			return "", err
+		}
+		if row.Status != "rendered" && row.Status != "stale" {
+			return "", fmt.Errorf("%s isn't rendered", a.Key)
+		}
+		s.storypipe("upload "+row.ID, a.Key, "upload", "upload", row.ID)
+		return "uploading " + row.ID, nil
+	case "posted":
+		if err := needRow(); err != nil {
+			return "", err
+		}
+		s.storypipe("posted "+row.ID, a.Key, "posted", "posted", row.ID)
+		return "marked " + row.ID + " posted", nil
+	case "edit":
+		if err := needRow(); err != nil {
+			return "", err
+		}
+		path := filepath.Join(s.root, "stories", row.Stem+".md")
+		if row.Script != "" {
+			path = filepath.Join(s.root, "scripts", row.Script)
+		}
+		return "opened " + s.rel(path), openEditor(path)
+
+	case "leet":
+		if strings.TrimSpace(a.Text) == "" {
+			return "", fmt.Errorf("type a LeetCode question")
+		}
+		args := []string{"leet", a.Text}
+		if strings.TrimSpace(a.Notes) != "" {
+			args = append(args, "--notes", a.Notes)
+		}
+		title := strings.SplitN(strings.TrimSpace(a.Text), "\n", 2)[0]
+		s.storypipe("leet: "+title, leetSlug(a.Text), "leet", args...)
+		return "headless Claude is making the video (10–30 min)", nil
+	case "leet-notes":
+		if err := needLeet(); err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(a.Notes) == "" {
+			return "", fmt.Errorf("type the notes to add")
+		}
+		s.storypipe("leet: revise "+leet.Slug, leet.Slug, "leet", "leet", leet.Slug, "--notes", a.Notes)
+		return "headless Claude is revising " + leet.Slug, nil
+	case "leet-stage":
+		if err := needLeet(); err != nil {
+			return "", err
+		}
+		s.storypipe("stage "+leet.ID(), leet.Slug, "stage", "leet", leet.Slug, "--stage")
+		return "staging " + leet.ID(), nil
+	case "leet-upload":
+		if err := needLeet(); err != nil {
+			return "", err
+		}
+		if leet.Posted || !leet.Staged {
+			return "", fmt.Errorf("%s isn't staged (or is already posted)", leet.ID())
+		}
+		s.storypipe("upload "+leet.ID(), leet.Slug, "upload", "upload", leet.ID())
+		return "uploading " + leet.ID(), nil
+	case "leet-folder":
+		if err := needLeet(); err != nil {
+			return "", err
+		}
+		return "", exec.Command("open", filepath.Join(s.root, "animations", leet.Slug)).Run()
+	case "scan", "cuts", "automemes":
+		f, err := footage()
+		if err != nil {
+			return "", err
+		}
+		if s.busy("scan", "automemes") && a.Do != "cuts" {
+			return "", fmt.Errorf("a scan / meme run is already going")
+		}
+		title := map[string]string{"scan": "scan ", "cuts": "cuts ", "automemes": "claude memes: "}[a.Do] + filepath.Base(f)
+		s.storypipe(title, a.Key, a.Do, a.Do, f)
+		return map[string]string{"scan": "scanning " + filepath.Base(f) + " for moments (~3 min per hour)",
+			"cuts": "cutting raw clips into cuts/", "automemes": "Claude is picking the funny moments"}[a.Do], nil
+	case "memes":
+		if s.busy("memes") {
+			return "", fmt.Errorf("already rendering memes")
+		}
+		s.storypipe("render memes", "", "memes", "memes")
+		return "rendering every new meme", nil
+	case "meme-render":
+		if err := needMeme(); err != nil {
+			return "", err
+		}
+		s.storypipe("render "+meme.ID, meme.ID, "memes", "meme", meme.File)
+		return "rendering " + meme.ID, nil
+	case "meme-upload":
+		if err := needMeme(); err != nil {
+			return "", err
+		}
+		if meme.Status != "rendered" && meme.Status != "stale" {
+			return "", fmt.Errorf("%s isn't rendered", meme.ID)
+		}
+		s.storypipe("upload "+meme.ID, meme.ID, "upload", "upload", meme.ID)
+		return "uploading " + meme.ID, nil
+	case "meme-posted":
+		if err := needMeme(); err != nil {
+			return "", err
+		}
+		s.storypipe("posted "+meme.ID, meme.ID, "posted", "posted", meme.ID)
+		return "marked " + meme.ID + " posted", nil
+	case "meme-edit":
+		if err := needMeme(); err != nil {
+			return "", err
+		}
+		return "opened " + meme.File, openEditor(filepath.Join(s.root, meme.File))
+	case "reveal":
+		if p := s.safe(a.Key); p != "" {
+			return "", exec.Command("open", "-R", p).Run()
+		}
+		return "", fmt.Errorf("bad path")
+	}
+	return "", fmt.Errorf("unknown action %q", a.Do)
+}
+
+// leetSlug mirrors storypipe.leet.slugify closely enough to tie a running job to its card.
+func leetSlug(q string) string {
+	first := strings.SplitN(strings.TrimSpace(q), "\n", 2)[0]
+	first = leetNumRe.ReplaceAllString(first, "")
+	return slugify(first)
+}
+
+func openEditor(path string) error {
+	if code, err := exec.LookPath("code"); err == nil {
+		return exec.Command(code, path).Start()
+	}
+	return exec.Command("open", "-t", path).Start()
+}
+
+// safe resolves a root-relative path, refusing anything outside the project.
+func (s *server) safe(rel string) string {
+	p := filepath.Clean(filepath.Join(s.root, rel))
+	if !strings.HasPrefix(p, filepath.Clean(s.root)+string(os.PathSeparator)) {
+		return ""
+	}
+	return p
+}
+
+// localOnly refuses requests that didn't come from the board itself: a DNS-rebound hostname (Host isn't
+// loopback), and cross-site POSTs (a page elsewhere can send text/plain or form posts without a CORS
+// preflight, so /api/act needs application/json and, when the browser sends one, a loopback Origin).
+func localOnly(next http.Handler) http.Handler {
+	loopback := func(hostport string) bool {
+		h := hostport
+		if host, _, err := net.SplitHostPort(hostport); err == nil {
+			h = host
+		}
+		return h == "127.0.0.1" || h == "localhost" || h == "::1"
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !loopback(r.Host) {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			ct, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
+			o := r.Header.Get("Origin")
+			u, err := url.Parse(o)
+			if strings.TrimSpace(ct) != "application/json" || (o != "" && (err != nil || !loopback(u.Host))) {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *server) handler() http.Handler {
+	mux := http.NewServeMux()
+	ui, _ := fs.Sub(uiFS, "ui")
+	mux.Handle("/", http.FileServer(http.FS(ui)))
+	mux.HandleFunc("/api/board", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(s.board())
+	})
+	mux.HandleFunc("/api/act", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST only", http.StatusMethodNotAllowed)
+			return
+		}
+		var a action
+		if err := json.NewDecoder(r.Body).Decode(&a); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		msg, err := s.act(a)
+		w.Header().Set("Content-Type", "application/json")
+		if err != nil {
+			w.WriteHeader(http.StatusConflict)
+			json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]string{"message": msg})
+	})
+	// project files the board shows: thumbnails, videos (range requests work, so <video> can seek)
+	mux.HandleFunc("/file/", func(w http.ResponseWriter, r *http.Request) {
+		rel := strings.TrimPrefix(r.URL.Path, "/file/")
+		ok := strings.HasPrefix(rel, "review/") || strings.HasPrefix(rel, "work/scan/") || strings.HasPrefix(rel, "cuts/") ||
+			(strings.HasPrefix(rel, "animations/") && strings.Contains(rel, "/output/"))
+		p := s.safe(rel)
+		if !ok || p == "" {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeFile(w, r, p)
+	})
+	return localOnly(mux)
+}
+
+func serve(root, addr string) error {
+	root, _ = filepath.Abs(root)
+	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}}
+	fmt.Printf("storydesk serving %s on http://%s\n", root, addr)
+	return http.ListenAndServe(addr, s.handler())
+}

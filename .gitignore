@@ -43,8 +43,19 @@ videos/gta6/*
 posted.txt
 cuts/
 
-# storydesk binary
+# LeetCode animations stay local: only the shared code (common/, GUIDE.md) is in git
+animations/*/
+!animations/common/
+
+# storydesk binary; the app's own click sound is kept
 desk/storydesk
+!desk/ui/sfx/*.wav
+
+# your sound effects (storydesk click sounds, matched by name)
+soundeffects/
+
+# browser test screenshots
+.playwright-mcp/
 
 # platform credentials (upload)
 secrets/

@@ -1,0 +1,4 @@
+# ManimGL venv for animations/ (separate from the project .venv):
+#   uv venv animations/.venv --python 3.12 && uv pip install --python animations/.venv/bin/python -r animations/requirements.txt
+manimgl
+setuptools<81  # manimgl still imports pkg_resources

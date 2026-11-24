@@ -130,11 +130,23 @@ No real people's names, no slurs, nothing about real tragedies.
 - `storydesk` (Go app in `desk/`, installed to `~/go/bin`) — terminal UI over all of this: story list with rule
   checks, `F` fetch, `a` auto, `w` write, `f` fix, `b` batch, `p` posted. Reinstall after changes:
   `cd desk && go install -ldflags "-X main.defaultRoot=$(cd .. && pwd)" .`
+- `Storydesk.app` (`~/Applications`) — the same board as a Driver-style Mac app: `storydesk serve` (desk/server.go,
+  web UI in `desk/ui/`, http://127.0.0.1:7790) in a frameless WKWebView (`desk/macos/`). Rebuild after changes to
+  desk/: `desk/macos/build.sh` (also restarts an idle server; jobs run in the server, so they survive closing the app)
+- `leet "<question>" [--notes "..."]` — headless Claude makes a narrated LeetCode explainer (ManimGL + Kokoro) in
+  `animations/<slug>/` per `animations/GUIDE.md`; `leet <slug> --notes "..."` revises one. Video in
+  `animations/<slug>/output/`, result in `result.json`, transcript `work/agent/leet-<slug>.log`. A finished
+  video is staged as `review/leet-<slug>.*` (caption from `caption.txt`) so `upload leet-<slug>` posts it as a
+  normal YouTube video (not a Short, category Education) + TikTok; `leet <slug> --stage` re-stages. In storydesk:
+  `l` switches to the LeetCode view (`n` new question → notes, `i` add notes, `o` open, `s` stage, `u` upload)
 - `.venv/bin/python -m storypipe batch` — render all new scripts
 - `.venv/bin/python -m storypipe make --text scripts/<file>.md` — one script
 - Single stages: `script|voice|bg|captions|card|render <id>` (ids are in `work/`); `bg <id>` re-rolls footage/music
 - `scan [file|folder] [--force]` — find moments in recordings; `peek <file> <start> <end>` — one frame sheet
 - `memes` — render all new memes; `meme memes/<name>.md` — one
+- `automemes <recording>` — headless Claude does steps 2–5 of "GTA 6 clips" for one scanned recording (reads the
+  sheets, peeks, writes `memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. Storydesk's CLIPS tab
+  runs it ("Claude: find memes"), plus scan / cuts / render / publish for recordings and memes
 - `cuts [file|folder]` — raw 16:9 clip (15s, source quality) of every scanned moment -> `cuts/<stem>/`,
   for the user to edit in Palmier Pro
 - `posted <id ...>` | `posted all` — user uploaded these: deletes their `review/` files and adds the ids to
@@ -143,6 +155,7 @@ No real people's names, no slurs, nothing about real tragedies.
 
 ## Layout
 
+- `animations/` narrated LeetCode videos: `common/` shared base/TTS/build (own ManimGL venv in `animations/.venv`), one folder per problem
 - `stories/` raw posts (user's) · `scripts/` rewritten scripts (yours) · `memes/` meme clips (yours) ·
   `videos/` gameplay (`videos/gta6/` = OBS recordings) · `music/` tracks
 - `review/<id>.mp4|.jpg|.txt` finished video, thumbnail, post caption (includes required music credits) · `posted.txt` already uploaded · `cuts/` raw clips

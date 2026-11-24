@@ -42,7 +42,7 @@ def metadata(cfg, item_id):
     rest = [p for p in paras[1:] if not p.startswith("#")]
     yt = settings(cfg)["youtube"]
     yt_title = title
-    if yt["shorts_tag"] and "#shorts" not in title.lower():
+    if yt["shorts_tag"] and "#shorts" not in title.lower() and not item_id.startswith("leet-"):  # leet: landscape
         yt_title = f"{title[:91].rstrip()} #Shorts" if len(title) > 91 else f"{title} #Shorts"
     yt_title = yt_title[:100]
     description = "\n\n".join([title, " ".join(f"#{t}" for t in tags), *rest]).strip()
@@ -81,7 +81,8 @@ def upload_youtube(cfg, item_id, publish_at=None):
     if publish_at:
         status.update(privacyStatus="private", publishAt=publish_at)
     body = {"snippet": {"title": meta["title"], "description": meta["description"], "tags": meta["tags"],
-                        "categoryId": str(s["category"])}, "status": status}
+                        "categoryId": "27" if item_id.startswith("leet-") else str(s["category"])},  # 27 Education
+            "status": status}
     video = cfg["review_dir"] / f"{item_id}.mp4"
     req = yt.videos().insert(part="snippet,status", body=body,
                              media_body=MediaFileUpload(str(video), mimetype="video/mp4", chunksize=-1, resumable=True))

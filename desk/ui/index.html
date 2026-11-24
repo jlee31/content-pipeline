@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en" data-accent="crimson">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>storydesk</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%230a0a0f'/><rect x='3' y='3' width='5' height='5' fill='%23f43f5e'/><rect x='8' y='8' width='5' height='5' fill='%23f43f5e'/></svg>">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="chrome" id="chrome">
+    <span class="mark">STORYDESK<b>▞</b></span>
+    <span class="rec" id="rec">STBY</span>
+    <nav class="tabs" id="tabs">
+      <button data-tab="stories">STORIES <i id="n-stories">0</i></button>
+      <button data-tab="leet">LEETCODE <i id="n-leet">0</i></button>
+      <button data-tab="clips">CLIPS <i id="n-clips">0</i></button>
+    </nav>
+    <span class="spacer"></span>
+    <button class="theme-btn" id="sfx-toggle" title="click sounds">♪ SFX ON</button>
+    <button class="theme-btn" id="accent-toggle" title="accent colour">◆ CRIMSON</button>
+    <button class="theme-btn" id="theme-toggle" title="light / dark">◐ DARK</button>
+    <span class="stat" id="stat">connecting…</span>
+    <span class="timecode" id="clock">00:00:00:00</span>
+  </header>
+
+  <div class="boardbar">
+    <label class="bb-search"><input class="bb-input" id="search" placeholder="search…" autocomplete="off" spellcheck="false"></label>
+    <span class="bb-hint">/</span>
+    <span class="bb-actions" id="bb-actions"></span>
+    <span class="bb-read" id="readout"></span>
+  </div>
+
+  <main class="board" id="board"></main>
+
+  <aside class="dock" id="dock">
+    <button class="dock-head" id="dock-head"><span class="tri">▸</span> RENDER QUEUE <span class="n" id="dock-n"></span></button>
+    <div class="dock-body" id="dock-body"></div>
+  </aside>
+
+  <div class="overlay" id="overlay" hidden></div>
+  <div class="toast" id="toast"></div>
+  <script src="sfx.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

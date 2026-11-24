@@ -39,6 +39,11 @@ type model struct {
 	batching bool
 	confirm  string // row key awaiting a second p
 	input    textinput.Model
+	mode     string // what the focused input is for: revise | leet-q | leet-notes | leet-more
+	question string // leet question waiting for its notes
+	leetView bool   // l toggles: stories list <-> leetcode animations
+	leets    []Leet
+	lcur     int
 	w, h     int
 }
 
@@ -57,6 +62,50 @@ func (m *model) rescan() {
 		}
 	}
 	m.cur = min(m.cur, max(0, len(m.rows)-1))
+	m.leets = scanLeet(m.root)
+	m.lcur = min(m.lcur, max(0, len(m.leets)-1))
+}
+
+// ask focuses the bottom input for one of the modes handled in submit.
+func (m *model) ask(mode, prompt, placeholder string) tea.Cmd {
+	m.mode = mode
+	m.input.Prompt = prompt
+	m.input.Placeholder = placeholder
+	m.input.SetValue("")
+	m.input.Focus()
+	return textinput.Blink
+}
+
+// submit handles enter in the input. It returns a follow-up input to open, if any.
+func (m *model) submit(v string) tea.Cmd {
+	switch m.mode {
+	case "revise":
+		if v != "" && m.cur < len(m.rows) {
+			m.startDraft(m.rows[m.cur], revisePrompt(m.root, m.rows[m.cur], v))
+		}
+	case "leet-q":
+		if v != "" {
+			m.question = v
+			return m.ask("leet-notes", "notes: ", "optional: tips, tricks, edge cases, features to cover (enter to skip)")
+		}
+	case "leet-notes":
+		m.startLeet(m.question, v)
+	case "leet-more":
+		if v != "" && m.lcur < len(m.leets) {
+			m.startLeet(m.leets[m.lcur].Slug, v)
+		}
+	}
+	return nil
+}
+
+// startLeet runs `storypipe leet` (headless Claude builds the animation); it takes many minutes.
+func (m *model) startLeet(question, notes string) {
+	args := []string{"leet", question}
+	if notes != "" {
+		args = append(args, "--notes", notes)
+	}
+	m.say("leet: headless Claude is writing + rendering " + question + " (see work/agent/leet-*.log)")
+	m.stream(doneMsg(""), args...)
 }
 
 func (m *model) say(s string) {
@@ -142,10 +191,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.input.Focused() {
 			switch msg.String() {
 			case "enter":
-				if v := strings.TrimSpace(m.input.Value()); v != "" && m.cur < len(m.rows) {
-					m.startDraft(m.rows[m.cur], revisePrompt(m.root, m.rows[m.cur], v))
-				}
-				fallthrough
+				v := strings.TrimSpace(m.input.Value())
+				m.input.Blur()
+				m.input.SetValue("")
+				return m, m.submit(v)
 			case "esc":
 				m.input.Blur()
 				m.input.SetValue("")
@@ -155,7 +204,55 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.input, cmd = m.input.Update(msg)
 			return m, cmd
 		}
+		if m.leetView {
+			return m.leetKey(msg.String())
+		}
 		return m.key(msg.String())
+	}
+	return m, nil
+}
+
+func (m model) leetKey(k string) (tea.Model, tea.Cmd) {
+	var l Leet
+	if m.lcur < len(m.leets) {
+		l = m.leets[m.lcur]
+	}
+	switch k {
+	case "q", "ctrl+c":
+		return m, tea.Quit
+	case "l":
+		m.leetView = false
+	case "up", "k":
+		m.lcur = max(0, m.lcur-1)
+	case "down", "j":
+		m.lcur = min(len(m.leets)-1, m.lcur+1)
+	case "r":
+		m.rescan()
+	case "n":
+		return m, m.ask("leet-q", "question: ", "e.g. 853. Car Fleet  (or paste the whole problem)")
+	case "i":
+		if l.Slug != "" && !l.Building {
+			return m, m.ask("leet-more", "more notes: ", "e.g. mention the O(1) space trick, slower walkthrough")
+		}
+	case "o":
+		if l.Video != "" {
+			exec.Command("open", l.Video).Start()
+		}
+	case "s":
+		if l.Video != "" && !l.Building {
+			m.say("staging " + l.ID() + " in review/ (video, thumbnail, caption)")
+			m.stream(doneMsg(""), "leet", l.Slug, "--stage")
+		}
+	case "u":
+		switch {
+		case l.Posted:
+			m.say(l.ID() + " is already posted")
+		case !l.Staged:
+			m.say(l.ID() + " isn't staged yet: s to stage it")
+		default:
+			m.say("uploading " + l.ID() + " to YouTube + TikTok (see README for one-time setup)")
+			m.stream(doneMsg(""), "upload", l.ID())
+		}
 	}
 	return m, nil
 }
@@ -195,9 +292,11 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 		}
 	case "i":
 		if r.Script != "" {
-			m.input.Focus()
-			return m, textinput.Blink
+			return m, m.ask("revise", "revise: ", "e.g. punchier hook, cut the gym backstory")
 		}
+	case "l":
+		m.leetView = true
+		m.rescan()
 	case "e":
 		path := filepath.Join(m.root, "stories", r.Stem+".md")
 		if r.Script != "" {
@@ -271,6 +370,9 @@ func (m model) View() string {
 	}
 	bodyH := max(5, m.h-logLines-4)
 	listW := min(58, m.w/2)
+	if m.leetView {
+		return m.leetViewString(bodyH, listW)
+	}
 
 	nNew, nFix := 0, 0
 	for _, r := range m.rows {
@@ -326,17 +428,77 @@ func (m model) View() string {
 		dim.Render(" │ "),
 		lipgloss.NewStyle().Width(detailW).Height(bodyH).Render(detail))
 
-	logs := m.log[max(0, len(m.log)-logLines):]
-	for i, l := range logs {
-		logs[i] = dim.Render(fmt.Sprintf("%.*s", m.w, l))
-	}
-	logBox := lipgloss.NewStyle().Height(logLines).Render(strings.Join(logs, "\n"))
+	footer := "↑↓ move · F fetch · a auto · w write · W write all · f fix · i revise · e edit · b batch · o open · u upload · p posted · l leetcode · q quit"
+	return m.frame(header, body, footer)
+}
 
-	footer := dim.Render("↑↓ move · F fetch · a auto · w write · W write all · f fix · i revise · e edit · b batch · o open · u upload · p posted · q quit")
+// frame adds the log box and footer (or the focused input) under a view's header and body.
+func (m model) frame(header, body, footer string) string {
+	logs := m.log[max(0, len(m.log)-logLines):]
+	out := make([]string, len(logs))
+	for i, l := range logs {
+		out[i] = dim.Render(fmt.Sprintf("%.*s", m.w, l))
+	}
+	logBox := lipgloss.NewStyle().Height(logLines).Render(strings.Join(out, "\n"))
+	footer = dim.Render(footer)
 	if m.input.Focused() {
 		footer = m.input.View()
 	}
 	return strings.Join([]string{header, body, dim.Render(strings.Repeat("─", m.w)), logBox, footer}, "\n")
+}
+
+var leetCol = map[string]lipgloss.Color{"new": "6", "building": "5", "rendered": "4", "staged": "2", "posted": "8", "failed": "1"}
+
+func (m model) leetViewString(bodyH, listW int) string {
+	header := bold.Render("storydesk · leetcode") + dim.Render(fmt.Sprintf("  %d animations in animations/", len(m.leets)))
+	var list []string
+	top := min(max(0, m.lcur-bodyH/2), max(0, len(m.leets)-bodyH))
+	for i := top; i < min(len(m.leets), top+bodyH); i++ {
+		l := m.leets[i]
+		secs := strings.Repeat(" ", 6)
+		if l.Seconds > 0 {
+			secs = fmt.Sprintf("%2d:%02d ", int(l.Seconds)/60, int(l.Seconds)%60)
+		}
+		name := fmt.Sprintf("%-*.*s", listW-18, listW-18, l.Title)
+		status := lipgloss.NewStyle().Foreground(leetCol[l.Status()]).Render(l.Status())
+		line := fmt.Sprintf("%s %s%s", name, dim.Render(secs), status)
+		if i == m.lcur {
+			line = lipgloss.NewStyle().Reverse(true).Render(">") + line
+		} else {
+			line = " " + line
+		}
+		list = append(list, line)
+	}
+	if len(m.leets) == 0 {
+		list = append(list, dim.Render(" none yet: n to make one"))
+	}
+	detailW := max(20, m.w-listW-3)
+	detail := ""
+	if m.lcur < len(m.leets) {
+		l := m.leets[m.lcur]
+		wrap := lipgloss.NewStyle().Width(detailW)
+		parts := []string{bold.Render("animations/" + l.Slug)}
+		if l.Video != "" {
+			parts = append(parts, dim.Render(strings.TrimPrefix(l.Video, m.root+"/")))
+		}
+		if l.Staged {
+			cap, _ := os.ReadFile(filepath.Join(m.root, "review", l.ID()+".txt"))
+			parts = append(parts, dim.Render("review/"+l.ID()+".mp4 · caption:"), wrap.Render(strings.TrimSpace(string(cap))))
+		}
+		if l.Error != "" {
+			parts = append(parts, lipgloss.NewStyle().Foreground(levelColor[bad]).Render("✗ last run: "+l.Error))
+		}
+		parts = append(parts, "", wrap.Render(l.Request))
+		detail = strings.Join(parts, "\n")
+		if lines := strings.Split(detail, "\n"); len(lines) > bodyH {
+			detail = strings.Join(lines[:bodyH], "\n")
+		}
+	}
+	body := lipgloss.JoinHorizontal(lipgloss.Top,
+		lipgloss.NewStyle().Width(listW).Height(bodyH).Render(strings.Join(list, "\n")),
+		dim.Render(" │ "),
+		lipgloss.NewStyle().Width(detailW).Height(bodyH).Render(detail))
+	return m.frame(header, body, "↑↓ move · n new question · i add notes · o open · s stage · u upload · r refresh · l stories · q quit")
 }
 
 func (m model) detail(w int) string {
@@ -378,10 +540,16 @@ func findRoot() string {
 
 func main() {
 	root := flag.String("root", findRoot(), "storypipe project folder")
+	addr := flag.String("addr", "127.0.0.1:7790", "serve: listen address")
 	flag.Parse()
+	if flag.Arg(0) == "serve" { // the web/mac app (server.go)
+		if err := serve(*root, *addr); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	in := textinput.New()
-	in.Prompt = "revise: "
-	in.Placeholder = "e.g. punchier hook, cut the gym backstory"
 	m := model{root: *root, jobs: make(chan tea.Msg, 64), slots: make(chan struct{}, 3), busy: map[string]bool{}, input: in}
 	m.rescan()
 	if _, err := tea.NewProgram(m, tea.WithAltScreen()).Run(); err != nil {

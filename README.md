@@ -67,6 +67,10 @@ Word timings for captions come from faster-whisper. Options under `tts.chatterbo
 
 ## GTA 6 footage (OBS)
 
+`automemes <recording>` has Claude pick the moments of a scanned recording and write + render the memes.
+Reaction images for memes live in `memes/reactions/`.
+
+
 GTA 6 is console-only, so record through a capture card in OBS:
 
 - **Output → Recording:** format `mkv` (survives crashes), 1080p60 (1440p is fine), quality "Indistinguishable".
@@ -97,6 +101,28 @@ Scanned recordings also stop story backgrounds from landing on pause menus or lo
 
 Memes: `memes/<name>.md` names a clip, in/out times, a top caption, and optional punchline text
 (format in `CLAUDE.md`). Output goes to `review/` like stories: `.mp4`, `.jpg`, `.txt`.
+
+## Storydesk (the app)
+
+`storydesk` is a terminal UI over everything below; `Storydesk.app` is the same board as a Mac app, with tabs for
+Reddit stories, LeetCode videos and gameplay clips. Build it with the Command Line Tools + Go:
+
+```sh
+desk/macos/build.sh        # -> ~/Applications/Storydesk.app (starts `storydesk serve` on :7790)
+```
+
+Jobs run in the server, so they keep going after the window closes; the board also works at http://127.0.0.1:7790.
+Click sounds: a bundled arcade button (`desk/ui/sfx/`) when a job starts, small synth blips otherwise.
+
+## LeetCode explainer videos
+
+```sh
+uv venv animations/.venv --python 3.11 && uv pip install --python animations/.venv/bin/python -r animations/requirements.txt
+.venv/bin/python -m storypipe leet "853. Car Fleet" --notes "mention the monotonic stack"
+```
+
+Headless Claude writes a narrated ManimGL video in `animations/<slug>/` (rules in `animations/GUIDE.md`) and stages
+it as `review/leet-<slug>.*`; `upload leet-<slug>` posts it as a normal YouTube video + TikTok.
 
 ## Tests
 

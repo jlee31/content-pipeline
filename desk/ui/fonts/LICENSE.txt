@@ -1,0 +1,2 @@
+Bebas Neue, Space Grotesk and JetBrains Mono: SIL Open Font License 1.1 (https://openfontlicense.org),
+from the @fontsource npm packages (latin subsets, woff2).
