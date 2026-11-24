@@ -38,9 +38,9 @@ End your reply with exactly one line per video: `RESULT: <id> <seconds>s` or, if
 
 
 MEMES_PROMPT = """Do CLAUDE.md's "GTA 6 clips" workflow, steps 2-5, for ONE recording only: {video}
-It is already scanned: work/scan/{stem}.json lists its moments, and each has a frame sheet in work/scan/{stem}/.
+{source}
 
-1. Read every sheet. Keep only moments with a clear payoff (crash, ragdoll, explosion, near miss, police chaos,
+1. Read every sheet you were pointed to (flags have none yet: peek them). Keep only moments with a clear payoff (crash, ragdoll, explosion, near miss, police chaos,
    NPC doing something dumb, stunt landing). Skip plain driving, menus and loading screens.
 2. Tighten each keeper with `.venv/bin/python -m storypipe peek "{video}" <start> <end>` and read the sheet.
 3. Write memes/<short-name>.md per CLAUDE.md (caption rules, 8-20 seconds, at most 2 beats). Don't overwrite
@@ -50,20 +50,38 @@ Never edit stories/, scripts/ or config.yaml.
 
 End your reply with one line per meme: `RESULT: <name> <seconds>s`, or `SKIPPED: <reason>` if nothing is worth it."""
 
+SCANNED = "It is already scanned: work/scan/{stem}.json lists its moments, and each has a frame sheet in work/scan/{stem}/."
+FLAGGED = """The user watched it and flagged these moments by hand. They are the best picks: do them FIRST and make at least
+one meme per flag unless a peek shows nothing usable there (say why in a SKIPPED line). Peek each flag before
+writing it: a point flag marks the payoff (peek roughly 10s before to 5s after, then zoom in); a range is the
+clip the user wants (keep its start/end unless it breaks the 8-20s rule). Use the note for the caption idea.
+{flags}"""
+FLAGS_ONLY = "Clip ONLY the flagged moments; ignore the scan's other moments."
 
 
-def memes(cfg, video, use=None):
-    """`automemes <recording>`: headless Claude picks the funny moments of one scanned recording and writes +
-    renders memes for them. Transcript: work/agent/memes-<stem>.log."""
+def memes(cfg, video, use=None, only_flags=False):
+    """`automemes <recording> [--flags]`: headless Claude picks the funny moments of one recording (scanned
+    and/or flagged by hand in Storydesk) and writes + renders memes for them. --flags: only the flagged ones.
+    Transcript: work/agent/memes-<stem>.log."""
     from pathlib import Path
+    from storypipe import flags as flagmod
     video = Path(video)
-    if not (cfg["work_dir"] / "scan" / f"{video.stem}.json").exists():
-        raise SystemExit(f"{video.name} isn't scanned yet: run `scan` on it first")
+    scanned = (cfg["work_dir"] / "scan" / f"{video.stem}.json").exists()
+    marked = flagmod.load(cfg, video)
+    if only_flags and not marked:
+        raise SystemExit(f"{video.name} has no flags: open it in Storydesk and press F at the good moments")
+    if not scanned and not marked:
+        raise SystemExit(f"{video.name} isn't scanned or flagged yet: run `scan` on it, or flag moments in Storydesk")
+    parts = [SCANNED.format(stem=video.stem)] if scanned and not only_flags else []
+    if marked:
+        parts.append(FLAGGED.format(flags=flagmod.describe(marked)))
+        if only_flags or not scanned:
+            parts.append(FLAGS_ONLY)
     rel = video.resolve().relative_to(ROOT) if video.resolve().is_relative_to(ROOT) else video
     log = cfg["work_dir"] / "agent" / f"memes-{video.stem}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     shown = log.relative_to(ROOT) if log.is_relative_to(ROOT) else log
-    cmd = ["claude", "-p", MEMES_PROMPT.format(video=rel, stem=video.stem), "--output-format", "text",
+    cmd = ["claude", "-p", MEMES_PROMPT.format(video=rel, source="\n".join(parts)), "--output-format", "text",
            "--permission-mode", "acceptEdits", "--allowedTools", *ALLOWED,
            "--disallowedTools", *DENIED, "Edit(scripts/**)"]
     extra, env = llm.env_for(cfg, "automemes", use)

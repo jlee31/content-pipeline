@@ -9,7 +9,8 @@
   peek <file> <start> <end>                  -> frame sheet of one stretch (to fine-tune a clip)
   meme memes/<name>.md                       -> render one captioned clip
   memes                                      -> render every meme in memes/ not rendered yet
-  automemes <recording>                      -> headless Claude writes + renders memes from a scanned recording
+  automemes <recording> [--flags]            -> headless Claude writes + renders memes from a scanned and/or
+                                                flagged recording (--flags: only your Storydesk flags)
   cuts [file|folder]                         -> raw 16:9 clip of every scanned moment -> cuts/ (to edit yourself)
   drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> cuts/<stem>/drives/
   posted <id ...> | posted all               -> mark uploaded: delete from review/, never re-render
@@ -61,6 +62,7 @@ def main():
     p.add_argument("--notes", help="leet: extra tips / tricks / features the video must cover")
     p.add_argument("--stage", action="store_true", help="leet: just stage an existing render for upload")
     p.add_argument("--at", help="upload: YouTube scheduled publish time, ISO 8601 UTC (e.g. 2026-11-20T18:00:00Z)")
+    p.add_argument("--flags", action="store_true", help="automemes/cuts: only the moments flagged in Storydesk")
     p.add_argument("--llm", help="auto/automemes/leet: claude | openrouter | openrouter:<model> (default: config.yaml agents:)")
     args = p.parse_args()
     cfg = config.load()
@@ -74,7 +76,7 @@ def main():
     if args.command == "auto":
         return agent.run(cfg, args.source, args.llm)
     if args.command == "automemes":
-        return agent.memes(cfg, args.source, args.llm)
+        return agent.memes(cfg, args.source, args.llm, args.flags)
     if args.command == "leet":
         return leet.run(cfg, " ".join([args.source or "", *args.times]).strip(), args.notes, args.stage, args.llm)
     if args.command == "llm-env":  # for storydesk: how to launch `claude` for a task, as JSON
