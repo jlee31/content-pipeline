@@ -49,7 +49,7 @@ async function poll() {
   render();
 }
 
-const QUIET = ["edit", "meme-edit", "leet-folder", "reveal", "flags"]; // actions that don't start a job
+const QUIET = ["edit", "meme-edit", "leet-folder", "reveal", "flags", "llm"]; // actions that don't start a job
 
 async function act(body) {
   try {
