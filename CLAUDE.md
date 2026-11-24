@@ -114,6 +114,11 @@ title: <post text; defaults to the caption>
 5. `.venv/bin/python -m storypipe memes` renders every meme not in `review/` or `posted.txt` yet.
 6. Also run `cuts videos/gta6` so the user gets raw clips of every moment to edit themselves.
 
+**Hand flags:** the user can watch a recording in Storydesk's clips panel and flag moments (F = point at the payoff,
+E = end of a range, optional note). They live in `work/flags/<stem>.json` (`storypipe/flags.py`). Flags beat scan
+moments: clip every flag (peek it first), use its note for the caption. `automemes <rec> --flags` / `cuts <rec> --flags`
+do only the flags; a flagged recording doesn't need a scan.
+
 **Captions:** a relatable setup the clip "answers", lowercase, under ~15 words. Formats that work:
 "me when…", "POV: …", "when the … says …", "nobody: / me: …", "my … after …". The joke is the
 contrast between the caption and the gameplay; never just describe what happens. Write 5, pick the best.
@@ -129,7 +134,8 @@ No real people's names, no slurs, nothing about real tragedies.
   render and fix it per this file until it's 45–70s; transcripts in `work/agent/<stem>.log`
 - `--llm claude|openrouter|openrouter:<model>` on `auto`/`automemes`/`leet` — Claude is always first;
   OpenRouter (OPENROUTER_API_KEY in `.env`, per-token) is only the backup for when Claude usage runs out; per-task defaults in config.yaml `agents:`
-  (`draft` = storydesk `w`/`f`). Code: `storypipe/llm.py`
+  (`draft` = storydesk `w`/`f`). `llm openrouter` / `llm claude` (or Storydesk's ✦ header button) flips every
+  agent at once (work/llm.txt); `--llm` on a run still wins. Code: `storypipe/llm.py`
 - `storydesk` (Go app in `desk/`, installed to `~/go/bin`) — terminal UI over all of this: story list with rule
   checks, `F` fetch, `a` auto, `w` write, `f` fix, `b` batch, `p` posted. Reinstall after changes:
   `cd desk && go install -ldflags "-X main.defaultRoot=$(cd .. && pwd)" .`
