@@ -21,6 +21,8 @@ def switch_path(cfg):
 
 def switch(cfg):
     """The app-wide switch ('' when unset: config decides)."""
+    if "work_dir" not in cfg:
+        return ""
     p = switch_path(cfg)
     return p.read_text().strip() if p.exists() else ""
 
