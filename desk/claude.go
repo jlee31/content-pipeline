@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,13 +17,56 @@ const outputRules = `Output ONLY the finished script file, starting with "title:
 If CLAUDE.md says this story must be skipped, output exactly "SKIP: <reason>" instead.
 If it truly needs multiple parts, output exactly "SKIP: needs multi-part".`
 
+// llmLaunch asks storypipe which LLM drafts run on (config.yaml agents.draft: claude or openrouter) and
+// returns the extra `claude` args and the environment for it.
+func llmLaunch(root string) ([]string, []string, error) {
+	out, err := exec.Command(filepath.Join(root, ".venv/bin/python"), "-m", "storypipe", "llm-env", "draft").Output()
+	if err != nil {
+		msg := err.Error()
+		if ee, ok := err.(*exec.ExitError); ok && len(ee.Stderr) > 0 {
+			msg = strings.TrimSpace(string(ee.Stderr))
+		}
+		return nil, nil, fmt.Errorf("llm-env: %s", msg)
+	}
+	var l struct {
+		Args  []string          `json:"args"`
+		Set   map[string]string `json:"set"`
+		Unset []string          `json:"unset"`
+	}
+	if err := json.Unmarshal(out, &l); err != nil {
+		return nil, nil, fmt.Errorf("llm-env: %v", err)
+	}
+	drop := map[string]bool{}
+	for _, k := range l.Unset {
+		drop[k] = true
+	}
+	for k := range l.Set {
+		drop[k] = true
+	}
+	var env []string
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); !drop[k] {
+			env = append(env, kv)
+		}
+	}
+	for k, v := range l.Set {
+		env = append(env, k+"="+v)
+	}
+	return l.Args, env, nil
+}
+
 func runClaude(root, prompt string) (string, error) {
-	args := []string{"-p", prompt, "--output-format", "text", "--tools", ""}
-	if m := os.Getenv("STORYDESK_MODEL"); m != "" {
+	extra, env, err := llmLaunch(root)
+	if err != nil {
+		return "", err
+	}
+	args := append([]string{"-p", prompt, "--output-format", "text", "--tools", ""}, extra...)
+	if m := os.Getenv("STORYDESK_MODEL"); m != "" && len(extra) == 0 {
 		args = append(args, "--model", m)
 	}
 	cmd := exec.Command("claude", args...)
 	cmd.Dir = root
+	cmd.Env = env
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
