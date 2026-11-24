@@ -131,6 +131,18 @@ auto:                       # `auto [n]`: headless Claude Code writes + renders 
   timeout_min: 30           # per story
   # model: claude-sonnet-5-5   # default: your Claude Code default model
 
+# Which LLM runs the headless agents. claude = your Claude Code login (flat subscription).
+# openrouter = same agent on OpenRouter, OPENROUTER_API_KEY in .env, billed per token.
+# Per task: auto | automemes | leet | draft (storydesk w/f). Value: claude | openrouter | openrouter:<model>.
+# One run: add `--llm openrouter` (or `--llm openrouter:moonshotai/kimi-k3`) to auto/automemes/leet.
+agents:
+  provider: claude          # default for every task
+  # auto: openrouter
+  # leet: openrouter:z-ai/glm-5.3
+  # automemes needs a model that can see images (frame sheets); keep it on claude unless yours does
+  openrouter:
+    model: z-ai/glm-5.3     # default OpenRouter model (ids at openrouter.ai/models)
+
 publish:                    # `upload <id ...> [--yt] [--tt] [--at 2026-11-20T18:00:00Z]`
   youtube:
     privacy: private        # public | unlisted | private. Unverified API apps are forced private by Google anyway.

@@ -16,7 +16,7 @@ import subprocess
 import time
 from datetime import datetime
 
-from storypipe import db
+from storypipe import db, llm
 from storypipe.config import ROOT, posted
 
 ANIM = ROOT / "animations"
@@ -142,17 +142,15 @@ def parse_result(text):
     return {"error": failed[-1] if failed else "no RESULT line", "notes": notes}
 
 
-def command(slug, revise, model=None):
+def command(slug, revise, extra=()):
     prompt = (REVISE if revise else NEW).format(slug=slug) + TAIL.format(slug=slug)
     others = [f"Edit(animations/{n}/**)" for n in existing() if n != slug]
     cmd = ["claude", "-p", prompt, "--output-format", "text", "--permission-mode", "acceptEdits",
-           "--allowedTools", *ALLOWED, "--disallowedTools", *DENIED, *others]
-    if model:
-        cmd += ["--model", model]
+           "--allowedTools", *ALLOWED, "--disallowedTools", *DENIED, *others, *extra]
     return cmd
 
 
-def run(cfg, question, notes=None, only_stage=False):
+def run(cfg, question, notes=None, only_stage=False, use=None):
     if not question or not question.strip():
         raise SystemExit('leet "<question or existing slug>" [--notes "..."] [--stage]')
     slug = question.strip() if question.strip() in existing() else slugify(question)
@@ -164,11 +162,12 @@ def run(cfg, question, notes=None, only_stage=False):
         raise SystemExit(f"animations/{slug} already exists; pass --notes to revise it")
     folder.mkdir(parents=True, exist_ok=True)
     write_request(folder, question, notes, revise)
-    print(f"leet: {'revising' if revise else 'making'} animations/{slug}", flush=True)
+    print(f"leet: {'revising' if revise else 'making'} animations/{slug} with {llm.label(cfg, 'leet', use)}",
+          flush=True)
 
     opts = cfg.get("leet") or {}
     timeout = 60 * float(opts.get("timeout_min", 45))
-    model = opts.get("model") or (cfg.get("auto") or {}).get("model")
+    extra, env = llm.env_for(cfg, "leet", use)
     log = cfg["work_dir"] / "agent" / f"leet-{slug}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     marker = folder / ".building"
@@ -176,8 +175,8 @@ def run(cfg, question, notes=None, only_stage=False):
     t = time.time()
     try:
         with log.open("w") as f:
-            subprocess.run(command(slug, revise, model), cwd=ROOT, stdout=f, stderr=subprocess.STDOUT,
-                           text=True, timeout=timeout)
+            subprocess.run(command(slug, revise, extra), cwd=ROOT, stdout=f, stderr=subprocess.STDOUT,
+                           text=True, timeout=timeout, env=env)
         result = parse_result(log.read_text())
     except subprocess.TimeoutExpired:
         result = {"error": f"timed out after {timeout / 60:.0f} min"}

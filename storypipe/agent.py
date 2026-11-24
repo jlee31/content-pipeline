@@ -6,6 +6,7 @@ import re
 import subprocess
 import time
 
+from storypipe import llm
 from storypipe.config import ROOT
 
 # Headless runs can't answer permission prompts, so the agent gets exactly the tools the workflow needs.
@@ -50,7 +51,8 @@ Never edit stories/, scripts/ or config.yaml.
 End your reply with one line per meme: `RESULT: <name> <seconds>s`, or `SKIPPED: <reason>` if nothing is worth it."""
 
 
-def memes(cfg, video):
+
+def memes(cfg, video, use=None):
     """`automemes <recording>`: headless Claude picks the funny moments of one scanned recording and writes +
     renders memes for them. Transcript: work/agent/memes-<stem>.log."""
     from pathlib import Path
@@ -64,13 +66,15 @@ def memes(cfg, video):
     cmd = ["claude", "-p", MEMES_PROMPT.format(video=rel, stem=video.stem), "--output-format", "text",
            "--permission-mode", "acceptEdits", "--allowedTools", *ALLOWED,
            "--disallowedTools", *DENIED, "Edit(scripts/**)"]
-    if model := (cfg.get("auto") or {}).get("model"):
-        cmd += ["--model", model]
-    print(f"automemes: Claude is reading the moments of {video.name} (transcript {shown})", flush=True)
+    extra, env = llm.env_for(cfg, "automemes", use)
+    cmd += extra
+    print(f"automemes: {llm.label(cfg, 'automemes', use)} is reading the moments of {video.name} "
+          f"(transcript {shown})", flush=True)
     timeout = 60 * float((cfg.get("auto") or {}).get("timeout_min", 30))
     try:
         with log.open("w") as f:
-            subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, text=True, timeout=timeout)
+            subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, text=True, timeout=timeout,
+                           env=env)
     except subprocess.TimeoutExpired:
         raise SystemExit(f"automemes: timed out after {timeout / 60:.0f} min")
     except FileNotFoundError:
@@ -98,30 +102,31 @@ def parse_results(text):
     return re.findall(r"^(RESULT|SKIPPED): (.*)$", text, re.M)
 
 
-def run_one(cfg, story, timeout):
+def run_one(cfg, story, timeout, use=None):
     log = cfg["work_dir"] / "agent" / f"{story.stem}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     cmd = ["claude", "-p", PROMPT.format(name=story.name, stem=story.stem), "--output-format", "text",
            "--permission-mode", "acceptEdits", "--allowedTools", *ALLOWED, "--disallowedTools", *DENIED]
-    if model := (cfg.get("auto") or {}).get("model"):
-        cmd += ["--model", model]
+    extra, env = llm.env_for(cfg, "auto", use)
+    cmd += extra
     with log.open("w") as f:
-        proc = subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, text=True, timeout=timeout)
+        proc = subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, text=True, timeout=timeout,
+                              env=env)
     return proc.returncode, parse_results(log.read_text()), log
 
 
-def run(cfg, limit=None):
+def run(cfg, limit=None, use=None):
     timeout = 60 * float((cfg.get("auto") or {}).get("timeout_min", 30))
     todo = pending(cfg)
     if limit:
         todo = todo[: int(limit)]
-    print(f"auto: {len(todo)} stories without scripts")
+    print(f"auto: {len(todo)} stories without scripts, written by {llm.label(cfg, 'auto', use)}")
     summary = []
     for i, story in enumerate(todo, 1):
         print(f"\n[{i}/{len(todo)}] {story.name}", flush=True)
         t = time.time()
         try:
-            rc, results, log = run_one(cfg, story, timeout)
+            rc, results, log = run_one(cfg, story, timeout, use)
         except subprocess.TimeoutExpired:
             summary.append(f"  TIMEOUT      {story.name}")
             print("  timed out", flush=True)
