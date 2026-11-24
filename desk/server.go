@@ -7,7 +7,10 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -46,6 +49,7 @@ type server struct {
 	next  int
 	slots chan struct{} // at most 3 Claude drafts at once
 	durs  map[string]float64
+	token string // only the Mac app has it (appOnly)
 }
 
 func (s *server) start(title, key, kind string) *Job {
@@ -330,10 +334,11 @@ func (s *server) act(a action) (string, error) {
 	}
 	footage := func() (string, error) { // a recording under videos/<game>/
 		p := s.safe(a.Key)
-		if p == "" || !strings.HasPrefix(a.Key, "videos/") || !videoExtRe.MatchString(p) || mtime(p) == 0 {
+		rel := s.rel(p)
+		if p == "" || !strings.HasPrefix(rel, "videos"+string(os.PathSeparator)) || !videoExtRe.MatchString(p) || mtime(p) == 0 {
 			return "", fmt.Errorf("no recording %q", a.Key)
 		}
-		return a.Key, nil
+		return rel, nil
 	}
 	needMeme := func() error {
 		if meme == nil {
@@ -356,6 +361,9 @@ func (s *server) act(a action) (string, error) {
 
 	switch a.Do {
 	case "fetch":
+		if s.busy("fetch") {
+			return "", fmt.Errorf("already fetching")
+		}
 		s.storypipe("fetch reddit", "", "fetch", "fetch")
 		return "fetching top Reddit posts", nil
 	case "auto", "batch":
@@ -388,7 +396,7 @@ func (s *server) act(a action) (string, error) {
 	case "writeall":
 		n := 0
 		for _, r := range scan(s.root) {
-			if r.Status == "new" {
+			if r.Status == "new" && !s.keyBusy(r.Key()) {
 				s.draft(r, newPrompt(s.root, r.Stem))
 				n++
 			}
@@ -420,10 +428,19 @@ func (s *server) act(a action) (string, error) {
 		if row.Status != "rendered" && row.Status != "stale" {
 			return "", fmt.Errorf("%s isn't rendered", a.Key)
 		}
+		if err := plainID(row.ID); err != nil {
+			return "", err
+		}
 		s.storypipe("upload "+row.ID, a.Key, "upload", "upload", row.ID)
 		return "uploading " + row.ID, nil
 	case "posted":
 		if err := needRow(); err != nil {
+			return "", err
+		}
+		if row.Status != "rendered" && row.Status != "stale" {
+			return "", fmt.Errorf("%s isn't rendered", a.Key)
+		}
+		if err := plainID(row.ID); err != nil {
 			return "", err
 		}
 		s.storypipe("posted "+row.ID, a.Key, "posted", "posted", row.ID)
@@ -442,10 +459,11 @@ func (s *server) act(a action) (string, error) {
 		if strings.TrimSpace(a.Text) == "" {
 			return "", fmt.Errorf("type a LeetCode question")
 		}
-		args := []string{"leet", a.Text}
+		args := []string{"leet"}
 		if strings.TrimSpace(a.Notes) != "" {
-			args = append(args, "--notes", a.Notes)
+			args = append(args, "--notes="+a.Notes)
 		}
+		args = append(args, "--", a.Text) // a question starting with "-" isn't a flag
 		title := strings.SplitN(strings.TrimSpace(a.Text), "\n", 2)[0]
 		s.storypipe("leet: "+title, leetSlug(a.Text), "leet", args...)
 		return "headless Claude is making the video (10–30 min)", nil
@@ -456,7 +474,7 @@ func (s *server) act(a action) (string, error) {
 		if strings.TrimSpace(a.Notes) == "" {
 			return "", fmt.Errorf("type the notes to add")
 		}
-		s.storypipe("leet: revise "+leet.Slug, leet.Slug, "leet", "leet", leet.Slug, "--notes", a.Notes)
+		s.storypipe("leet: revise "+leet.Slug, leet.Slug, "leet", "leet", "--notes="+a.Notes, "--", leet.Slug)
 		return "headless Claude is revising " + leet.Slug, nil
 	case "leet-stage":
 		if err := needLeet(); err != nil {
@@ -509,10 +527,19 @@ func (s *server) act(a action) (string, error) {
 		if meme.Status != "rendered" && meme.Status != "stale" {
 			return "", fmt.Errorf("%s isn't rendered", meme.ID)
 		}
+		if err := plainID(meme.ID); err != nil {
+			return "", err
+		}
 		s.storypipe("upload "+meme.ID, meme.ID, "upload", "upload", meme.ID)
 		return "uploading " + meme.ID, nil
 	case "meme-posted":
 		if err := needMeme(); err != nil {
+			return "", err
+		}
+		if meme.Status != "rendered" && meme.Status != "stale" {
+			return "", fmt.Errorf("%s isn't rendered", meme.ID)
+		}
+		if err := plainID(meme.ID); err != nil {
 			return "", err
 		}
 		s.storypipe("posted "+meme.ID, meme.ID, "posted", "posted", meme.ID)
@@ -547,11 +574,27 @@ func openEditor(path string) error {
 
 // safe resolves a root-relative path, refusing anything outside the project.
 func (s *server) safe(rel string) string {
-	p := filepath.Clean(filepath.Join(s.root, rel))
-	if !strings.HasPrefix(p, filepath.Clean(s.root)+string(os.PathSeparator)) {
+	root := filepath.Clean(s.root)
+	p := filepath.Clean(filepath.Join(root, rel))
+	if !strings.HasPrefix(p, root+string(os.PathSeparator)) {
 		return ""
 	}
+	// a symlink inside the project mustn't lead out of it
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		realRoot, _ := filepath.EvalSymlinks(root)
+		if !strings.HasPrefix(real, realRoot+string(os.PathSeparator)) {
+			return ""
+		}
+	}
 	return p
+}
+
+// plainID refuses ids that storypipe would read as something else: "", "all" (= every video) or a flag.
+func plainID(id string) error {
+	if id == "" || id == "all" || strings.HasPrefix(id, "-") {
+		return fmt.Errorf("refusing id %q", id)
+	}
+	return nil
 }
 
 // localOnly refuses requests that didn't come from the board itself: a DNS-rebound hostname (Host isn't
@@ -581,6 +624,48 @@ func localOnly(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// appOnly: Storydesk is a Mac app, not a website. The server makes a secret token (tokenPath, 0600) that only the
+// app reads; the app hands it over as a cookie, a header, or ?t= on media URLs. A browser gets a refusal page.
+func (s *server) appOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got := r.Header.Get("X-Storydesk-Token")
+		if c, err := r.Cookie("storydesk"); err == nil && got == "" {
+			got = c.Value
+		}
+		if got == "" {
+			got = r.URL.Query().Get("t")
+		}
+		if s.token == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) != 1 {
+			http.Error(w, "Storydesk only runs as the Mac app: open ~/Applications/Storydesk.app", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// tokenPath is where the server keeps the app's secret: ~/Library/Application Support/Storydesk/token.
+func tokenPath() string {
+	dir, _ := os.UserConfigDir()
+	return filepath.Join(dir, "Storydesk", "token")
+}
+
+// loadToken reads the app token, making one the first time.
+func loadToken() (string, error) {
+	p := tokenPath()
+	if b, err := os.ReadFile(p); err == nil && len(strings.TrimSpace(string(b))) >= 32 {
+		return strings.TrimSpace(string(b)), nil
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	tok := hex.EncodeToString(buf)
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return "", err
+	}
+	return tok, os.WriteFile(p, []byte(tok+"\n"), 0o600)
 }
 
 func (s *server) handler() http.Handler {
@@ -622,12 +707,16 @@ func (s *server) handler() http.Handler {
 		}
 		http.ServeFile(w, r, p)
 	})
-	return localOnly(mux)
+	return localOnly(s.appOnly(mux))
 }
 
 func serve(root, addr string) error {
 	root, _ = filepath.Abs(root)
-	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}}
-	fmt.Printf("storydesk serving %s on http://%s\n", root, addr)
+	tok, err := loadToken()
+	if err != nil {
+		return fmt.Errorf("app token: %w", err)
+	}
+	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: tok}
+	fmt.Printf("storydesk server for %s on %s (Storydesk.app only)\n", root, addr)
 	return http.ListenAndServe(addr, s.handler())
 }

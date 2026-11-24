@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -18,8 +19,8 @@ func TestServerBoardAndFiles(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "animations/two-sum/request.md"), []byte("# 1. Two Sum\n"), 0o644)
 	os.WriteFile(filepath.Join(root, "review", "x.jpg"), []byte("jpg"), 0o644)
 	os.WriteFile(filepath.Join(root, "secret.yaml"), []byte("no"), 0o644)
-	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}}
-	h := s.handler()
+	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
+	h := asApp(s.handler())
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "http://127.0.0.1:7790/api/board", nil))
@@ -89,8 +90,8 @@ func TestScanClips(t *testing.T) {
 // A web page in the user's browser must not be able to drive the local server (uploads!), and a
 // DNS-rebound hostname must not read the board.
 func TestServerRefusesCrossSite(t *testing.T) {
-	s := &server{root: t.TempDir(), slots: make(chan struct{}, 3), durs: map[string]float64{}}
-	h := s.handler()
+	s := &server{root: t.TempDir(), slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
+	h := asApp(s.handler())
 	req := func(method, host, ctype, origin string) int {
 		r := httptest.NewRequest(method, "http://"+host+"/api/act", strings.NewReader(`{"do":"nope"}`))
 		if method == "GET" {
@@ -123,7 +124,7 @@ func TestServerRefusesCrossSite(t *testing.T) {
 }
 
 func TestActRefusesSecondJobForSameCard(t *testing.T) {
-	s := &server{root: t.TempDir(), slots: make(chan struct{}, 3), durs: map[string]float64{}}
+	s := &server{root: t.TempDir(), slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
 	j := s.start("upload x", "x", "upload")
 	if _, err := s.act(action{Do: "meme-upload", Key: "x"}); err == nil || !strings.Contains(err.Error(), "already") {
 		t.Fatalf("second job on a busy card: %v", err)
@@ -131,5 +132,90 @@ func TestActRefusesSecondJobForSameCard(t *testing.T) {
 	s.finish(j, true)
 	if _, err := s.act(action{Do: "meme-upload", Key: "x"}); err == nil || strings.Contains(err.Error(), "already") {
 		t.Fatalf("after the job ended: %v", err)
+	}
+}
+
+func TestBugFixes(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{"stories", "scripts", "review", "videos/gta6"} {
+		os.MkdirAll(filepath.Join(root, d), 0o755)
+	}
+	write := func(p, s string) { os.WriteFile(filepath.Join(root, p), []byte(s), 0o644) }
+	write("stories/foo.md", "Foo\nbody")
+	write("stories/foo-bar.md", "Foo bar\nbody")
+	write("scripts/foo.md", "title: Why I hate C# so much\nhook: Issue #5 is bad\nvoice: male   # comment\n---\nbody")
+	write("scripts/foo-bar.md", "title: Other\nsource: stories/foo-bar.md\n---\nbody")
+	write("scripts/foo-bar-p2.md", "title: Other two\n---\nbody")
+
+	rows := scan(root)
+	byScript := map[string]Row{}
+	for _, r := range rows {
+		byScript[r.Script] = r
+	}
+	if r := byScript["foo.md"]; r.Stem != "foo" || r.Hook != "Issue #5 is bad" || r.ID != "why-i-hate-c-so-much" {
+		t.Errorf("'#' handling: %+v", r) // the id matches Python's slugify of the full title
+	}
+	if byScript["foo-bar.md"].Stem != "foo-bar" || byScript["foo-bar-p2.md"].Stem != "foo-bar" {
+		t.Errorf("foo claimed foo-bar's scripts: %+v", rows)
+	}
+
+	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
+	if _, err := s.act(action{Do: "posted", Key: "foo"}); err == nil {
+		t.Error("posted ran on an unrendered story")
+	}
+	if plainID("all") == nil || plainID("") == nil || plainID("-x") == nil || plainID("foo") != nil {
+		t.Error("plainID")
+	}
+
+	// a symlink out of the project isn't served; videos/.. isn't footage
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	os.WriteFile(outside, []byte("no"), 0o644)
+	os.Symlink(outside, filepath.Join(root, "review", "leak.mp4"))
+	if s.safe("review/leak.mp4") != "" {
+		t.Error("symlink escaped the project")
+	}
+	write("x.mp4", "")
+	if _, err := s.act(action{Do: "scan", Key: "videos/../x.mp4"}); err == nil {
+		t.Error("videos/../x.mp4 was accepted as footage")
+	}
+}
+
+const testToken = "test-token-0123456789abcdef0123456789"
+
+// asApp sends every request the way Storydesk.app does: with the app token.
+func asApp(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("X-Storydesk-Token", testToken)
+		h.ServeHTTP(w, r)
+	})
+}
+
+func TestAppOnly(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "review"), 0o755)
+	os.WriteFile(filepath.Join(root, "review", "x.jpg"), []byte("jpg"), 0o644)
+	h := (&server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}).handler()
+	get := func(url string, set func(*http.Request)) int {
+		r := httptest.NewRequest("GET", url, nil)
+		if set != nil {
+			set(r)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec.Code
+	}
+	for _, path := range []string{"/", "/api/board", "/file/review/x.jpg"} {
+		if c := get("http://127.0.0.1:7790"+path, nil); c != 403 { // a browser
+			t.Errorf("browser %s: %d, want 403", path, c)
+		}
+	}
+	if c := get("http://127.0.0.1:7790/api/board", func(r *http.Request) { r.AddCookie(&http.Cookie{Name: "storydesk", Value: testToken}) }); c != 200 {
+		t.Errorf("app cookie: %d", c)
+	}
+	if c := get("http://127.0.0.1:7790/file/review/x.jpg?t="+testToken, nil); c != 200 {
+		t.Errorf("media ?t=: %d", c)
+	}
+	if c := get("http://127.0.0.1:7790/api/board?t=wrong", nil); c != 403 {
+		t.Errorf("wrong token: %d", c)
 	}
 }

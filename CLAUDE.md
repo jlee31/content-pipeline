@@ -131,7 +131,7 @@ No real people's names, no slurs, nothing about real tragedies.
   checks, `F` fetch, `a` auto, `w` write, `f` fix, `b` batch, `p` posted. Reinstall after changes:
   `cd desk && go install -ldflags "-X main.defaultRoot=$(cd .. && pwd)" .`
 - `Storydesk.app` (`~/Applications`) — the same board as a Driver-style Mac app: `storydesk serve` (desk/server.go,
-  web UI in `desk/ui/`, http://127.0.0.1:7790) in a frameless WKWebView (`desk/macos/`). Rebuild after changes to
+  UI in `desk/ui/`, app-only: a token in ~/Library/Application Support/Storydesk/ keeps browsers out) in a frameless WKWebView (`desk/macos/`). Rebuild after changes to
   desk/: `desk/macos/build.sh` (also restarts an idle server; jobs run in the server, so they survive closing the app)
 - `leet "<question>" [--notes "..."]` — headless Claude makes a narrated LeetCode explainer (ManimGL + Kokoro) in
   `animations/<slug>/` per `animations/GUIDE.md`; `leet <slug> --notes "..."` revises one. Video in

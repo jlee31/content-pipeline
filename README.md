@@ -111,7 +111,8 @@ Reddit stories, LeetCode videos and gameplay clips. Build it with the Command Li
 desk/macos/build.sh        # -> ~/Applications/Storydesk.app (starts `storydesk serve` on :7790)
 ```
 
-Jobs run in the server, so they keep going after the window closes; the board also works at http://127.0.0.1:7790.
+Jobs run in the app's background server, so they keep going after the window closes. It's app-only: the server
+holds a secret token only the app reads (`~/Library/Application Support/Storydesk/token`), so a browser is refused.
 Click sounds: a bundled arcade button (`desk/ui/sfx/`) when a job starts, small synth blips otherwise.
 
 ## LeetCode explainer videos

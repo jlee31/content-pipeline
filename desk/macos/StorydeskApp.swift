@@ -6,10 +6,27 @@ import WebKit
 //   1. starts the bundled `storydesk serve` if nothing answers on the port (it keeps running after the app
 //      quits, so long jobs like a LeetCode render survive closing the window),
 //   2. drags/zooms the window from the page's chrome bar, except over the buttons the page reports,
-//   3. gives the page an Edit menu (copy/paste in text boxes), reload and page zoom.
+//   3. gives the page an Edit menu (copy/paste in text boxes), reload and page zoom,
+//   4. holds the server's secret token (~/Library/Application Support/Storydesk/token), so only this app can
+//      use the board: a browser pointed at the port is refused.
 
 let port = 7790
 let base = URL(string: "http://127.0.0.1:\(port)/")!
+let tokenURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    .appendingPathComponent("Storydesk/token")
+
+/// The server's app token, written by `storydesk serve` on first start.
+func appToken() -> String {
+    (try? String(contentsOf: tokenURL, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+}
+
+/// A request to the server carrying the app token.
+func appRequest(_ path: String, timeout: TimeInterval) -> URLRequest {
+    var req = URLRequest(url: base.appendingPathComponent(path))
+    req.timeoutInterval = timeout
+    req.setValue(appToken(), forHTTPHeaderField: "X-Storydesk-Token")
+    return req
+}
 
 final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate {
     var window: NSWindow!
@@ -62,8 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func keepServerUp() {
         guard !checking else { return }
         checking = true
-        var req = URLRequest(url: base.appendingPathComponent("api/board"))
-        req.timeoutInterval = 2
+        let req = appRequest("api/board", timeout: 2)
         URLSession.shared.dataTask(with: req) { _, resp, err in
             DispatchQueue.main.async {
                 self.checking = false
@@ -77,12 +93,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     // Load the board, starting the bundled server first if it isn't answering.
     func connect(started: Bool, tries: Int) {
-        var req = URLRequest(url: base.appendingPathComponent("api/board"))
-        req.timeoutInterval = 0.8
+        let req = appRequest("api/board", timeout: 0.8)
         URLSession.shared.dataTask(with: req) { _, resp, _ in
             DispatchQueue.main.async {
                 if (resp as? HTTPURLResponse)?.statusCode == 200 {
-                    self.web.load(URLRequest(url: base))
+                    self.openBoard()
                 } else if tries > 40 {
                     self.web.loadHTMLString("""
                         <body style="background:#0a0a0f;color:#e6e6ee;font:13px Menlo;padding:80px">
@@ -94,6 +109,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                 }
             }
         }.resume()
+    }
+
+    // Hand the page the token (cookie for page + API, a global for media URLs), then load it.
+    func openBoard() {
+        let token = appToken()
+        let ucc = web.configuration.userContentController
+        ucc.removeAllUserScripts()
+        ucc.addUserScript(WKUserScript(source: "window.STORYDESK_TOKEN = \"\(token)\";",
+                                       injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        let cookie = HTTPCookie(properties: [.domain: "127.0.0.1", .path: "/", .name: "storydesk", .value: token])!
+        web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) {
+            self.web.load(URLRequest(url: base))
+        }
     }
 
     func startServer() {

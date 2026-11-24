@@ -73,11 +73,12 @@ func (r Row) Problems() []string {
 }
 
 var (
-	fieldRe = regexp.MustCompile(`^(\w+):\s*(.*?)\s*(#.*)?$`)
-	sepRe   = regexp.MustCompile(`(?m)^---\s*$`)
-	paraRe  = regexp.MustCompile(`\n\s*\n`)
-	slugRe  = regexp.MustCompile(`[^a-z0-9]+`)
-	emojiRe = regexp.MustCompile(`[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}]`)
+	fieldRe   = regexp.MustCompile(`^(\w+):\s*(.*?)\s*$`)
+	commentRe = regexp.MustCompile(`\s+#.*$`)
+	sepRe     = regexp.MustCompile(`(?m)^---\s*$`)
+	paraRe    = regexp.MustCompile(`\n\s*\n`)
+	slugRe    = regexp.MustCompile(`[^a-z0-9]+`)
+	emojiRe   = regexp.MustCompile(`[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}]`)
 	// The poster's own age tag (first 300 chars) or a female partner; a "(26M)" later is usually someone else.
 	maleRe     = regexp.MustCompile(`(?i)\bmy (wife|girlfriend|gf)\b|\bmy buddies\b`)
 	posterMale = regexp.MustCompile(`\bI\s*\(?\d{2}\s*M\)?`)
@@ -99,7 +100,11 @@ func parseScript(text string) (map[string]string, []string) {
 	fields := map[string]string{}
 	for _, line := range strings.Split(parts[0], "\n") {
 		if m := fieldRe.FindStringSubmatch(line); m != nil {
-			fields[m[1]] = m[2]
+			v := m[2]
+			if m[1] != "title" && m[1] != "hook" && m[1] != "id" { // free text keeps its '#', like Python's parse_header
+				v = commentRe.ReplaceAllString(v, "")
+			}
+			fields[m[1]] = v
 		}
 	}
 	var paras []string
@@ -239,6 +244,32 @@ func scan(root string) []Row {
 		hasGTA = hasGTA || videoExtRe.MatchString(n)
 	}
 
+	// owner: each script belongs to exactly one story — the one its `source:` header names, else the longest
+	// story stem it is named after (so story `foo` doesn't also claim `foo-bar`'s scripts)
+	stems := map[string]bool{}
+	for _, s := range names(j("stories")) {
+		if strings.HasSuffix(s, ".md") {
+			stems[strings.TrimSuffix(s, ".md")] = true
+		}
+	}
+	owner := map[string]string{}
+	for _, f := range scripts {
+		if !strings.HasSuffix(f, ".md") {
+			continue
+		}
+		text, _ := os.ReadFile(j("scripts", f))
+		fields, _ := parseScript(string(text))
+		if src := strings.TrimSuffix(filepath.Base(fields["source"]), ".md"); stems[src] {
+			owner[f] = src
+			continue
+		}
+		for stem := range stems {
+			if (f == stem+".md" || strings.HasPrefix(f, stem+"-")) && len(stem) > len(owner[f]) {
+				owner[f] = stem
+			}
+		}
+	}
+
 	build := func() []Row {
 		var rows []Row
 		for _, s := range names(j("stories")) {
@@ -249,7 +280,7 @@ func scan(root string) []Row {
 			story, _ := os.ReadFile(j("stories", s))
 			found := false
 			for _, f := range scripts {
-				if f != stem+".md" && !(strings.HasPrefix(f, stem+"-") && strings.HasSuffix(f, ".md")) {
+				if owner[f] != stem {
 					continue
 				}
 				found = true

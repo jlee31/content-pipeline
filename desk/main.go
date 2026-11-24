@@ -542,7 +542,8 @@ func main() {
 	root := flag.String("root", findRoot(), "storypipe project folder")
 	addr := flag.String("addr", "127.0.0.1:7790", "serve: listen address")
 	flag.Parse()
-	if flag.Arg(0) == "serve" { // the web/mac app (server.go)
+	if flag.Arg(0) == "serve" { // the Mac app's server (server.go); flags may also come after `serve`
+		flag.CommandLine.Parse(flag.Args()[1:])
 		if err := serve(*root, *addr); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

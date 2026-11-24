@@ -309,8 +309,10 @@ textarea:focus, .field input:focus { border-color: var(--ac); box-shadow: var(--
 
 /* footage moments */
 .moments { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
-.moment { display: block; text-decoration: none; color: inherit; border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; background: var(--b0); transition: border-color 120ms var(--ease), transform 120ms var(--ease); }
+.moment { display: block; cursor: zoom-in; color: inherit; border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; background: var(--b0); transition: border-color 120ms var(--ease), transform 120ms var(--ease); }
 .moment:hover { border-color: var(--ac); transform: translateY(-2px); }
 .moment img { width: 100%; display: block; }
 .moment-meta { display: flex; gap: 6px; align-items: center; padding: 7px 9px; }
 .moment-meta b { font: 600 11px/1 var(--mono); color: var(--fg); margin-right: auto; }
+#lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.88); display: flex; align-items: center; justify-content: center; padding: 3vh 3vw; cursor: zoom-out; }
+#lightbox img { max-width: 100%; max-height: 100%; border-radius: var(--r); box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7); }

@@ -91,7 +91,13 @@ function ago(iso) {
   return Math.floor(s / 86400) + "d";
 }
 const secs = (n) => (n ? (n >= 60 ? `${Math.floor(n / 60)}:${String(Math.round(n % 60)).padStart(2, "0")}` : `${n.toFixed(1)}s`) : "");
-const file = (p) => "/file/" + p.split("/").map(encodeURIComponent).join("/");
+// a project file's URL; the app's token goes in the query too, since <video> loads may not send cookies
+const file = (p, v) => {
+  const q = new URLSearchParams();
+  if (window.STORYDESK_TOKEN) q.set("t", window.STORYDESK_TOKEN);
+  if (v) q.set("v", v);
+  return "/file/" + p.split("/").map(encodeURIComponent).join("/") + (q.size ? "?" + q : "");
+};
 const jobsFor = (key) => (S.data?.jobs || []).filter((j) => j.key === key);
 const liveJob = (key) => jobsFor(key).find((j) => j.running);
 const matches = (...parts) => !S.q || parts.join(" ").toLowerCase().includes(S.q);
@@ -212,7 +218,7 @@ function storyCard(s) {
   const bad = probs.filter((c) => c.level === 2).length;
   const len = s.rendered ? secs(s.rendered) : s.estimate ? "~" + s.estimate + "s" : "";
   const inRange = s.rendered ? s.rendered >= s.lo && s.rendered <= s.hi : s.estimate >= s.lo && s.estimate <= s.hi;
-  const img = s.thumb ? file(s.thumb) + "?v=" + s.modified : "";
+  const img = s.thumb ? file(s.thumb, s.modified) : "";
   const label = s.status === "new" ? "NO SCRIPT" : s.status === "posted" ? "POSTED" : "NO SIGNAL";
   return `<div class="card story${s.status === "posted" ? " dim" : ""}${job ? " live" : ""}" style="--c:${STATUS_C[s.status]}" data-open="story" data-key="${esc(s.key)}">
     ${frame(img, label, s.rendered ? secs(s.rendered) : "")}
@@ -233,7 +239,7 @@ function storyCard(s) {
 
 function leetCard(l) {
   const job = liveJob(l.slug);
-  const img = l.thumb ? file(l.thumb) + "?v=" + l.modified : "";
+  const img = l.thumb ? file(l.thumb, l.modified) : "";
   const label = l.status === "failed" ? "FAILED" : l.video ? "NOT STAGED" : "IN PRODUCTION";
   return `<div class="card leet${l.status === "posted" ? " dim" : ""}${job || l.status === "building" ? " live" : ""}" style="--c:${STATUS_C[l.status] || "var(--muted)"}" data-open="leet" data-key="${esc(l.slug)}">
     <div style="position:relative">${frame(img, label, l.seconds ? secs(l.seconds) : "", true)}
@@ -271,7 +277,7 @@ function footageCard(f) {
 
 function memeCard(m) {
   const job = liveJob(m.id);
-  const img = m.thumb ? file(m.thumb) + "?v=" + m.modified : "";
+  const img = m.thumb ? file(m.thumb, m.modified) : "";
   return `<div class="card story${m.status === "posted" ? " dim" : ""}${job ? " live" : ""}" style="--c:${STATUS_C[m.status]}" data-open="meme" data-key="${esc(m.id)}">
     ${frame(img, m.status === "posted" ? "POSTED" : "NO SIGNAL", m.seconds ? secs(m.seconds) : "")}
     <div class="card-text">
@@ -410,7 +416,7 @@ function storyPanel(key) {
   const s = S.data.stories.find((x) => x.key === key);
   if (!s) return `<div class="panel narrow">${head(key)}<div class="panel-body one">gone</div></div>`;
   const media = s.video
-    ? `<video class="tall" src="${file(s.video)}?v=${s.modified}" controls preload="metadata" ${s.thumb ? `poster="${file(s.thumb)}?v=${s.modified}"` : ""}></video>`
+    ? `<video class="tall" src="${file(s.video, s.modified)}" controls preload="metadata" ${s.thumb ? `poster="${file(s.thumb, s.modified)}"` : ""}></video>`
     : `<div class="empty" style="padding:60px 0">not rendered yet</div>`;
   const body = [s.hook && `<p class="hookp">${esc(s.hook)}</p>`, ...(s.body || []).map((p) => `<p>${esc(p)}</p>`)].filter(Boolean).join("");
   return `<div class="panel">${head(s.key, s.status)}
@@ -434,7 +440,7 @@ function leetPanel(slug) {
   const l = S.data.leets.find((x) => x.slug === slug);
   if (!l) return `<div class="panel narrow">${head(slug)}<div class="panel-body one">gone</div></div>`;
   const media = l.video
-    ? `<video src="${file(l.video)}?v=${l.modified}" controls preload="metadata" ${l.thumb ? `poster="${file(l.thumb)}?v=${l.modified}"` : ""}></video>`
+    ? `<video src="${file(l.video, l.modified)}" controls preload="metadata" ${l.thumb ? `poster="${file(l.thumb, l.modified)}"` : ""}></video>`
     : `<div class="empty" style="padding:60px 0">no render yet</div>`;
   return `<div class="panel">${head(l.title, l.status)}
     <div class="panel-body">
@@ -456,10 +462,10 @@ function leetPanel(slug) {
 function footagePanel(key) {
   const f = S.data.footage.find((x) => x.file === key);
   if (!f) return `<div class="panel narrow">${head(key)}<div class="panel-body one">gone</div></div>`;
-  const moments = f.moments.map((m) => `<a class="moment" href="${file(m.sheet)}" target="_blank" title="open the frame sheet">
+  const moments = f.moments.map((m) => `<div class="moment" data-sheet="${esc(file(m.sheet))}" title="view the frame sheet">
       <img src="${file(m.sheet)}" loading="lazy" alt="">
       <div class="moment-meta"><b>${hms(m.start)} – ${hms(m.end)}</b>
-        ${m.kind ? `<span class="chip bad">${esc(m.kind)}</span>` : ""}<span class="chip">score ${(+m.score).toFixed(1)}</span></div></a>`).join("");
+        ${m.kind ? `<span class="chip bad">${esc(m.kind)}</span>` : ""}<span class="chip">score ${(+m.score).toFixed(1)}</span></div></div>`).join("");
   return `<div class="panel">${head(f.name, f.scanned ? "scanned" : "unscanned")}
     <div class="panel-body one">
       <div class="block"><div class="sec">ACTIONS · ${esc(f.file)} · ${hms(f.duration)}${f.cuts ? ` · ${f.cuts} raw cuts` : ""}</div><div class="actions" id="ov-actions"></div></div>
@@ -473,7 +479,7 @@ function memePanel(id) {
   const m = S.data.memes.find((x) => x.id === id);
   if (!m) return `<div class="panel narrow">${head(id)}<div class="panel-body one">gone</div></div>`;
   const media = m.video
-    ? `<video class="tall" src="${file(m.video)}?v=${m.modified}" controls preload="metadata" ${m.thumb ? `poster="${file(m.thumb)}?v=${m.modified}"` : ""}></video>`
+    ? `<video class="tall" src="${file(m.video, m.modified)}" controls preload="metadata" ${m.thumb ? `poster="${file(m.thumb, m.modified)}"` : ""}></video>`
     : `<div class="empty" style="padding:60px 0">not rendered yet</div>`;
   return `<div class="panel">${head(m.id, m.status)}
     <div class="panel-body">
@@ -585,6 +591,15 @@ function renderOverlayLive() {
 
 // ---------- events ----------
 document.addEventListener("click", async (e) => {
+  if (e.target.closest("#lightbox")) return $("#lightbox").remove();
+  const sheet = e.target.closest("[data-sheet]");
+  if (sheet) {
+    SFX.play("open");
+    const lb = document.createElement("div");
+    lb.id = "lightbox";
+    lb.innerHTML = `<img src="${sheet.dataset.sheet}" alt="">`;
+    return document.body.append(lb);
+  }
   const t = e.target.closest("button, [data-open], .job-top, #dock-head");
   if (!t) {
     if (e.target.id === "overlay") SFX.play("close"), closeOverlay();
@@ -662,6 +677,7 @@ async function startNew() {
 
 document.addEventListener("keydown", (e) => {
   const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
+  if (e.key === "Escape" && $("#lightbox")) return $("#lightbox").remove();
   if (e.key === "Escape") {
     if (S.armed) {
       S.armed = null;
