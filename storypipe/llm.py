@@ -11,7 +11,7 @@ OPENROUTER_URL = "https://openrouter.ai/api"  # no /v1: Claude Code appends /v1/
 # Routing vars Claude Code reads. Cleared first so a stray export never decides where a run goes.
 ROUTING = ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
            "ANTHROPIC_DEFAULT_OPUS_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-           "CLAUDE_CODE_SUBAGENT_MODEL")
+           "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_MAX_OUTPUT_TOKENS")
 
 
 def choice(cfg, task, override=None):
@@ -43,6 +43,8 @@ def setup(cfg, task, override=None):
     url = o.get("base_url") or OPENROUTER_URL
     env = {"ANTHROPIC_BASE_URL": url.rstrip("/"), "ANTHROPIC_AUTH_TOKEN": key, "ANTHROPIC_API_KEY": "",
            "ANTHROPIC_MODEL": model, "ANTHROPIC_SMALL_FAST_MODEL": model, "CLAUDE_CODE_SUBAGENT_MODEL": model,
+           # OpenRouter reserves credit for the max reply size; Claude Code's 32k default fails on small balances
+           "CLAUDE_CODE_MAX_OUTPUT_TOKENS": str(o.get("max_output_tokens", 16000)),
            **{f"ANTHROPIC_DEFAULT_{t}_MODEL": model for t in ("OPUS", "SONNET", "HAIKU")}}
     return args, env, [v for v in ROUTING if v not in env]
 
