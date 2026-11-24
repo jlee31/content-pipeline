@@ -6,6 +6,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -94,11 +95,16 @@ func (s *server) busy(kinds ...string) bool {
 	return false
 }
 
+// maxJob: nothing should run for a day; a stuck upload or render is killed.
+const maxJob = 24 * time.Hour
+
 // storypipe runs `.venv/bin/python -m storypipe <args>` as a job, streaming its output.
 func (s *server) storypipe(title, key, kind string, args ...string) *Job {
 	j := s.start(title, key, kind)
 	go func() {
-		cmd := exec.Command(filepath.Join(s.root, ".venv/bin/python"), append([]string{"-m", "storypipe"}, args...)...)
+		ctx, cancel := context.WithTimeout(context.Background(), maxJob)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, filepath.Join(s.root, ".venv/bin/python"), append([]string{"-m", "storypipe"}, args...)...)
 		cmd.Dir = s.root
 		cmd.Env = append(os.Environ(), "PYTHONUNBUFFERED=1")
 		pr, pw := io.Pipe()
