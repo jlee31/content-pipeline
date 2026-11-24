@@ -270,7 +270,7 @@ func (s *server) board() map[string]any {
 		memes = []Meme{}
 	}
 	return map[string]any{"root": s.root, "pid": os.Getpid(), "stories": stories, "leets": leets, "jobs": jobs,
-		"memes": memes, "footage": scanFootage(s.root, memes),
+		"memes": memes, "footage": scanFootage(s.root, memes), "llm": s.llmSwitch(),
 		"now": time.Now()}
 }
 
@@ -286,7 +286,35 @@ var leetNumRe = regexp.MustCompile(`(?i)^\s*(leetcode\s*)?#?\d+\s*[.:)-]?\s*`)
 var errBusy = fmt.Errorf("a batch / auto run is already going")
 
 // quietActs open something instead of starting a job.
-var quietActs = map[string]bool{"edit": true, "meme-edit": true, "leet-folder": true, "reveal": true, "flags": true}
+var quietActs = map[string]bool{"edit": true, "meme-edit": true, "leet-folder": true, "reveal": true, "flags": true, "llm": true}
+
+// llmSwitch is the app-wide LLM choice (work/llm.txt, storypipe/llm.py); "" = config.yaml decides (Claude).
+func (s *server) llmSwitch() string {
+	b, _ := os.ReadFile(filepath.Join(s.root, "work", "llm.txt"))
+	return strings.TrimSpace(string(b))
+}
+
+// setLLM flips every agent to claude or openrouter, checking OpenRouter is usable (key in .env) first.
+func (s *server) setLLM(v string) (string, error) {
+	if v != "claude" && v != "openrouter" {
+		return "", fmt.Errorf("llm must be claude or openrouter")
+	}
+	py := filepath.Join(s.root, ".venv/bin/python")
+	if v == "openrouter" {
+		check := exec.Command(py, "-m", "storypipe", "llm-env", "auto", "--llm", "openrouter")
+		check.Dir = s.root
+		if out, err := check.CombinedOutput(); err != nil {
+			return "", fmt.Errorf("%s", strings.TrimSpace(string(out)))
+		}
+	}
+	cmd := exec.Command(py, "-m", "storypipe", "llm", v)
+	cmd.Dir = s.root
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("%s", strings.TrimSpace(string(out)))
+	}
+	return strings.TrimSpace(string(out)), nil
+}
 
 // keyBusy reports whether a job for this card is still running.
 func (s *server) keyBusy(key string) bool {
@@ -496,6 +524,8 @@ func (s *server) act(a action) (string, error) {
 			return "", err
 		}
 		return "", exec.Command("open", filepath.Join(s.root, "animations", leet.Slug)).Run()
+	case "llm": // the header's CLAUDE / OPENROUTER button
+		return s.setLLM(a.Text)
 	case "flags": // the player saved its flags (a.Text = JSON list)
 		f, err := footage()
 		if err != nil {
