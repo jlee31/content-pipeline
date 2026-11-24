@@ -131,8 +131,9 @@ auto:                       # `auto [n]`: headless Claude Code writes + renders 
   timeout_min: 30           # per story
   # model: claude-sonnet-5-5   # default: your Claude Code default model
 
-# Which LLM runs the headless agents. claude = your Claude Code login (flat subscription).
-# openrouter = same agent on OpenRouter, OPENROUTER_API_KEY in .env, billed per token.
+# Which LLM runs the headless agents. claude = your Claude Code login (flat subscription): ALWAYS the first choice.
+# openrouter = the backup layer, only for when Claude usage runs out. Same agent on OpenRouter,
+# OPENROUTER_API_KEY in .env, billed per token. Keep provider: claude; switch a run with --llm openrouter.
 # Per task: auto | automemes | leet | draft (storydesk w/f). Value: claude | openrouter | openrouter:<model>.
 # One run: add `--llm openrouter` (or `--llm openrouter:moonshotai/kimi-k3`) to auto/automemes/leet.
 agents:

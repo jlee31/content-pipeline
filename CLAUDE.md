@@ -127,8 +127,8 @@ No real people's names, no slurs, nothing about real tragedies.
   `n` into `stories/<MMDD>-NN.md`; picks are remembered in `work/seen.json`
 - `auto [n]` — for each story without a script, run headless Claude Code (`claude -p`, your login) to write,
   render and fix it per this file until it's 45–70s; transcripts in `work/agent/<stem>.log`
-- `--llm claude|openrouter|openrouter:<model>` on `auto`/`automemes`/`leet` — run that agent on OpenRouter
-  (OPENROUTER_API_KEY in `.env`) instead of the Claude login; per-task defaults in config.yaml `agents:`
+- `--llm claude|openrouter|openrouter:<model>` on `auto`/`automemes`/`leet` — Claude is always first;
+  OpenRouter (OPENROUTER_API_KEY in `.env`, per-token) is only the backup for when Claude usage runs out; per-task defaults in config.yaml `agents:`
   (`draft` = storydesk `w`/`f`). Code: `storypipe/llm.py`
 - `storydesk` (Go app in `desk/`, installed to `~/go/bin`) — terminal UI over all of this: story list with rule
   checks, `F` fetch, `a` auto, `w` write, `f` fix, `b` batch, `p` posted. Reinstall after changes:
