@@ -139,6 +139,12 @@ function render() {
 
 function renderChrome() {
   const d = S.data;
+  const llm = $("#llm-toggle");
+  if (llm && d) {
+    const or = (d.llm || "").startsWith("openrouter");
+    llm.textContent = or ? "✦ OPENROUTER" : "✦ CLAUDE";
+    llm.classList.toggle("backup", or);
+  }
   const running = (d?.jobs || []).filter((j) => j.running);
   const rec = $("#rec");
   rec.className = "rec" + (S.err ? " down" : running.length ? " on" : d ? " ok" : "");
@@ -737,6 +743,11 @@ document.addEventListener("click", async (e) => {
   else if (t.hasAttribute("data-close")) SFX.play("close");
   else if (t.dataset.arm && S.armed !== t.dataset.arm) SFX.play("arm");
   else if (!t.dataset.do && !t.dataset.arm && !t.matches("[data-start],[data-revise],[data-leetnotes],#sfx-toggle")) SFX.play("click");
+  if (t.id === "llm-toggle") {
+    const next = (S.data?.llm || "").startsWith("openrouter") ? "claude" : "openrouter";
+    if (await act({ do: "llm", text: next })) toast(next === "openrouter" ? "agents now run on OpenRouter (per-token backup)" : "agents back on Claude");
+    return;
+  }
   if (t.id === "sfx-toggle") {
     SFX.toggle();
     return renderChrome();

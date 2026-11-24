@@ -335,3 +335,6 @@ textarea:focus, .field input:focus { border-color: var(--ac); box-shadow: var(--
 .flag.sel .btn:first-child { border-color: var(--warn); color: var(--warn); }
 .btn.tiny { padding: 4px 7px; font-size: 10px; flex: none; }
 .moment-meta .btn.tiny { margin-right: 4px; }
+
+/* LLM switch: OpenRouter is the backup layer, so make it obvious when it's on */
+.theme-btn.backup { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
