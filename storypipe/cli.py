@@ -20,6 +20,7 @@
   leet <slug> --stage                        -> copy its render to review/leet-<slug>.* so `upload` can post it
   auto|automemes|leet ... --llm openrouter   -> run that agent on OpenRouter instead of your Claude login
                                                 (or --llm openrouter:<model>; defaults in config.yaml agents:)
+  llm [claude|openrouter[:<model>]|config]    -> show / flip which LLM every agent uses (Storydesk's LLM button)
 """
 import argparse
 import json
@@ -52,7 +53,7 @@ def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "drives", "posted",
-                                       "fetch", "auto", "automemes", "upload", "tiktok-auth", "status", "leet", "llm-env"])
+                                       "fetch", "auto", "automemes", "upload", "tiktok-auth", "status", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
@@ -79,6 +80,11 @@ def main():
         return agent.memes(cfg, args.source, args.llm, args.flags)
     if args.command == "leet":
         return leet.run(cfg, " ".join([args.source or "", *args.times]).strip(), args.notes, args.stage, args.llm)
+    if args.command == "llm":  # show / flip the app-wide switch
+        if args.source:
+            llm.set_switch(cfg, args.source)
+        print(f"agents run on: {llm.label(cfg, 'auto')}" + ("" if llm.switch(cfg) else " (from config.yaml)"))
+        return
     if args.command == "llm-env":  # for storydesk: how to launch `claude` for a task, as JSON
         extra, add, drop = llm.setup(cfg, args.source or "draft", args.llm)
         return print(json.dumps({"args": extra, "set": add, "unset": drop, "label": llm.label(cfg, args.source or "draft", args.llm)}))

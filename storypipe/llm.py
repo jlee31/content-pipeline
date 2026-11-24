@@ -3,7 +3,8 @@
 `claude` = your Claude Code login (default). `openrouter` = the same Claude Code agent, pointed at OpenRouter's
 Anthropic-compatible endpoint with OPENROUTER_API_KEY from .env and billed per token there.
 A choice is `claude`, `openrouter`, or either with a model: `openrouter:moonshotai/kimi-k3`, `claude:claude-opus-5-5`.
-Picked per task in config.yaml `agents:`, or per run with `--llm`."""
+Precedence: `--llm` on a run > the app-wide switch (work/llm.txt, set by Storydesk's LLM button or `llm <choice>`)
+> config.yaml `agents:` per task > agents.provider > claude. Claude is the default; OpenRouter is the backup."""
 import os
 
 TASKS = ("auto", "automemes", "leet", "draft")
@@ -14,10 +15,32 @@ ROUTING = ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_MODEL", "ANT
            "CLAUDE_CODE_SUBAGENT_MODEL", "CLAUDE_CODE_MAX_OUTPUT_TOKENS")
 
 
+def switch_path(cfg):
+    return cfg["work_dir"] / "llm.txt"
+
+
+def switch(cfg):
+    """The app-wide switch ('' when unset: config decides)."""
+    p = switch_path(cfg)
+    return p.read_text().strip() if p.exists() else ""
+
+
+def set_switch(cfg, value):
+    """Flip every agent to `value` (claude | openrouter | openrouter:<model>); '' or 'config' clears it."""
+    p = switch_path(cfg)
+    if value in ("", "config"):
+        p.unlink(missing_ok=True)
+        return ""
+    choice(cfg, "auto", value)  # validates
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(value + "\n")
+    return value
+
+
 def choice(cfg, task, override=None):
     """-> (provider, model or None) for a task."""
     a = cfg.get("agents") or {}
-    raw = str(override or a.get(task) or a.get("provider") or "claude").strip()
+    raw = str(override or switch(cfg) or a.get(task) or a.get("provider") or "claude").strip()
     provider, _, model = raw.partition(":")
     if provider not in ("claude", "openrouter"):
         raise SystemExit(f"unknown llm '{raw}': use claude, openrouter, or openrouter:<model>")

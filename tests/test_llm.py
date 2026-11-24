@@ -32,3 +32,16 @@ def test_openrouter_needs_key_and_model(monkeypatch):
         llm.setup({}, "auto", "openrouter")
     with pytest.raises(SystemExit, match="unknown llm"):
         llm.choice({}, "auto", "gpt")
+
+
+def test_app_switch_overrides_config_but_not_the_flag(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    cfg = {"work_dir": tmp_path, "agents": {"provider": "claude", "openrouter": {"model": "z-ai/glm-5.3"}}}
+    assert llm.choice(cfg, "auto") == ("claude", None)
+    llm.set_switch(cfg, "openrouter")
+    assert llm.choice(cfg, "leet") == ("openrouter", "z-ai/glm-5.3")
+    assert llm.choice(cfg, "leet", "claude") == ("claude", None)
+    llm.set_switch(cfg, "config")
+    assert llm.switch(cfg) == "" and llm.choice(cfg, "auto") == ("claude", None)
+    with pytest.raises(SystemExit):
+        llm.set_switch(cfg, "gpt")
