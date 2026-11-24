@@ -24,7 +24,53 @@ type Footage struct {
 	Memes    int              `json:"memes"`
 	Cuts     int              `json:"cuts"`
 	Thumb    string           `json:"thumb,omitempty"` // best moment's frame sheet
+	Flags    []Flag           `json:"flags"`           // moments flagged by hand while watching
 	Modified int64            `json:"modified"`
+}
+
+// Flag is a moment the person marked in the player: work/flags/<stem>.json (storypipe/flags.py reads it).
+type Flag struct {
+	T    float64  `json:"t"`
+	End  *float64 `json:"end"`
+	Note string   `json:"note"`
+}
+
+func flagsPath(root, stem string) string { return filepath.Join(root, "work", "flags", stem+".json") }
+
+func readFlags(root, stem string) []Flag {
+	out := []Flag{}
+	if b, err := os.ReadFile(flagsPath(root, stem)); err == nil {
+		json.Unmarshal(b, &out)
+	}
+	if out == nil {
+		out = []Flag{}
+	}
+	return out
+}
+
+// writeFlags validates and saves the flags for a recording (sorted; ends before their start dropped).
+func writeFlags(root, stem string, flags []Flag) error {
+	clean := []Flag{}
+	for _, f := range flags {
+		if f.T < 0 || f.T != f.T {
+			continue
+		}
+		if f.End != nil && *f.End <= f.T {
+			f.End = nil
+		}
+		if len(f.Note) > 300 {
+			f.Note = f.Note[:300]
+		}
+		f.Note = strings.TrimSpace(f.Note)
+		clean = append(clean, f)
+	}
+	sort.Slice(clean, func(i, j int) bool { return clean[i].T < clean[j].T })
+	p := flagsPath(root, stem)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(clean, "", "  ")
+	return os.WriteFile(p, append(b, '\n'), 0o644)
 }
 
 type Meme struct {
@@ -141,7 +187,8 @@ func scanFootage(root string, memes []Meme) []Footage {
 		rel, _ := filepath.Rel(root, f)
 		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
 		game := strings.Split(rel, string(os.PathSeparator))[1]
-		ft := Footage{File: rel, Name: filepath.Base(f), Game: game, Stem: stem, Moments: []map[string]any{}, Modified: mtime(f)}
+		ft := Footage{File: rel, Name: filepath.Base(f), Game: game, Stem: stem, Moments: []map[string]any{},
+			Flags: readFlags(root, stem), Modified: mtime(f)}
 		var sc struct {
 			Duration float64          `json:"duration"`
 			Moments  []map[string]any `json:"moments"`

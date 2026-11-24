@@ -219,3 +219,15 @@ func TestAppOnly(t *testing.T) {
 		t.Errorf("wrong token: %d", c)
 	}
 }
+
+func TestWriteFlagsCleansAndSorts(t *testing.T) {
+	root := t.TempDir()
+	bad, good := 5.0, 30.0
+	if err := writeFlags(root, "rec", []Flag{{T: 20, End: &good, Note: " flip "}, {T: 10, End: &bad}, {T: -1}}); err != nil {
+		t.Fatal(err)
+	}
+	got := readFlags(root, "rec")
+	if len(got) != 2 || got[0].T != 10 || got[0].End != nil || got[1].Note != "flip" || *got[1].End != 30 {
+		t.Fatalf("flags = %+v", got)
+	}
+}
