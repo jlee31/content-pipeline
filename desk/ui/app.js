@@ -414,7 +414,7 @@ function newPanel() {
         <span class="hint">A title with its number is enough; pasting the full statement + examples is better.</span></div>
       <div class="field"><label>NOTES · TIPS · FEATURES</label>
         <textarea id="nn" rows="5" placeholder="e.g. mention the monotonic stack trick, show what happens with duplicates, female voice"></textarea>
-        <span class="hint">Every note shows up in the video. Headless Claude writes, renders and checks it (10–30 min); it's staged for upload when done.</span></div>
+        <span class="hint">Every note shows up in the video. Headless Claude writes, renders and checks it (10-30 min); it's staged for upload when done.</span></div>
       <div class="actions"><button class="btn primary" data-start>▶ MAKE VIDEO <kbd>⌘↵</kbd></button><button class="btn" data-close>CANCEL</button></div>
     </div></div>`;
 }
@@ -471,7 +471,7 @@ function footagePanel(key) {
   if (!f) return `<div class="panel narrow">${head(key)}<div class="panel-body one">gone</div></div>`;
   const moments = f.moments.map((m) => `<div class="moment" data-sheet="${esc(file(m.sheet))}" title="view the frame sheet">
       <img src="${file(m.sheet)}" loading="lazy" alt="">
-      <div class="moment-meta"><b>${hms(m.start)} – ${hms(m.end)}</b><button class="btn tiny" data-seek="${m.start}" title="play it in the player">▶</button>
+      <div class="moment-meta"><b>${hms(m.start)} - ${hms(m.end)}</b><button class="btn tiny" data-seek="${m.start}" title="play it in the player">▶</button>
         ${m.kind ? `<span class="chip bad">${esc(m.kind)}</span>` : ""}<span class="chip">score ${(+m.score).toFixed(1)}</span></div></div>`).join("");
   return `<div class="panel">${head(f.name, f.scanned ? "scanned" : "unscanned")}
     <div class="panel-body one">

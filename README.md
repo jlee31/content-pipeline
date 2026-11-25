@@ -14,7 +14,7 @@ The first voice run downloads the Kokoro model (~330 MB) from Hugging Face.
 
 ## Make videos
 
-Drop raw posts into `stories/` (title on line 1, story below). Claude rewrites each into a 45–70s script in
+Drop raw posts into `stories/` (title on line 1, story below). Claude rewrites each into a 45-70s script in
 `scripts/` (rules and format in `CLAUDE.md`), then:
 
 ```sh

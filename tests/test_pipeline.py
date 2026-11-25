@@ -212,6 +212,6 @@ def test_posted_ledger_skips_and_clears_review(tmp_path):
 def test_human_drops_em_and_en_dashes():
     from storypipe.clean import human
     assert human("I said no \u2014 and she left") == "I said no, and she left"
-    assert human("steps 2–5") == "steps 2-5"
+    assert human("steps 2\u20135") == "steps 2-5"
     assert human("wait\u2014what?") == "wait, what?"
     assert human("\u2014 hey") == "hey"

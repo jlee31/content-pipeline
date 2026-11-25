@@ -1,6 +1,6 @@
 # Narrated LeetCode animations
 
-One folder per problem: `animations/<slug>/`. Each one is a ~1.5–2.5 minute landscape 1080p explainer in
+One folder per problem: `animations/<slug>/`. Each one is a ~1.5-2.5 minute landscape 1080p explainer in
 the ByteQuest style (ManimGL, dark background, colored tiles, Kokoro voice-over). `palindromes/` and
 `carfleet/` are finished examples. Read both `scene.py` files before writing a new one.
 
@@ -38,17 +38,17 @@ from common.narrated import *  # noqa: E402,F403
 
 Beats, each one `self.say("key")` followed by the animations that play under that line:
 
-1. **intro** – what the problem is about, with a picture (images/ props or shapes), not just text.
-2. **problem** – the exact task + the example input you'll use. Pick a small example (5–7 elements)
+1. **intro** - what the problem is about, with a picture (images/ props or shapes), not just text.
+2. **problem** - the exact task + the example input you'll use. Pick a small example (5-7 elements)
    that exercises every case of the algorithm (e.g. a match, a mismatch, a lookup that fails).
-3. **brute force** (short) – why the naive way is slow, with its complexity.
-4. **insight** – the one idea that makes the fast solution work, shown on part of the example.
-5. **setup** – the data structure (DP table, stack, pointers, heap…) laid out on screen.
-6. **walkthrough** – every step on the example. Narrate the first few slowly, later ones faster;
+3. **brute force** (short) - why the naive way is slow, with its complexity.
+4. **insight** - the one idea that makes the fast solution work, shown on part of the example.
+5. **setup** - the data structure (DP table, stack, pointers, heap…) laid out on screen.
+6. **walkthrough** - every step on the example. Narrate the first few slowly, later ones faster;
    a line can cover several quick steps.
-7. **answer** – highlight the result, tie it back to the intro if possible.
-8. **complexity** – `complexity_card(...)`, Write it in.
-9. **outro** – one question for the comments (a follow-up / optimization).
+7. **answer** - highlight the result, tie it back to the intro if possible.
+8. **complexity** - `complexity_card(...)`, Write it in.
+9. **outro** - one question for the comments (a follow-up / optimization).
 
 ## Notes from the user
 
@@ -64,16 +64,16 @@ only what they ask for and keep everything else.
 - Spell letters as capitals separated by spaces ("A B A") so TTS says letters; write "O of n squared",
   not "O(n^2)". Don't use symbols or code in LINES.
 - Each key's animations must fit inside its line: keep `[timing]` overruns under ~0.5s (split a long
-  line in two, shorten run_times, or trim animations). Total 90–150 seconds.
+  line in two, shorten run_times, or trim animations). Total 90-150 seconds.
 - Voices: `am_michael` (default), `af_heart` (female), or any Kokoro voice.
 
 ## Visual style (copy from the examples)
 
-- Default dark background. Titles `Text(..., font_size=56–64)`; on-screen labels 28–40.
+- Default dark background. Titles `Text(..., font_size=56-64)`; on-screen labels 28-40.
 - Cells: `tile()` (yellow fill, red border, black text). True/match `TRUE_C`, false/mismatch `FALSE_C`,
   focus `YELLOW`/`BLUE`, the answer `PURE_GREEN`.
 - Frame is 14.2 × 8 units, x ∈ [-7.1, 7.1], y ∈ [-4, 4]. Keep everything inside x ∈ [-6.8, 6.8].
-- Left side for the structure, right side (x ≈ 3–6) for a panel: formula/rule, current value, counter.
+- Left side for the structure, right side (x ≈ 3-6) for a panel: formula/rule, current value, counter.
 - Unicode in `Text` is fine (², ³, ≤, →, −). Text has no LaTeX.
 - ManimGL, not ManimCE: `self.play()` takes no `path_arc`; images are `ImageMobject` (use `self.image`);
   `ImageMobject` must go in a `Group`, not a `VGroup`; use `Group(*self.mobjects)` to fade everything.
@@ -90,7 +90,7 @@ Why sorting breaks Two Sum, and how a hash map finds the pair in one pass. Examp
 ```
 
 1. Title, under 90 characters: "<Problem> Explained Visually | LeetCode <number>" or a sharper hook. No "#Shorts".
-2. 5–8 hashtags on one line; include the technique (#dynamicprogramming, #stack, #twopointers...).
+2. 5-8 hashtags on one line; include the technique (#dynamicprogramming, #stack, #twopointers...).
 3. One or two sentences: what the video shows. Mention the user's notes if they're a selling point.
 
 In `narration.py` set `THUMBNAIL_AT = <seconds>`: a moment mid-walkthrough with the structure full of

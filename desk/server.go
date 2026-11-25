@@ -494,7 +494,7 @@ func (s *server) act(a action) (string, error) {
 		args = append(args, "--", a.Text) // a question starting with "-" isn't a flag
 		title := strings.SplitN(strings.TrimSpace(a.Text), "\n", 2)[0]
 		s.storypipe("leet: "+title, leetSlug(a.Text), "leet", args...)
-		return "headless Claude is making the video (10–30 min)", nil
+		return "headless Claude is making the video (10-30 min)", nil
 	case "leet-notes":
 		if err := needLeet(); err != nil {
 			return "", err

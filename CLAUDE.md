@@ -11,7 +11,7 @@ Goal: **views**. Retention is the metric. Every script decision serves "does the
 3. Run `.venv/bin/python -m storypipe batch`. It renders every script not yet in `review/` and prints each
    video's length.
 4. Any video marked LONG or SHORT: edit that script, delete its `review/<id>.*` files, and re-run `batch`.
-   Repeat until every video is **45–70 seconds**. Don't report done until all are in range.
+   Repeat until every video is **45-70 seconds**. Don't report done until all are in range.
 5. Report back per `~/.claude/CLAUDE.md` (short): what rendered, lengths, anything you cut that the user might
    care about, any story you skipped and why.
 
@@ -24,7 +24,7 @@ voice: male               # male | female (default) | any Kokoro voice name
 part: 1/2                 # only for multi-part stories
 bg: gta6                  # footage pool from config.yaml; omit for `default`
 speed: 2                  # optional: override the default 1.5x narration speed-up (pitch kept)
-length: 60-180            # long version only: seconds range instead of 45–70
+length: 60-180            # long version only: seconds range instead of 45-70
 id: <stem>-long-15x       # needed when two scripts share a title, or they overwrite each other
 tts: chatterbox           # optional: other TTS backend (default kokoro)
 source: stories/<file>.md
@@ -39,14 +39,14 @@ source: stories/<file>.md
 Read `WRITING.md` first: voice, sentence, show-don't-tell and never-list rules, plus a sample. The rules
 below are the format and length constraints.
 
-**Length:** narration plays at 1.5x by default (`tts.playback` in config.yaml). 210–320 words total
+**Length:** narration plays at 1.5x by default (`tts.playback` in config.yaml). 210-320 words total
 (hook + body + question); aim for ~270. Measured at 1.5x: 524 words rendered at 113.3s (~4.6 words/sec
 including pauses). More paragraphs = more pauses = longer.
-With `speed: 2`: ~6.4 words/sec (547 words rendered at 85s), so 290–450 words, aim ~380 for a full minute.
+With `speed: 2`: ~6.4 words/sec (547 words rendered at 85s), so 290-450 words, aim ~380 for a full minute.
 Table in `WRITING.md`.
 Count with `wc -w` before rendering.
 
-**Hook (most important line):** the viewer decides in 1–2 seconds. Lead with the most shocking, specific
+**Hook (most important line):** the viewer decides in 1-2 seconds. Lead with the most shocking, specific
 detail or the central conflict, in first person. Concrete numbers and stakes beat vague setups.
 Write 5 candidates in your head, pick the strongest. Under ~20 words.
 - Good: "My parents offered me $200 a month to become my 700-pound sister's full-time nurse."
@@ -56,7 +56,7 @@ Write 5 candidates in your head, pick the strongest. Under ~20 words.
 - Keep the poster's facts, events, and voice. Tighten and reorder; never invent events or change who did what.
 - Cut aggressively: backstory, apartment/job details that don't affect the conflict, repeated points,
   "for context", disclaimers, thank-yous, and every EDIT/UPDATE note (unless the update *is* the payoff).
-- Short sentences. One idea per sentence. Paragraph = one beat. 6–9 short paragraphs.
+- Short sentences. One idea per sentence. Paragraph = one beat. 6-9 short paragraphs.
 - Build to the villain moment / escalation; save the best line for late in the video.
 - Write numbers and shorthand the way they should be spoken if TTS might trip ("ten to twelve hours",
   "nursing school" instead of "BSN"). The pipeline already expands AITA/BF/MIL/(23F)-style shorthand.
@@ -69,14 +69,14 @@ Write 5 candidates in your head, pick the strongest. Under ~20 words.
 **Ending:** one short question that makes people comment and pick a side ("So… am I the a-hole?",
 "Would you have taken her in?"). If it can loop naturally into the hook, even better.
 
-**Multi-part:** only if cutting to ~320 words would gut the story. Each part 45–70s on its own. End part 1 on
+**Multi-part:** only if cutting to ~320 words would gut the story. Each part 45-70s on its own. End part 1 on
 a cliffhanger mid-escalation ("And that's when my mom showed up at my work."), no ending question. Part 2+
 opens with a one-line recap as its hook.
 
 **Skip and tell the user** if a story is about real tragedy happening right now, targets an identifiable
 private person, or is sexual/graphic. Don't render it.
 
-**Long version** (when asked): keep most of the story, ~500–550 words (≈115s at 1.5x), `length: 60-180`,
+**Long version** (when asked): keep most of the story, ~500-550 words (≈115s at 1.5x), `length: 60-180`,
 its own `id:`. Same hook/ending rules; trim only filler.
 
 **Background:** once `videos/gta6/` has recordings, set `bg: gta6` on every new story script.
@@ -92,8 +92,8 @@ When the user adds OBS recordings to `videos/gta6/` (or Replay Buffer clips to `
 2. Look at every sheet (Read the .jpg). Keep only moments with a clear payoff: crash, ragdoll, explosion,
    near miss, police chaos, NPC doing something dumb, a stunt landing. Skip ones that are just driving.
 3. Tighten each keeper with `peek <file> <start> <end>` (8 frames; zoom into a few seconds to find the
-   exact payoff frame). Start 1–3 seconds before the payoff starts building, end ~1.5s after it lands.
-   **8–20 seconds.** No dead lead-in: something must be moving in the first second.
+   exact payoff frame). Start 1-3 seconds before the payoff starts building, end ~1.5s after it lands.
+   **8-20 seconds.** No dead lead-in: something must be moving in the first second.
 4. Write `memes/<short-name>.md`:
 
 ```
@@ -102,8 +102,8 @@ start: 12:31.5
 end: 12:44
 caption: <top caption, black on white>
 layout: fit               # fit (default): gameplay band + caption box | crop: full-screen
-zoom: 1.25                # fit only, 1–1.5: bigger gameplay, crops the sides
-speed: 1                  # 0.5–2; 0.5 for a slow-mo payoff clip
+zoom: 1.25                # fit only, 1-1.5: bigger gameplay, crops the sides
+speed: 1                  # 0.5-2; 0.5 for a slow-mo payoff clip
 audio: game               # game (default) | music | both
 title: <post text; defaults to the caption>
 ---
@@ -122,7 +122,7 @@ do only the flags; a flagged recording doesn't need a scan.
 **Captions:** a relatable setup the clip "answers", lowercase, under ~15 words. Formats that work:
 "me when…", "POV: …", "when the … says …", "nobody: / me: …", "my … after …". The joke is the
 contrast between the caption and the gameplay; never just describe what happens. Write 5, pick the best.
-Beats: at most 2, 1–3 words, ALL CAPS, timed right before or on the payoff ("WAIT FOR IT", "BRO", "NAH").
+Beats: at most 2, 1-3 words, ALL CAPS, timed right before or on the payoff ("WAIT FOR IT", "BRO", "NAH").
 Several memes can use the same moment with different captions; give each its own file.
 No real people's names, no slurs, nothing about real tragedies.
 
@@ -131,7 +131,7 @@ No real people's names, no slurs, nothing about real tragedies.
 - `fetch [n]`: pull top Reddit self-posts (subreddits in `config.yaml` → `fetch:`), score them, write the best
   `n` into `stories/<MMDD>-NN.md`; picks are remembered in `work/seen.json`
 - `auto [n]`: for each story without a script, run headless Claude Code (`claude -p`, your login) to write,
-  render and fix it per this file until it's 45–70s; transcripts in `work/agent/<stem>.log`
+  render and fix it per this file until it's 45-70s; transcripts in `work/agent/<stem>.log`
 - `--llm claude|openrouter|openrouter:<model>` on `auto`/`automemes`/`leet`: Claude is always first;
   OpenRouter (OPENROUTER_API_KEY in `.env`, per-token) is only the backup for when Claude usage runs out; per-task defaults in config.yaml `agents:`
   (`draft` = storydesk `w`/`f`). `llm openrouter` / `llm claude` (or Storydesk's ✦ header button) flips every
@@ -153,7 +153,7 @@ No real people's names, no slurs, nothing about real tragedies.
 - Single stages: `script|voice|bg|captions|card|render <id>` (ids are in `work/`); `bg <id>` re-rolls footage/music
 - `scan [file|folder] [--force]`: find moments in recordings; `peek <file> <start> <end>`: one frame sheet
 - `memes`: render all new memes; `meme memes/<name>.md`: one
-- `automemes <recording>`: headless Claude does steps 2–5 of "GTA 6 clips" for one scanned recording (reads the
+- `automemes <recording>`: headless Claude does steps 2-5 of "GTA 6 clips" for one scanned recording (reads the
   sheets, peeks, writes `memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. Storydesk's CLIPS tab
   runs it ("Claude: find memes"), plus scan / cuts / render / publish for recordings and memes
 - `cuts [file|folder]`: raw 16:9 clip (15s, source quality) of every scanned moment -> `cuts/<stem>/`,

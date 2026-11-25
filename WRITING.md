@@ -1,7 +1,7 @@
 # Writing rules for stories and scripts
 
 Applies to every script in `scripts/` and to any original story written for the pipeline. These sit on top of
-the format and length rules in `CLAUDE.md`. The medium is a 45–70 second first-person voiceover: one
+the format and length rules in `CLAUDE.md`. The medium is a 45-70 second first-person voiceover: one
 narrator, spoken aloud at 1.5x, over gameplay. Everything below serves one thing: the viewer keeps watching.
 
 ## Sound like a real person, not a writer
@@ -43,7 +43,7 @@ Measured on real renders (female voice; male reads ~8% slower, so take ~8% fewer
 | 1.5 (default) | ~4.7 | 210 | 280 | 320 |
 | 2 | ~6.4 | 290 | 380 | 450 |
 
-A "full" 60-second story at 2x is ~380–400 words: ten to twelve short paragraphs, not six.
+A "full" 60-second story at 2x is ~380-400 words: ten to twelve short paragraphs, not six.
 
 ## Sentences (it's read by TTS)
 
@@ -121,7 +121,7 @@ identifiable private person. These get the video removed and the account flagged
 
 ## Sample
 
-The following is an original story written to these rules, ~265 words, fits 45–70s.
+The following is an original story written to these rules, ~265 words, fits 45-70s.
 
 ```
 title: AITA for paying for exactly two sandwiches at my dad's funeral?

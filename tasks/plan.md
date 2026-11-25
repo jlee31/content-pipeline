@@ -24,7 +24,7 @@ State today lives in files: `posted.txt`, `review/*.mp4`, `work/published.json`,
 1. **Scan false positives.** 37 of 48 "moments" in the 3h recording were the map, pause menu or loading
    screen: opening a menu makes a whoosh and a big frame change, so it scores high. An agent judging
    these sheets would waste tokens on them.
-2. **Death/fail lead-in.** WASTED/FAILED screens are the loudest second, but the action is the 15–20s
+2. **Death/fail lead-in.** WASTED/FAILED screens are the loudest second, but the action is the 15-20s
    before. Today a human has to peek backwards.
 3. **Clip judging is manual.** I built overview grids, read them, peeked, and wrote `memes/*.md` by hand.
 4. **No approval or schedule.** `upload` posts immediately; `u` in storydesk uploads right away.
@@ -138,7 +138,7 @@ quality is good enough to hand to the judge.
   rough window so Claude can tighten exact start/end (5 frames can't place exact times).
 - `claude -p` with Read access to those images only, plus WRITING/CLAUDE.md caption rules. It returns
   JSON `[{moment, keep, start, end, caption, beats[], layout, reason}]`.
-- Python validates the JSON: times inside the recording, 8–20s (up to 60s for compilations), at most 2
+- Python validates the JSON: times inside the recording, 8-20s (up to 60s for compilations), at most 2
   beats, lowercase caption, no flagged words. It writes `memes/<recording>-<n>.md`, records them as
   `draft`, then renders, which makes them `rendered`.
 - Skip rules: sexual content, real people, the strip club. Claude must give a `reason` for every skip.
