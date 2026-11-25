@@ -18,7 +18,16 @@ def expand(text, abbreviations):
     return text
 
 
+def human(text):
+    """No em/en dashes anywhere viewers see (they read as AI-written): 'a — b' -> 'a, b', '2–5' -> '2-5'."""
+    text = re.sub(r"(\d)\s*[–—]\s*(\d)", r"\1-\2", text)
+    text = re.sub(r"\s*[—–]+\s*", ", ", text)
+    text = re.sub(r"^,\s*|,\s*$", "", text, flags=re.M)
+    return re.sub(r",\s*([,.!?:;])", r"\1", text)
+
+
 def speakable(text, cfg):
+    text = human(text)
     text = text.replace("’", "'").replace("“", '"').replace("”", '"')
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)             # markdown links
     text = re.sub(r"[*_~#>]+", "", text)                               # markdown emphasis

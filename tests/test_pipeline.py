@@ -207,3 +207,11 @@ def test_posted_ledger_skips_and_clears_review(tmp_path):
     assert config.mark_posted(cfg, ["a"]) == []
     assert not (tmp_path / "a.mp4").exists() and not (tmp_path / "a.txt").exists()
     assert config.done(cfg, "a") and config.done(cfg, "b")
+
+
+def test_human_drops_em_and_en_dashes():
+    from storypipe.clean import human
+    assert human("I said no — and she left") == "I said no, and she left"
+    assert human("steps 2–5") == "steps 2-5"
+    assert human("wait—what?") == "wait, what?"
+    assert human("— hey") == "hey"

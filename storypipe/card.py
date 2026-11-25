@@ -3,6 +3,7 @@ import random
 
 from PIL import Image, ImageDraw, ImageFont
 
+from storypipe.clean import human
 from storypipe.config import read_json
 
 FONT_BOLD = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
@@ -39,7 +40,7 @@ def render_card(story, seed=None):
     f_name = ImageFont.truetype(FONT_BOLD, 32)
     f_meta = ImageFont.truetype(FONT, 30)
     scratch = ImageDraw.Draw(Image.new("RGB", (1, 1)))
-    title = story.get("hook") or story["title"]  # the card shows what is being read
+    title = human(story.get("hook") or story["title"])  # the card shows what is being read
     if story.get("part"):
         title += f" (Part {story['part']})"
     title_lines = wrap(scratch, title, f_title, CARD_W - 2 * PAD)

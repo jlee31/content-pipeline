@@ -5,6 +5,7 @@ from pathlib import Path
 
 from storypipe import db
 from storypipe.captions import BOX_H
+from storypipe.clean import human
 from storypipe.config import read_json
 
 
@@ -51,7 +52,7 @@ def build_cmd(cfg, d, out):
 
 def post_text(cfg, story, music):
     tags = "#reddit #redditstories #storytime" + (f" #{story['subreddit'].lower()}" if story["subreddit"] else "")
-    parts = [story["title"], tags]
+    parts = [human(story["title"]), tags]
     if story["url"]:
         parts.append(f"Source: {story['url']}")
     if music:

@@ -22,6 +22,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from storypipe import db
 from storypipe.background import pick_music, probe_duration
+from storypipe.clean import human
 from storypipe.config import ROOT, done
 from storypipe.render import thumbnail
 
@@ -54,12 +55,12 @@ def parse(path):
         "clip": clip if clip.is_absolute() else ROOT / clip,
         "start": seconds(f["start"]),
         "end": seconds(f["end"]),
-        "caption": f.get("caption", ""),
+        "caption": human(f.get("caption", "")),
         "layout": f.get("layout", "fit").lower(),
         "zoom": float(f.get("zoom", 1)),
         "speed": float(f.get("speed", 1)),
         "audio": f.get("audio", "game").lower(),
-        "title": f.get("title") or f.get("caption", ""),
+        "title": human(f.get("title") or f.get("caption", "")),
         "beats": [],
     }
     if meme["end"] <= meme["start"]:
@@ -71,7 +72,7 @@ def parse(path):
         if not bar or not text.strip():
             continue
         a, _, b = when.strip().partition("-")
-        meme["beats"].append((seconds(a), seconds(b) if b else None, text.split("  #")[0].strip()))
+        meme["beats"].append((seconds(a), seconds(b) if b else None, human(text.split("  #")[0].strip())))
     meme["duration"] = (meme["end"] - meme["start"]) / meme["speed"]
     # a beat lasts until its end, the next beat, or BEAT_HOLD seconds
     beats = sorted(meme["beats"])
