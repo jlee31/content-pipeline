@@ -308,7 +308,7 @@ function renderBoard() {
   const d = S.data;
   const board = $("#board");
   if (!d) {
-    board.innerHTML = `<div class="empty" style="grid-column:1/-1">${S.err ? "can't reach the storydesk server — is <b>storydesk serve</b> running?" : "loading…"}</div>`;
+    board.innerHTML = `<div class="empty" style="grid-column:1/-1">${S.err ? "can't reach the storydesk server. Is <b>storydesk serve</b> running?" : "loading…"}</div>`;
     return;
   }
   const cols = S.tab === "stories" ? STORY_COLS : S.tab === "clips" ? CLIP_COLS : LEET_COLS;
@@ -334,7 +334,7 @@ function renderBoard() {
         pendingLeets().map((j) => `<div class="card leet live" style="--c:var(--ac)"><div style="position:relative">${frame("", "IN PRODUCTION", "", true)}
           <div class="over"><span class="slug">${esc(j.title.replace(/^leet: /, ""))}</span></div></div>${exportBar(j)}</div>`).join("") + cards;
     }
-    if (!cards) cards = `<div class="empty">—</div>`;
+    if (!cards) cards = `<div class="empty">nothing here</div>`;
     return `<section class="col" data-col="${c.id}" style="--c:${c.c}">
       <div class="col-head"><span class="idx">0${ci + 1}</span><b>${c.title}</b>${c.sub ? `<span class="sub">${c.sub}</span>` : ""}<span class="n">${total}</span></div>
       <div class="col-cards">${cards}${more}</div></section>`;
@@ -410,7 +410,7 @@ function newPanel() {
   return `<div class="panel narrow">${head("NEW LEETCODE VIDEO")}
     <div class="panel-body one">
       <div class="field"><label>QUESTION</label>
-        <textarea id="nq" rows="4" placeholder="853. Car Fleet — or paste the whole problem statement"></textarea>
+        <textarea id="nq" rows="4" placeholder="853. Car Fleet, or paste the whole problem statement"></textarea>
         <span class="hint">A title with its number is enough; pasting the full statement + examples is better.</span></div>
       <div class="field"><label>NOTES · TIPS · FEATURES</label>
         <textarea id="nn" rows="5" placeholder="e.g. mention the monotonic stack trick, show what happens with duplicates, female voice"></textarea>
@@ -438,7 +438,7 @@ function storyPanel(key) {
       <div>
         ${s.script ? `<div class="block"><div class="sec">CHECKS · ${esc(s.script)}</div><ul class="checks" id="ov-checks"></ul></div>` : ""}
         <div class="block"><div class="sec">${s.script ? "SCRIPT" : "STORY"}</div>
-          <div class="script">${body || '<span class="t">no script yet — WRITE drafts one with Claude</span>'}</div></div>
+          <div class="script">${body || '<span class="t">no script yet. WRITE drafts one with Claude</span>'}</div></div>
       </div>
     </div></div>`;
 }

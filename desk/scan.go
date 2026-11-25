@@ -244,7 +244,7 @@ func scan(root string) []Row {
 		hasGTA = hasGTA || videoExtRe.MatchString(n)
 	}
 
-	// owner: each script belongs to exactly one story — the one its `source:` header names, else the longest
+	// owner: each script belongs to exactly one story: the one its `source:` header names, else the longest
 	// story stem it is named after (so story `foo` doesn't also claim `foo-bar`'s scripts)
 	stems := map[string]bool{}
 	for _, s := range names(j("stories")) {

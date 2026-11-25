@@ -129,7 +129,7 @@ def stage(cfg, slug):
                     "-frames:v", "1", "-vf", "scale=1280:720", "-q:v", "3", str(review / f"{iid}.jpg")], check=True)
     (review / f"{iid}.txt").write_text(caption(folder, slug))
     db.upsert_item(cfg, iid, kind="leet", status="rendered")
-    print(f"staged review/{iid}.mp4 ({dur:.0f}s) — upload with: upload {iid}")
+    print(f"staged review/{iid}.mp4 ({dur:.0f}s), upload with: upload {iid}")
     return iid
 
 
