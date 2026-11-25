@@ -1,7 +1,7 @@
 # storypipe
 
 Turns Reddit stories into vertical short-form videos (TTS over gameplay, Reddit card, word-by-word captions).
-Goal: **views**. Retention is the metric — every script decision serves "does the viewer keep watching?"
+Goal: **views**. Retention is the metric. Every script decision serves "does the viewer keep watching?"
 
 ## Workflow (do this every time the user adds stories)
 
@@ -18,7 +18,7 @@ Goal: **views**. Retention is the metric — every script decision serves "does 
 ## Script file format
 
 ```
-title: <original Reddit title, verbatim — goes in the post caption>
+title: <original Reddit title, verbatim, goes in the post caption>
 hook: <the opening line: shown on the Reddit card AND read aloud first>
 voice: male               # male | female (default) | any Kokoro voice name
 part: 1/2                 # only for multi-part stories
@@ -74,7 +74,7 @@ a cliffhanger mid-escalation ("And that's when my mom showed up at my work."), n
 opens with a one-line recap as its hook.
 
 **Skip and tell the user** if a story is about real tragedy happening right now, targets an identifiable
-private person, or is sexual/graphic — don't render it.
+private person, or is sexual/graphic. Don't render it.
 
 **Long version** (when asked): keep most of the story, ~500–550 words (≈115s at 1.5x), `length: 60-180`,
 its own `id:`. Same hook/ending rules; trim only filler.
@@ -128,37 +128,37 @@ No real people's names, no slurs, nothing about real tragedies.
 
 ## Commands
 
-- `fetch [n]` — pull top Reddit self-posts (subreddits in `config.yaml` → `fetch:`), score them, write the best
+- `fetch [n]`: pull top Reddit self-posts (subreddits in `config.yaml` → `fetch:`), score them, write the best
   `n` into `stories/<MMDD>-NN.md`; picks are remembered in `work/seen.json`
-- `auto [n]` — for each story without a script, run headless Claude Code (`claude -p`, your login) to write,
+- `auto [n]`: for each story without a script, run headless Claude Code (`claude -p`, your login) to write,
   render and fix it per this file until it's 45–70s; transcripts in `work/agent/<stem>.log`
-- `--llm claude|openrouter|openrouter:<model>` on `auto`/`automemes`/`leet` — Claude is always first;
+- `--llm claude|openrouter|openrouter:<model>` on `auto`/`automemes`/`leet`: Claude is always first;
   OpenRouter (OPENROUTER_API_KEY in `.env`, per-token) is only the backup for when Claude usage runs out; per-task defaults in config.yaml `agents:`
   (`draft` = storydesk `w`/`f`). `llm openrouter` / `llm claude` (or Storydesk's ✦ header button) flips every
   agent at once (work/llm.txt); `--llm` on a run still wins. Code: `storypipe/llm.py`
-- `storydesk` (Go app in `desk/`, installed to `~/go/bin`) — terminal UI over all of this: story list with rule
+- `storydesk` (Go app in `desk/`, installed to `~/go/bin`): terminal UI over all of this: story list with rule
   checks, `F` fetch, `a` auto, `w` write, `f` fix, `b` batch, `p` posted. Reinstall after changes:
   `cd desk && go install -ldflags "-X main.defaultRoot=$(cd .. && pwd)" .`
-- `Storydesk.app` (`~/Applications`) — the same board as a Driver-style Mac app: `storydesk serve` (desk/server.go,
+- `Storydesk.app` (`~/Applications`): the same board as a Driver-style Mac app: `storydesk serve` (desk/server.go,
   UI in `desk/ui/`, app-only: a token in ~/Library/Application Support/Storydesk/ keeps browsers out) in a frameless WKWebView (`desk/macos/`). Rebuild after changes to
   desk/: `desk/macos/build.sh` (also restarts an idle server; jobs run in the server, so they survive closing the app)
-- `leet "<question>" [--notes "..."]` — headless Claude makes a narrated LeetCode explainer (ManimGL + Kokoro) in
+- `leet "<question>" [--notes "..."]`: headless Claude makes a narrated LeetCode explainer (ManimGL + Kokoro) in
   `animations/<slug>/` per `animations/GUIDE.md`; `leet <slug> --notes "..."` revises one. Video in
   `animations/<slug>/output/`, result in `result.json`, transcript `work/agent/leet-<slug>.log`. A finished
   video is staged as `review/leet-<slug>.*` (caption from `caption.txt`) so `upload leet-<slug>` posts it as a
   normal YouTube video (not a Short, category Education) + TikTok; `leet <slug> --stage` re-stages. In storydesk:
   `l` switches to the LeetCode view (`n` new question → notes, `i` add notes, `o` open, `s` stage, `u` upload)
-- `.venv/bin/python -m storypipe batch` — render all new scripts
-- `.venv/bin/python -m storypipe make --text scripts/<file>.md` — one script
+- `.venv/bin/python -m storypipe batch`: render all new scripts
+- `.venv/bin/python -m storypipe make --text scripts/<file>.md`: one script
 - Single stages: `script|voice|bg|captions|card|render <id>` (ids are in `work/`); `bg <id>` re-rolls footage/music
-- `scan [file|folder] [--force]` — find moments in recordings; `peek <file> <start> <end>` — one frame sheet
-- `memes` — render all new memes; `meme memes/<name>.md` — one
-- `automemes <recording>` — headless Claude does steps 2–5 of "GTA 6 clips" for one scanned recording (reads the
+- `scan [file|folder] [--force]`: find moments in recordings; `peek <file> <start> <end>`: one frame sheet
+- `memes`: render all new memes; `meme memes/<name>.md`: one
+- `automemes <recording>`: headless Claude does steps 2–5 of "GTA 6 clips" for one scanned recording (reads the
   sheets, peeks, writes `memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. Storydesk's CLIPS tab
   runs it ("Claude: find memes"), plus scan / cuts / render / publish for recordings and memes
-- `cuts [file|folder]` — raw 16:9 clip (15s, source quality) of every scanned moment -> `cuts/<stem>/`,
+- `cuts [file|folder]`: raw 16:9 clip (15s, source quality) of every scanned moment -> `cuts/<stem>/`,
   for the user to edit in Palmier Pro
-- `posted <id ...>` | `posted all` — user uploaded these: deletes their `review/` files and adds the ids to
+- `posted <id ...>` | `posted all`: user uploaded these: deletes their `review/` files and adds the ids to
   `posted.txt` so `batch`/`memes` never re-render them. Tell the user to use this instead of deleting review files.
 - Tests: `.venv/bin/python -m pytest -q tests`
 

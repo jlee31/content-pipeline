@@ -105,7 +105,7 @@ Each task is one vertical slice: code + CLI + test + a real-data check.
   rendered, 9+ posted). Rendering a script flips it to `rendered`; `posted <id>` flips it to `posted`.
 - *Verify:* unit tests on a temp DB; `storypipe status` on the real project.
 
-**T2. Map / menu / loading detector in `scan` — DROPPED (2026-11-23)**
+**T2. Map / menu / loading detector in `scan`: DROPPED (2026-11-23)**
 - Tried on the 48 labelled moments (`tests/fixtures/scan_labels.json`: 7 real, 31 menu, 10 gameplay):
   block flatness, brightness, minimap presence, scene-return similarity. Best safe result: 16 of 31 menus
   removed. Menus look too varied (purple settings, bright/dark maps, blurred pause) and real death screens

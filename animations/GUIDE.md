@@ -12,7 +12,7 @@ animations/<slug>/
   narration.py     LINES = [(key, text), ...]   optional VOICE = "am_michael", SPEED = 1.1
   caption.txt      YouTube/TikTok post text (see "Caption")
   make_images.py   optional: Pillow-drawn PNG props -> images/   (cars, books, coins, flags, check/cross badges)
-  scene.py         class <Name>(NarratedScene) — exactly one NarratedScene subclass
+  scene.py         class <Name>(NarratedScene), exactly one NarratedScene subclass
   audio/ output/   generated
 ```
 
@@ -54,7 +54,7 @@ Beats, each one `self.say("key")` followed by the animations that play under tha
 
 `request.md` may have notes: tips, tricks, edge cases, features ("mention the O(1) space trick",
 "show what happens with duplicates", "add a code snippet at the end", "use a female voice"). **Every note
-must visibly and audibly show up in the video** — its own beat if it's substantial, otherwise folded into
+must visibly and audibly show up in the video**: its own beat if it's substantial, otherwise folded into
 the closest beat. Notes under a later `## More notes` heading are revisions to an existing video: change
 only what they ask for and keep everything else.
 
@@ -98,7 +98,7 @@ color and nothing mid-fade (check it on the contact sheet). Default is 40% in.
 
 ## Checking your work (required)
 
-1. `animations/common/build.sh animations/<slug>` — fix every error and every `[timing]` overrun > 0.5s.
+1. `animations/common/build.sh animations/<slug>`: fix every error and every `[timing]` overrun > 0.5s.
 2. `.venv/bin/python animations/common/sheet.py animations/<slug>/output/<Scene>.mp4 15` and Read the
    sheet. Fix overlapping/cut-off text, empty frames, unreadable labels. Take a sheet of a narrower time
    range by extracting frames yourself with ffmpeg if something is unclear.

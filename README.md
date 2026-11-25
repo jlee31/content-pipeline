@@ -37,11 +37,11 @@ Each stage reads/writes files in `work/<id>/`, so you can re-run any step:
 | command | writes |
 |---|---|
 | `add <url>` / `add --text f` | `story.json` |
-| `script <id>` | `script.json` — cleaned, TTS-friendly text (edits/flair stripped, AITA/BF/(23F) expanded) |
+| `script <id>` | `script.json`: cleaned, TTS-friendly text (edits/flair stripped, AITA/BF/(23F) expanded) |
 | `voice <id>` | `voice.wav`, `words.json` (word timestamps) |
-| `bg <id>` | `bg.json` — random footage segment + music track (re-run to re-roll) |
-| `captions <id>` | `captions/` — caption images + timeline |
-| `card <id>` | `card.png` — Reddit post card shown while the title is read |
+| `bg <id>` | `bg.json`: random footage segment + music track (re-run to re-roll) |
+| `captions <id>` | `captions/`: caption images + timeline |
+| `card <id>` | `card.png`: Reddit post card shown while the title is read |
 | `render <id>` | `final.mp4` → copied to `review/` |
 
 Tune voice, speed, caption style, footage, music volume, and abbreviations in `config.yaml`.
