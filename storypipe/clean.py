@@ -19,9 +19,9 @@ def expand(text, abbreviations):
 
 
 def human(text):
-    """No em/en dashes anywhere viewers see (they read as AI-written): 'a — b' -> 'a, b', '2–5' -> '2-5'."""
-    text = re.sub(r"(\d)\s*[–—]\s*(\d)", r"\1-\2", text)
-    text = re.sub(r"\s*[—–]+\s*", ", ", text)
+    """No em/en dashes anywhere viewers see (they read as AI-written): 'a <dash> b' -> 'a, b', '2<dash>5' -> '2-5'."""
+    text = re.sub(r"(\d)\s*[\u2013\u2014]\s*(\d)", r"\1-\2", text)
+    text = re.sub(r"\s*[\u2014\u2013]+\s*", ", ", text)
     text = re.sub(r"^,\s*|,\s*$", "", text, flags=re.M)
     return re.sub(r",\s*([,.!?:;])", r"\1", text)
 
