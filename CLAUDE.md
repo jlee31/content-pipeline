@@ -60,7 +60,7 @@ Write 5 candidates in your head, pick the strongest. Under ~20 words.
 - Build to the villain moment / escalation; save the best line for late in the video.
 - Write numbers and shorthand the way they should be spoken if TTS might trip ("ten to twelve hours",
   "nursing school" instead of "BSN"). The pipeline already expands AITA/BF/MIL/(23F)-style shorthand.
-- No emojis, no markdown, no parentheses.
+- No emojis, no markdown, no parentheses, no em dashes. It has to read like a person typed it (WRITING.md "Never").
 
 **Voice:** match the narrator. Set `voice: male` when the poster is a man or reads like one ("my wife",
 "my girlfriend", "one of my buddies", (25M)). Leave it out for women and neutral stories. The male voice

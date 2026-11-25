@@ -70,6 +70,10 @@ A "full" 60-second story at 2x is ~380–400 words: ten to twelve short paragrap
   "to make matters worse", "I'm still processing".
 - AI tropes: "they didn't know what to say", "something in their eyes", "a mix of emotions", "I realised
   in that moment", "the silence was deafening", "and honestly?", "let that sink in".
+- AI punctuation and rhythm: no em or en dashes (use a period or a comma), no semicolons, no "It's not X, it's Y",
+  no tidy groups of three, no rhetorical question-then-answer ("The worst part? She knew.").
+- Words people don't say out loud: "delve", "navigate", "tapestry", "testament", "palpable", "unwavering",
+  "a stark reminder", "in the grand scheme".
 - Summarising an emotion that was already shown.
 - Resolving the tension. The video ends with the question still open; the comments resolve it.
 - Perfect, articulate dialogue. People hesitate, repeat themselves, say the wrong thing.
