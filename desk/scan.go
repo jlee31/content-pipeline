@@ -189,6 +189,7 @@ func checkScript(r *Row, text, story string, hasGTA bool) {
 	add(!strings.ContainsAny(all, "()"), "no parentheses", "has parentheses", warn)
 	add(!strings.ContainsAny(all, "*#_`"), "no markdown", "has markdown characters", warn)
 	add(!emojiRe.MatchString(all), "no emojis", "has emojis", warn)
+	add(!strings.ContainsAny(all, "\u2014\u2013"), "no em dashes", "has em/en dashes (reads as AI; use a period or comma)", warn)
 	add(f["title"] != "", "title set", "missing title:", bad)
 	add(f["source"] != "", "source set", "missing source:", warn)
 	head := story
