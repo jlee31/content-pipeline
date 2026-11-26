@@ -159,7 +159,9 @@ Settings in `config.yaml` → `publish:`.
 2. *OAuth consent screen*: External, add yourself as a test user.
 3. *Credentials* → Create → **OAuth client ID** → type **Desktop app** → download the JSON to
    `secrets/youtube_client_secret.json`.
-4. First `upload` opens a browser to log in; the token is cached in `work/youtube_token.json`.
+4. Three accounts share this one client: `stories`, `gta` (memes), `lc` (`leet-*`). Log each in once, picking the
+   right Google account/channel each time (add all three as test users):
+   `.venv/bin/python -m storypipe youtube-auth stories` (then `gta`, `lc`). Tokens: `work/youtube_token_<account>.json`.
 
 Google forces videos from unverified API apps to **private**. Until you submit the app for verification, uploads
 land private with full title/description/tags, and you flip them to public in YouTube Studio (or use `--at` to

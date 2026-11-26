@@ -2,7 +2,7 @@
 from review/<id>.txt, then mark it posted. Each result is recorded in work/published.json.
 
 YouTube: a Google OAuth desktop client at secrets/youtube_client_secret.json; the first run opens a browser,
-the token is cached in work/youtube_token.json. Videos from an unverified API app are forced private by Google.
+one token per account (stories, gta, lc) in work/youtube_token_<account>.json. Videos from an unverified API app are forced private by Google.
 TikTok: TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET / TIKTOK_REDIRECT_URI in .env; run `tiktok-auth` once (it
 needs a terminal). Unaudited apps can only upload to your drafts (`mode: inbox`) or post SELF_ONLY."""
 import os
@@ -52,7 +52,17 @@ def metadata(cfg, item_id):
 
 # ---- YouTube ---------------------------------------------------------------------------------------------
 
-def youtube_client(cfg):
+ACCOUNTS = ("stories", "gta", "lc")
+
+
+def yt_account(cfg, item_id):
+    """Which YouTube account an id posts to: leet-* -> lc, a memes/<id>.md clip -> gta, else stories."""
+    if item_id.startswith("leet-"):
+        return "lc"
+    return "gta" if (ROOT / "memes" / f"{item_id}.md").exists() else "stories"
+
+
+def youtube_client(cfg, account="stories"):
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
     from google_auth_oauthlib.flow import InstalledAppFlow
@@ -61,12 +71,13 @@ def youtube_client(cfg):
     secret = ROOT / "secrets" / "youtube_client_secret.json"
     if not secret.exists():
         raise SystemExit("YouTube: put your Google OAuth desktop client at secrets/youtube_client_secret.json (see README)")
-    token = cfg["work_dir"] / "youtube_token.json"
+    token = cfg["work_dir"] / f"youtube_token_{account}.json"
     creds = Credentials.from_authorized_user_file(str(token), YT_SCOPES) if token.exists() else None
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
             creds.refresh(Request())
         else:
+            print(f"YouTube: log in with the Google account / channel for '{account}'", flush=True)
             creds = InstalledAppFlow.from_client_secrets_file(str(secret), YT_SCOPES).run_local_server(port=0)
         token.write_text(creds.to_json())
     return build("youtube", "v3", credentials=creds)
@@ -75,7 +86,7 @@ def youtube_client(cfg):
 def upload_youtube(cfg, item_id, publish_at=None):
     from googleapiclient.http import MediaFileUpload
 
-    yt = youtube_client(cfg)
+    yt = youtube_client(cfg, yt_account(cfg, item_id))
     meta, s = metadata(cfg, item_id), settings(cfg)["youtube"]
     status = {"privacyStatus": s["privacy"], "selfDeclaredMadeForKids": False}
     if publish_at:

@@ -53,7 +53,7 @@ def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "drives", "posted",
-                                       "fetch", "auto", "automemes", "upload", "tiktok-auth", "status", "leet", "llm-env", "llm"])
+                                       "fetch", "auto", "automemes", "upload", "tiktok-auth", "youtube-auth", "status", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
@@ -92,6 +92,11 @@ def main():
         ids = [args.source, *args.times] if args.source else []
         both = args.yt == args.tt  # neither or both flags -> both platforms
         return publish.run(cfg, ids, yt=both or args.yt, tt=both or args.tt, publish_at=args.at)
+    if args.command == "youtube-auth":
+        if args.source not in publish.ACCOUNTS:
+            raise SystemExit(f"youtube-auth <{'|'.join(publish.ACCOUNTS)}>")
+        publish.youtube_client(cfg, args.source)
+        return print(f"youtube: '{args.source}' logged in")
     if args.command == "tiktok-auth":
         return publish.tiktok_auth(cfg)
     if args.command == "scan":
