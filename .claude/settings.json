@@ -1,0 +1,34 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(rm -rf review/*)",
+      "Bash(rm -rf work/*)",
+      "Bash(rm -fr review/*)",
+      "Bash(rm -fr work/*)",
+      "Bash(rm -rf ./review/*)",
+      "Bash(rm -rf ./work/*)",
+      "Bash(rm -fr ./review/*)",
+      "Bash(rm -fr ./work/*)",
+      "Bash(rm -rf review)",
+      "Bash(rm -rf work)",
+      "Bash(rm -fr review)",
+      "Bash(rm -fr work)",
+      "Bash(rm -rf ./review)",
+      "Bash(rm -rf ./work)",
+      "Bash(rm -fr ./review)",
+      "Bash(rm -fr ./work)",
+      "Bash(rm -r -f review*)",
+      "Bash(rm -r -f work*)",
+      "Bash(rm -f -r review*)",
+      "Bash(rm -f -r work*)",
+      "Bash(rm -r -f ./review*)",
+      "Bash(rm -r -f ./work*)",
+      "Bash(rm -f -r ./review*)",
+      "Bash(rm -f -r ./work*)",
+      "Bash(rm -rf /Users/josephlee/dev/projects/content-pipeline/review*)",
+      "Bash(rm -rf /Users/josephlee/dev/projects/content-pipeline/work*)",
+      "Bash(rm -fr /Users/josephlee/dev/projects/content-pipeline/review*)",
+      "Bash(rm -fr /Users/josephlee/dev/projects/content-pipeline/work*)"
+    ]
+  }
+}
