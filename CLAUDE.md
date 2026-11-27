@@ -93,7 +93,11 @@ When the user adds OBS recordings to `videos/gta6/` (or Replay Buffer clips to `
    near miss, police chaos, NPC doing something dumb, a stunt landing. Skip ones that are just driving.
 3. Tighten each keeper with `peek <file> <start> <end>` (8 frames; zoom into a few seconds to find the
    exact payoff frame). Start 1-3 seconds before the payoff starts building, end ~1.5s after it lands.
-   **8-20 seconds.** No dead lead-in: something must be moving in the first second.
+   No dead lead-in: something must be moving in the first second.
+   **8-20 seconds** by default (single clear payoff, no real buildup). Go **30-60 seconds (long-form)**
+   only when the footage sustains it without dead time: a multi-stage escalation (chase building to a
+   crash, chaos that keeps topping itself) where cutting to 20s would lose a payoff stage. Default short;
+   pick long-form only when the clip would otherwise be gutted.
 4. Write `memes/<short-name>.md`:
 
 ```
