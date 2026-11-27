@@ -44,7 +44,8 @@ def test_run_writes_stories_and_remembers_them(tmp_path, monkeypatch):
 
 
 def test_pending_matches_desk_rule(tmp_path):
-    cfg = {**CFG, "stories_dir": tmp_path / "stories", "scripts_dir": tmp_path / "scripts"}
+    cfg = {**CFG, "stories_dir": tmp_path / "stories", "scripts_dir": tmp_path / "scripts",
+           "work_dir": tmp_path / "work"}
     for d in ("stories", "scripts"):
         (tmp_path / d).mkdir()
     for name in ("1111-01.md", "1111-02.md", "1111-03.md"):
@@ -52,6 +53,44 @@ def test_pending_matches_desk_rule(tmp_path):
     (tmp_path / "scripts" / "1111-01.md").write_text("title: x\n---\nbody")
     (tmp_path / "scripts" / "1111-02-p1.md").write_text("title: x\n---\nbody")
     assert [s.name for s in agent.pending(cfg)] == ["1111-03.md"]
+
+
+def test_score_for_matches_by_file_name(tmp_path):
+    cfg = {**CFG, "work_dir": tmp_path / "work"}
+    cfg["work_dir"].mkdir()
+    config.write_json(cfg["work_dir"] / "seen.json", {
+        "a": {"file": "1111-01.md", "score": 7.5},
+        "b": {"file": "1111-02.md", "score": 2.0},
+    })
+    assert fetch.score_for(cfg, "1111-01") == 7.5
+    assert fetch.score_for(cfg, "1111-02") == 2.0
+
+
+def test_score_for_none_when_no_seen_entry(tmp_path):
+    cfg = {**CFG, "work_dir": tmp_path / "work"}
+    cfg["work_dir"].mkdir()
+    config.write_json(cfg["work_dir"] / "seen.json", {"a": {"file": "1111-01.md", "score": 7.5}})
+    assert fetch.score_for(cfg, "1111-99") is None
+
+
+def test_score_for_none_when_no_seen_file_at_all(tmp_path):
+    cfg = {**CFG, "work_dir": tmp_path / "work"}
+    assert fetch.score_for(cfg, "1111-01") is None
+
+
+def test_pending_excludes_low_score_but_keeps_unscored_and_high_score(tmp_path):
+    cfg = {**CFG, "stories_dir": tmp_path / "stories", "scripts_dir": tmp_path / "scripts",
+           "work_dir": tmp_path / "work", "auto": {"min_score": 5.0}}
+    (tmp_path / "stories").mkdir()
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "work").mkdir()
+    for name in ("1111-01", "1111-02", "1111-03"):  # low, high, unscored
+        (tmp_path / "stories" / f"{name}.md").write_text("t\nbody\n")
+    config.write_json(tmp_path / "work" / "seen.json", {
+        "a": {"file": "1111-01.md", "score": 2.0},
+        "b": {"file": "1111-02.md", "score": 8.0},
+    })
+    assert [s.name for s in agent.pending(cfg)] == ["1111-02.md", "1111-03.md"]
 
 
 def test_parse_results():

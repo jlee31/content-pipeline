@@ -67,6 +67,19 @@ def score(post):
     return round(s, 2)
 
 
+def score_for(cfg, stem):
+    """The recorded score for a story written by `fetch` (work/seen.json), or None if it has no entry
+    (e.g. added via `add`/`--text` rather than `fetch`)."""
+    seen_file = cfg["work_dir"] / "seen.json"
+    if not seen_file.exists():
+        return None
+    seen = read_json(seen_file)
+    for entry in seen.values():
+        if entry.get("file") == f"{stem}.md":
+            return entry.get("score")
+    return None
+
+
 def run(cfg, n=None):
     fc = settings(cfg)
     n = int(n) if n else fc["picks"]

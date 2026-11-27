@@ -6,7 +6,7 @@ import re
 import subprocess
 import time
 
-from storypipe import llm
+from storypipe import fetch, llm
 from storypipe.config import ROOT
 
 # Headless runs can't answer permission prompts, so the agent gets exactly the tools the workflow needs.
@@ -106,11 +106,17 @@ def memes(cfg, video, use=None, only_flags=False):
 
 
 def pending(cfg):
-    """Stories with no script yet (scripts/<stem>.md or <stem>-*.md)."""
+    """Stories with no script yet (scripts/<stem>.md or <stem>-*.md), excluding ones fetch scored below
+    auto.min_score. A story with no recorded score (added via `add`/`--text` rather than `fetch`) is
+    always included."""
     scripts = {p.name for p in cfg["scripts_dir"].glob("*.md")}
+    min_score = (cfg.get("auto") or {}).get("min_score", 0)
     out = []
     for s in sorted(cfg["stories_dir"].glob("*.md")):
         if f"{s.stem}.md" in scripts or any(n.startswith(f"{s.stem}-") for n in scripts):
+            continue
+        score = fetch.score_for(cfg, s.stem)
+        if score is not None and score < min_score:
             continue
         out.append(s)
     return out

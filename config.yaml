@@ -73,7 +73,7 @@ video:
   width: 1080
   height: 1920
   fps: 30
-  crf: 20
+  crf: 18
 
 captions:
   font: /System/Library/Fonts/Supplemental/Arial Black.ttf
@@ -129,6 +129,8 @@ fetch:                      # `fetch [n]`: top Reddit self-posts -> stories/<MMD
 
 auto:                       # `auto [n]`: headless Claude Code writes + renders each story without a script
   timeout_min: 30           # per story
+  min_score: 5.0            # skip stories fetch scored below this; a story with no recorded score (added
+                            # via `add`/`--text`) is always eligible
   # model: claude-sonnet-5-5   # default: your Claude Code default model
 
 # Which LLM runs the headless agents. claude = your Claude Code login (flat subscription): ALWAYS the first choice.
@@ -140,7 +142,8 @@ agents:
   provider: claude          # default for every task
   # auto: openrouter
   # leet: openrouter:z-ai/glm-5.3
-  # automemes needs a model that can see images (frame sheets); keep it on claude unless yours does
+  automemes: openrouter:google/gemini-2.5-flash  # easy/repetitive (clip flagging): OpenRouter first, not a Claude fallback.
+                                                  # Needs vision for frame sheets; gemini-2.5-flash is cheap and handles it.
   openrouter:
     model: z-ai/glm-5.3     # default OpenRouter model (ids at openrouter.ai/models)
     max_output_tokens: 16000  # per reply; OpenRouter needs credit for this much up front
