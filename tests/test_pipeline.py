@@ -165,6 +165,37 @@ def test_live_window_avoids_dead_stretch():
     assert scan.live_window({"duration": 200, "dead": list(range(200))}, 40, random.Random(0)) is None
 
 
+def test_best_window_prefers_high_motion_stretch(tmp_path):
+    import random
+
+    import numpy as np
+
+    from storypipe import scan
+    cfg = {"work_dir": tmp_path}
+    video = tmp_path / "rec.mkv"
+    video.write_bytes(b"\0")
+    motion = np.concatenate([np.full(100, 1.0), np.full(100, 10.0)])  # first half calm, second half busy
+    np.savez_compressed(scan.signals_path(cfg, video), motion=motion, bright=np.full(200, 50.0), loud=np.full(200, -20.0))
+    data = {"duration": 200, "dead": []}
+
+    for seed in range(5):
+        start = scan.best_window(cfg, video, data, 40, random.Random(seed))
+        assert start is not None
+        assert motion[int(start): int(start) + 40].mean() > 5  # lands in the busy half, not the calm one
+
+
+def test_best_window_falls_back_without_signals(tmp_path):
+    import random
+
+    from storypipe import scan
+    cfg = {"work_dir": tmp_path}
+    video = tmp_path / "rec.mkv"
+    video.write_bytes(b"\0")
+    data = {"duration": 200, "dead": list(range(0, 150))}
+    start = scan.best_window(cfg, video, data, 40, random.Random(0))
+    assert start is not None and start >= 149  # same dead-avoidance guarantee as live_window
+
+
 def test_meme_parse(tmp_path):
     from storypipe import meme
     f = tmp_path / "jet.md"

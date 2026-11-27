@@ -225,6 +225,31 @@ def live_window(data, need, rng, tries=300):
     return None
 
 
+def best_window(cfg, video, data, need, rng, tries=40):
+    """Like live_window, but among the live candidates it finds, returns the one with the highest mean
+    motion (so story backgrounds land on livelier gameplay instead of a uniformly random non-dead stretch).
+    Falls back to live_window's plain behavior if the recording's motion signal (work/scan/<stem>.npz)
+    isn't available."""
+    try:
+        motion = np.load(signals_path(cfg, video))["motion"]
+    except (FileNotFoundError, KeyError):
+        return live_window(data, need, rng, tries)
+
+    dead = np.zeros(int(data["duration"]) + 1, bool)
+    dead[data["dead"]] = True
+    hi = data["duration"] - need - 5
+    best, best_score = None, -1
+    for _ in range(tries if hi > 5 else 0):
+        start = rng.uniform(5, hi)
+        s, e = int(start), int(start + need)
+        if dead[s: e + 1].sum() > 1:
+            continue
+        m = motion[s:e].mean() if e <= len(motion) else -1
+        if m > best_score:
+            best, best_score = round(start, 2), m
+    return best
+
+
 def cut(video, start, end, dest):
     """Frame-accurate re-encode of [start, end] at source resolution, for editing elsewhere."""
     dest.parent.mkdir(parents=True, exist_ok=True)
