@@ -164,6 +164,11 @@ No real people's names, no slurs, nothing about real tragedies.
   for the user to edit in Palmier Pro
 - `posted <id ...>` | `posted all`: user uploaded these: deletes their `review/` files and adds the ids to
   `posted.txt` so `batch`/`memes` never re-render them. Tell the user to use this instead of deleting review files.
+- `schedule`: gives every `rendered` story (fetch-scored stories already filtered by `auto.min_score`) a
+  spaced YouTube `publishAt` slot, capped at `publish.daily_cap`/day (default 10, window `publish.window`).
+  Safe to re-run; never exceeds the cap or double-books a slot. TikTok stays fully manual
+  (`upload <id> --tt`) and `review/` files are never touched, so the video is still there to TikTok-upload
+  by hand. Cron it roughly daily to keep pushing newly rendered stories into the queue.
 - Tests: `.venv/bin/python -m pytest -q tests`
 
 ## Layout

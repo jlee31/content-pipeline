@@ -14,6 +14,8 @@
   cuts [file|folder]                         -> raw 16:9 clip of every scanned moment -> cuts/ (to edit yourself)
   drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> cuts/<stem>/drives/
   posted <id ...> | posted all               -> mark uploaded: delete from review/, never re-render
+  schedule                                   -> give every rendered story a spaced YouTube publishAt slot,
+                                                capped at publish.daily_cap/day; TikTok stays manual
   status                                     -> counts per status + the queue (imports existing files first)
   leet "<question>" [--notes "..."]          -> narrated LeetCode animation in animations/<slug>/ (headless Claude)
   leet <slug> --notes "..."                  -> revise that animation with more notes
@@ -28,7 +30,7 @@ import time
 from pathlib import Path
 
 from storypipe import background, captions, card, clean, config, ingest, meme, render, scan, voice
-from storypipe import agent, db, fetch, leet, llm, publish
+from storypipe import agent, db, fetch, leet, llm, publish, schedule
 
 STAGES = {
     "script": clean.run,
@@ -53,7 +55,7 @@ def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "drives", "posted",
-                                       "fetch", "auto", "automemes", "upload", "tiktok-auth", "status", "leet", "llm-env", "llm"])
+                                       "fetch", "auto", "automemes", "upload", "schedule", "tiktok-auth", "status", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
@@ -92,6 +94,11 @@ def main():
         ids = [args.source, *args.times] if args.source else []
         both = args.yt == args.tt  # neither or both flags -> both platforms
         return publish.run(cfg, ids, yt=both or args.yt, tt=both or args.tt, publish_at=args.at)
+    if args.command == "schedule":
+        scheduled = schedule.run(cfg)
+        if not scheduled:
+            return print("schedule: nothing rendered and waiting")
+        return print("\n".join(f"  scheduled  {i}  {at}" for i, at in scheduled))
     if args.command == "tiktok-auth":
         return publish.tiktok_auth(cfg)
     if args.command == "scan":
