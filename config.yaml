@@ -31,6 +31,12 @@ memes:
   beat_size: 120
   loudness: -14         # LUFS for the game audio
 
+# Trending-hashtag feedback for GTA memes (issue #3): a YouTube search surfaces currently-trending
+# hashtags in the GTA-clips niche; merged into meme captions on top of `memes.tags` above, never
+# replacing them. See README's "Trending hashtags" section for the manual TikTok-ideas file.
+trending:
+  max_tags: 8           # at most this many extra trending tags get appended, on top of memes.tags
+
 # Raw posts go in stories/. Rewritten 45-70s scripts go in scripts/ (format in CLAUDE.md).
 # `python -m storypipe batch` renders every script in scripts_dir that isn't in review/ yet.
 stories_dir: stories

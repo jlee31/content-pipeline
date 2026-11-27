@@ -33,6 +33,10 @@ sample_story.md
 # captioned clips (meme scripts)
 memes/*
 !memes/.gitkeep
+
+# your hand-written trending notes (TikTok sounds/hashtag/clip ideas)
+trending/*
+!trending/.gitkeep
 !videos/gta6/
 videos/gta6/*
 !videos/gta6/.gitkeep

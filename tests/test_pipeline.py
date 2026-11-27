@@ -209,6 +209,19 @@ def test_meme_parse(tmp_path):
     assert meme.seconds("1:02:03") == 3723
 
 
+def test_meme_post_text_merges_trending_tags_up_to_cap(tmp_path, monkeypatch):
+    from storypipe import meme, trending
+    monkeypatch.setattr(trending, "youtube_trending",
+                         lambda cfg, niche: ["#funny", "#fail", "#police", "#chase", "#viral", "#meme", "#clip", "#epic", "#extra"])
+    cfg = {**CFG, "memes": {**CFG["memes"], "tags": "#gta6 #gta #gtavi #gaming #fyp"}}
+    text = meme.post_text(cfg, {"title": "when the cop says pull over"}, None)
+    lines = text.strip().split("\n\n")
+    tags = lines[1].split()
+    assert tags[:5] == ["#gta6", "#gta", "#gtavi", "#gaming", "#fyp"]
+    assert len(tags) == 5 + 8  # cap adds 8 more on top of the static ones, "#extra" dropped
+    assert "#extra" not in tags
+
+
 def test_meme_cmd_fit_with_beats_and_game_audio(tmp_path):
     from storypipe import meme
     f = tmp_path / "m.md"
