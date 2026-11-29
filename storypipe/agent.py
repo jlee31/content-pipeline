@@ -1,6 +1,6 @@
-"""`auto`: for every story in stories/ without a script, run headless Claude Code (`claude -p`) in the
-project so it follows CLAUDE.md's workflow for that one story: write the script, render, read the real
-length, fix and re-render until it's in range. Uses the user's Claude login; no API key.
+"""`auto`: for every story in stories/ without a script, run a headless agent (`claude -p` or `codex exec`,
+see llm.py) in the project so it follows AGENTS.md's workflow for that one story: write the script, render, read the real
+length, fix and re-render until it's in range. Uses the user's Claude/Codex login; no API key.
 Each run's transcript goes to work/agent/<stem>.log."""
 import re
 import subprocess
@@ -21,7 +21,7 @@ DENIED = ["Edit(stories/**)", "Edit(config.yaml)", "WebSearch", "WebFetch",
           *(f"Bash(.venv/bin/python -m storypipe {c}:*)" for c in ("upload", "posted", "tiktok-auth")),
           "Bash(rm review/*..*)"]
 
-PROMPT = """Do the storypipe workflow in CLAUDE.md for ONE story only: stories/{name}
+PROMPT = """Do the storypipe workflow in AGENTS.md for ONE story only: stories/{name}
 
 1. Write scripts/{stem}.md (multi-part: {stem}-p1.md, {stem}-p2.md) following "Script file format" and
    "Writing the script" exactly. Header must include `source: stories/{name}`. Count words with wc -w first.
@@ -32,18 +32,18 @@ PROMPT = """Do the storypipe workflow in CLAUDE.md for ONE story only: stories/{
 3. Target 45-70 seconds (or the script's own `length:` range). If outside: edit the script, run
    `rm review/<id>.*`, re-render. Repeat until in range.
 4. Never edit stories/ or config.yaml. Don't touch other stories' scripts or review files.
-5. If CLAUDE.md says the story must be skipped, write nothing.
+5. If AGENTS.md says the story must be skipped, write nothing.
 
 End your reply with exactly one line per video: `RESULT: <id> <seconds>s` or, if skipped, `SKIPPED: <reason>`."""
 
 
-MEMES_PROMPT = """Do CLAUDE.md's "GTA 6 clips" workflow, steps 2-5, for ONE recording only: {video}
+MEMES_PROMPT = """Do AGENTS.md's "GTA 6 clips" workflow, steps 2-5, for ONE recording only: {video}
 {source}
 
 1. Read every sheet you were pointed to (flags have none yet: peek them). Keep only moments with a clear payoff (crash, ragdoll, explosion, near miss, police chaos,
    NPC doing something dumb, stunt landing). Skip plain driving, menus and loading screens.
 2. Tighten each keeper with `.venv/bin/python -m storypipe peek "{video}" <start> <end>` and read the sheet.
-3. Write memes/<short-name>.md per CLAUDE.md (caption rules, 8-20 seconds, at most 2 beats). Don't overwrite
+3. Write memes/<short-name>.md per AGENTS.md (caption rules, 8-20 seconds, at most 2 beats). Don't overwrite
    an existing memes/ file; pick another name. Several captions on one moment are fine (own files).
 4. Render them: `.venv/bin/python -m storypipe memes`
 Never edit stories/, scripts/ or config.yaml.
@@ -63,7 +63,7 @@ inspiration for captions or which moments to prioritize, when they fit a payoff 
 
 
 def memes(cfg, video, use=None, only_flags=False):
-    """`automemes <recording> [--flags]`: headless Claude picks the funny moments of one recording (scanned
+    """`automemes <recording> [--flags]`: a headless agent picks the funny moments of one recording (scanned
     and/or flagged by hand in Storydesk) and writes + renders memes for them. --flags: only the flagged ones.
     Transcript: work/agent/memes-<stem>.log."""
     from pathlib import Path
@@ -88,11 +88,8 @@ def memes(cfg, video, use=None, only_flags=False):
     log = cfg["work_dir"] / "agent" / f"memes-{video.stem}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     shown = log.relative_to(ROOT) if log.is_relative_to(ROOT) else log
-    cmd = ["claude", "-p", MEMES_PROMPT.format(video=rel, source="\n".join(parts)), "--output-format", "text",
-           "--permission-mode", "acceptEdits", "--allowedTools", *ALLOWED,
-           "--disallowedTools", *DENIED, "Edit(scripts/**)"]
-    extra, env = llm.env_for(cfg, "automemes", use)
-    cmd += extra
+    cmd, env, cli = llm.launch(cfg, "automemes", MEMES_PROMPT.format(video=rel, source="\n".join(parts)), use,
+                               ALLOWED, DENIED, ["Edit(scripts/**)"])
     print(f"automemes: {llm.label(cfg, 'automemes', use)} is reading the moments of {video.name} "
           f"(transcript {shown})", flush=True)
     timeout = 60 * float((cfg.get("auto") or {}).get("timeout_min", 30))
@@ -103,7 +100,7 @@ def memes(cfg, video, use=None, only_flags=False):
     except subprocess.TimeoutExpired:
         raise SystemExit(f"automemes: timed out after {timeout / 60:.0f} min")
     except FileNotFoundError:
-        raise SystemExit("`claude` CLI not found; install Claude Code and log in first")
+        raise llm.missing(cli)
     results = parse_results(log.read_text())
     for kind, rest in results:
         print(f"  {kind}: {rest}", flush=True)
@@ -136,10 +133,7 @@ def parse_results(text):
 def run_one(cfg, story, timeout, use=None):
     log = cfg["work_dir"] / "agent" / f"{story.stem}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
-    cmd = ["claude", "-p", PROMPT.format(name=story.name, stem=story.stem), "--output-format", "text",
-           "--permission-mode", "acceptEdits", "--allowedTools", *ALLOWED, "--disallowedTools", *DENIED]
-    extra, env = llm.env_for(cfg, "auto", use)
-    cmd += extra
+    cmd, env, _ = llm.launch(cfg, "auto", PROMPT.format(name=story.name, stem=story.stem), use, ALLOWED, DENIED)
     with log.open("w") as f:
         proc = subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, text=True, timeout=timeout,
                               env=env)
@@ -163,7 +157,7 @@ def run(cfg, limit=None, use=None):
             print("  timed out", flush=True)
             continue
         except FileNotFoundError:
-            raise SystemExit("`claude` CLI not found; install Claude Code and log in first")
+            raise llm.missing(llm.cli(cfg, "auto", use))
         if not results:
             summary.append(f"  FAIL         {story.name}: no RESULT line (exit {rc}), see {log.relative_to(ROOT)}")
         for kind, rest in results:

@@ -1,4 +1,4 @@
-"""`leet "<question>" [--notes "..."]`: headless Claude Code makes a narrated LeetCode animation in
+"""`leet "<question>" [--notes "..."]`: a headless agent (Claude Code or Codex) makes a narrated LeetCode animation in
 animations/<slug>/ following animations/GUIDE.md: writes the narration + ManimGL scene, renders it, reads a
 contact sheet of the result and fixes it until clean. Notes are tips/tricks/features the video must cover.
 
@@ -8,7 +8,7 @@ transcript to work/agent/leet-<slug>.log.
 
 A finished video is staged for upload as review/leet-<slug>.mp4 + .jpg (thumbnail) + .txt (caption from
 animations/<slug>/caption.txt), so `upload leet-<slug>` posts it to YouTube (a normal video, not a Short) and
-TikTok. `leet <slug> --stage` re-stages an existing render without running Claude."""
+TikTok. `leet <slug> --stage` re-stages an existing render without running an agent."""
 import json
 import re
 import shutil
@@ -142,12 +142,10 @@ def parse_result(text):
     return {"error": failed[-1] if failed else "no RESULT line", "notes": notes}
 
 
-def command(slug, revise, extra=()):
+def command(cfg, slug, revise, use=None):
     prompt = (REVISE if revise else NEW).format(slug=slug) + TAIL.format(slug=slug)
     others = [f"Edit(animations/{n}/**)" for n in existing() if n != slug]
-    cmd = ["claude", "-p", prompt, "--output-format", "text", "--permission-mode", "acceptEdits",
-           "--allowedTools", *ALLOWED, "--disallowedTools", *DENIED, *others, *extra]
-    return cmd
+    return llm.launch(cfg, "leet", prompt, use, ALLOWED, DENIED, others)
 
 
 def run(cfg, question, notes=None, only_stage=False, use=None):
@@ -167,7 +165,7 @@ def run(cfg, question, notes=None, only_stage=False, use=None):
 
     opts = cfg.get("leet") or {}
     timeout = 60 * float(opts.get("timeout_min", 45))
-    extra, env = llm.env_for(cfg, "leet", use)
+    cmd, env, cli = command(cfg, slug, revise, use)
     log = cfg["work_dir"] / "agent" / f"leet-{slug}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     marker = folder / ".building"
@@ -175,13 +173,13 @@ def run(cfg, question, notes=None, only_stage=False, use=None):
     t = time.time()
     try:
         with log.open("w") as f:
-            subprocess.run(command(slug, revise, extra), cwd=ROOT, stdout=f, stderr=subprocess.STDOUT,
+            subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT,
                            text=True, timeout=timeout, env=env)
         result = parse_result(log.read_text())
     except subprocess.TimeoutExpired:
         result = {"error": f"timed out after {timeout / 60:.0f} min"}
     except FileNotFoundError:
-        raise SystemExit("`claude` CLI not found; install Claude Code and log in first")
+        raise llm.missing(cli)
     finally:
         marker.unlink(missing_ok=True)
     result.update(slug=slug, log=str(log.relative_to(ROOT)), minutes=round((time.time() - t) / 60, 1))

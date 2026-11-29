@@ -42,7 +42,7 @@ def clock(t):
 
 
 def describe(flags):
-    """The flags as prompt lines for Claude."""
+    """The flags as prompt lines for the agent."""
     lines = []
     for i, f in enumerate(flags, 1):
         where = f"{clock(f['t'])}-{clock(f['end'])} (exact range)" if f["end"] else f"{clock(f['t'])} (payoff around here)"

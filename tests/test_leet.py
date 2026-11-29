@@ -26,7 +26,8 @@ def test_parse_result():
 
 
 def test_agent_is_fenced_in():
-    cmd = leet.command("two-sum", revise=False)
+    cmd, _, cli = leet.command({}, "two-sum", revise=False)
+    assert cli == "claude"
     denied = cmd[cmd.index("--disallowedTools") + 1:]
     for path in ("animations/common/**", "animations/GUIDE.md", "storypipe/**", "stories/**", "config.yaml"):
         assert f"Edit({path})" in denied
@@ -88,3 +89,11 @@ def test_leet_uploads_are_not_shorts(tmp_path):
     cfg = {"review_dir": tmp_path}
     assert publish.metadata(cfg, "leet-two-sum")["title"] == "Two Sum Explained"
     assert publish.metadata(cfg, "story")["title"].endswith("#Shorts")
+
+
+def test_codex_leet_command_gets_the_fences_as_prompt_text():
+    cmd, _, cli = leet.command({"agents": {"provider": "codex"}}, "two-sum", revise=False)
+    assert cli == "codex" and cmd[:2] == ["codex", "exec"]
+    for path in ("animations/common/**", "storypipe/**", "animations/carfleet/**"):
+        assert f"Do not create or modify: {path}" in cmd[-1]
+    assert "Do not create or modify: animations/two-sum/**" not in cmd[-1]

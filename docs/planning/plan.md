@@ -136,7 +136,7 @@ quality is good enough to hand to the judge.
 - **Two passes.** Pass 1: overview grids (6 moments per image, 5 frames each) for unjudged moments; Claude
   picks keepers and a rough window. Pass 2: for each keeper, `storypipe peek` an 8-frame sheet of the
   rough window so Claude can tighten exact start/end (5 frames can't place exact times).
-- `claude -p` with Read access to those images only, plus WRITING/CLAUDE.md caption rules. It returns
+- `claude -p` with Read access to those images only, plus WRITING/AGENTS.md caption rules. It returns
   JSON `[{moment, keep, start, end, caption, beats[], layout, reason}]`.
 - Python validates the JSON: times inside the recording, 8-20s (up to 60s for compilations), at most 2
   beats, lowercase caption, no flagged words. It writes `memes/<recording>-<n>.md`, records them as

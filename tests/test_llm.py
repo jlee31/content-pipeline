@@ -45,3 +45,16 @@ def test_app_switch_overrides_config_but_not_the_flag(tmp_path, monkeypatch):
     assert llm.switch(cfg) == "" and llm.choice(cfg, "auto") == ("claude", None)
     with pytest.raises(SystemExit):
         llm.set_switch(cfg, "gpt")
+
+
+def test_codex_provider_and_launch(monkeypatch):
+    cfg = {"agents": {"provider": "claude", "leet": "codex:gpt-5", "codex": {"model": "gpt-x"}}}
+    assert llm.choice(cfg, "auto", "codex") == ("codex", "gpt-x")
+    assert llm.choice(cfg, "leet") == ("codex", "gpt-5")
+    cmd, env, cli = llm.launch(cfg, "leet", "do it", None, ["Read", "WebFetch(domain:leetcode.com)"],
+                               ["Edit(config.yaml)", "WebSearch"])
+    assert cli == "codex" and cmd[:2] == ["codex", "exec"] and "--model" in cmd and "gpt-5" in cmd
+    assert "sandbox_workspace_write.network_access=true" in cmd
+    assert cmd[-1].startswith("do it") and "Do not create or modify: config.yaml" in cmd[-1]
+    cmd, _, cli = llm.launch({}, "auto", "p", None, ["Read"], ["Edit(config.yaml)"])
+    assert cli == "claude" and cmd[:3] == ["claude", "-p", "p"] and "Edit(config.yaml)" in cmd

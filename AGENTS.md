@@ -1,0 +1,232 @@
+# storypipe
+
+Instructions for any coding agent (Codex reads this file directly; Claude Code reads `CLAUDE.md`, which imports it).
+
+Turns Reddit stories into vertical short-form videos (TTS over gameplay, Reddit card, word-by-word captions)
+and GTA 6 gameplay into viral gameplay clips. Goal: **views**. Retention is the metric. Every decision
+serves "does the viewer keep watching?" but the two formats earn that differently:
+- **Reddit stories** retain through narrative buildup: escalating stakes, a hook that promises a payoff,
+  holding the best line until late. The viewer stays because they want to know how it resolves.
+- **GTA 6 clips** retain through immediate spectacle: the payoff must already be visible or about to happen
+  in the first second. There's no narrative patience to spend; it's eye-catching, funny, or a clean failure
+  (crash, ragdoll, fail) and nothing else. If it needs setup to land, it's the wrong clip.
+
+## Commits
+
+Prefer many small, meaningful Git commits over a few large commits. Keep each commit focused on one reviewable change.
+
+## Workflow (do this every time the user adds stories)
+
+1. User drops raw posts into `stories/` (`.md`, title on line 1, post below). Never edit these.
+2. For each story without a matching script in `scripts/`, **you write the script** (rules below) to
+   `scripts/<story-file-stem>.md` (multi-part: `<stem>-p1.md`, `<stem>-p2.md`).
+3. Run `.venv/bin/python -m storypipe batch`. It renders every script not yet in `review/` and prints each
+   video's length.
+4. Any video marked LONG or SHORT: edit that script, delete its `review/<id>.*` files, and re-run `batch`.
+   Repeat until every video is **45-70 seconds**. Don't report done until all are in range.
+5. Report back (short: did it work, what to open, errors one line each): what rendered, lengths, anything you cut that the user might
+   care about, any story you skipped and why.
+
+## Script file format
+
+```
+title: <original Reddit title, verbatim, goes in the post caption>
+hook: <the opening line: shown on the Reddit card AND read aloud first>
+voice: male               # male | female (default) | any Kokoro voice name
+part: 1/2                 # only for multi-part stories
+bg: gta6                  # footage pool from config.yaml; omit for `default`
+speed: 2                  # optional: override the default 1.5x narration speed-up (pitch kept)
+length: 60-180            # long version only: seconds range instead of 45-70
+id: <stem>-long-15x       # needed when two scripts share a title, or they overwrite each other
+tts: chatterbox           # optional: other TTS backend (default kokoro)
+source: stories/<file>.md
+---
+<body paragraphs, blank line between them>
+
+<ending question>
+```
+
+## Writing the script
+
+Read `WRITING.md` first: voice, sentence, show-don't-tell and never-list rules, plus a sample. The rules
+below are the format and length constraints.
+
+**Length:** narration plays at 1.5x by default (`tts.playback` in config.yaml). 210-320 words total
+(hook + body + question); aim for ~270. Measured at 1.5x: 524 words rendered at 113.3s (~4.6 words/sec
+including pauses). More paragraphs = more pauses = longer.
+With `speed: 2`: ~6.4 words/sec (547 words rendered at 85s), so 290-450 words, aim ~380 for a full minute.
+Table in `WRITING.md`.
+Count with `wc -w` before rendering.
+
+**Hook (most important line):** the viewer decides in 1-2 seconds. Lead with the most shocking, specific
+detail or the central conflict, in first person. Concrete numbers and stakes beat vague setups.
+Write 5 candidates in your head, pick the strongest. Under ~20 words.
+- Good: "My parents offered me $200 a month to become my 700-pound sister's full-time nurse."
+- Bad: "So this happened a few months ago and I'm still not sure how to feel."
+
+**Body:**
+- Keep the poster's facts, events, and voice. Tighten and reorder; never invent events or change who did what.
+- Cut aggressively: backstory, apartment/job details that don't affect the conflict, repeated points,
+  "for context", disclaimers, thank-yous, and every EDIT/UPDATE note (unless the update *is* the payoff).
+  Example: a post opens "I (28F) have worked as a nurse for 6 years, I live alone in a 2-bed apartment with
+  my cat Biscuit, and I've always been a people-pleaser" before the actual conflict starts. Cut all of it;
+  start on the conflict. Keep only a detail if the conflict later depends on it (the cat matters if the
+  villain later threatens the cat).
+- Short sentences. One idea per sentence. Paragraph = one beat. 6-9 short paragraphs.
+  Example: "My mother, who has never once apologized for anything in her life, showed up uninvited to my
+  wedding with my estranged father in tow, which ruined the entire ceremony." -> split into "My mother
+  showed up uninvited to my wedding. She brought my estranged father with her. She has never once
+  apologized for anything in her life. It ruined the ceremony."
+- Build to the villain moment / escalation; save the best line for late in the video: if the post's best
+  line ("She told me I owe her for giving birth to me") appears early, move it later instead of opening
+  with it; reorder paragraphs so each beat raises the stakes over the last one, not at random.
+- Write numbers and shorthand the way they should be spoken if TTS might trip ("ten to twelve hours",
+  "nursing school" instead of "BSN"). The pipeline already expands AITA/BF/MIL/(23F)-style shorthand.
+- No emojis, no markdown, no parentheses, no em dashes. It has to read like a person typed it (WRITING.md "Never").
+
+**Voice:** match the narrator. Set `voice: male` when the poster is a man or reads like one ("my wife",
+"my girlfriend", "one of my buddies", (25M)). Leave it out for women and neutral stories. The male voice
+(am_michael) reads ~8% slower, so keep male scripts at or under ~300 words.
+When the signal is mixed or missing (e.g. the poster never states their gender and the story is about a
+friend's situation, or two signals conflict, like "(25F)" appearing once but the rest of the post reads
+gender-neutral), default to leaving `voice` unset (female). Only set `male` when the poster's own voice is
+the one narrating and the signal is clear and about them, not a third party in the story.
+
+**Ending:** one short question that makes people comment and pick a side ("So… am I the a-hole?",
+"Would you have taken her in?"). If it can loop naturally into the hook, even better.
+
+**Multi-part:** only if cutting to ~320 words would gut the story. Each part 45-70s on its own. End part 1 on
+a cliffhanger mid-escalation ("And that's when my mom showed up at my work."), no ending question. Part 2+
+opens with a one-line recap as its hook.
+
+**Skip and tell the user** if a story is about real tragedy happening right now, targets an identifiable
+private person, or is sexual/graphic. Don't render it.
+
+**Long version** (when asked): keep most of the story, ~500-550 words (≈115s at 1.5x), `length: 60-180`,
+its own `id:`. Same hook/ending rules; trim only filler.
+
+**Background:** once `videos/gta6/` has recordings, set `bg: gta6` on every new story script.
+
+## GTA 6 clips (captioned memes)
+
+When the user adds OBS recordings to `videos/gta6/` (or Replay Buffer clips to `videos/gta6/clips/`):
+
+1. `.venv/bin/python -m storypipe scan videos/gta6` (and `videos/gta6/clips`). Each recording gets
+   `work/scan/<stem>.json` + `work/scan/<stem>/mNN_<time>.jpg` frame sheets of its loudest/busiest moments.
+   About 3 minutes per hour of 1080p footage. The scan also marks menus/loading screens so story
+   backgrounds skip them.
+2. Look at every sheet (Read the .jpg). Keep only moments with a clear payoff: crash, ragdoll, explosion,
+   near miss, police chaos, NPC doing something dumb, a stunt landing.
+   Skip: steady driving with no incident, a menu/loading screen, a near miss so minor nothing visibly
+   changes on screen, or a moment that needs an on-screen explanation to read as funny/exciting (if you'd
+   have to caption "this is actually really impressive because..." to sell it, it's not a clear payoff).
+3. Tighten each keeper with `peek <file> <start> <end>` (8 frames; zoom into a few seconds to find the
+   exact payoff frame). Start 1-3 seconds before the payoff starts building, end ~1.5s after it lands.
+   No dead lead-in: something must be moving in the first second.
+   **8-20 seconds** by default (single clear payoff, no real buildup). Go **30-60 seconds (long-form)**
+   only when the footage sustains it without dead time: a multi-stage escalation (chase building to a
+   crash, chaos that keeps topping itself) where cutting to 20s would lose a payoff stage. Default short;
+   pick long-form only when the clip would otherwise be gutted.
+   Example: a police chase that goes (1) weaving through traffic, (2) clipping a car and spinning out,
+   (3) rolling into oncoming traffic and exploding is long-form: cutting to 20s keeps only one of those
+   three stages. A single crash with no lead-up or aftermath worth showing is 8-20s even if more footage
+   exists around it.
+4. Write `memes/<short-name>.md`:
+
+```
+clip: videos/gta6/<file>.mkv
+start: 12:31.5
+end: 12:44
+caption: <top caption, black on white>
+layout: fit               # fit (default): gameplay band + caption box | crop: full-screen
+zoom: 1.25                # fit only, 1-1.5: bigger gameplay, crops the sides
+speed: 1                  # 0.5-2; 0.5 for a slow-mo payoff clip
+audio: game               # game (default) | music | both
+title: <post text; defaults to the caption>
+---
+1.5 | WAIT FOR IT         # optional punchline text at 1.5s (output time), shown 2s
+9-11 | NAILED IT          # or a start-end range
+6.2 | sfx:vine-boom.mp3   # mixes trending/vine-boom.mp3 in at 6.2s instead of drawing text
+```
+
+5. `.venv/bin/python -m storypipe memes` renders every meme not in `review/` or `posted.txt` yet.
+6. Also run `cuts videos/gta6` so the user gets raw clips of every moment to edit themselves.
+
+**Hand flags:** the user can watch a recording in Storydesk's clips panel and flag moments (F = point at the payoff,
+E = end of a range, optional note). They live in `work/flags/<stem>.json` (`storypipe/flags.py`). Flags beat scan
+moments: clip every flag (peek it first), use its note for the caption. `automemes <rec> --flags` / `cuts <rec> --flags`
+do only the flags; a flagged recording doesn't need a scan.
+
+**Trending sidebar:** the footage player in Storydesk's clips panel has a TRENDING sidebar listing sound
+bites from `trending/` (vine-boom.mp3, slap.mp3, etc; click ▶ to preview). Dragging one onto the timeline
+drops a hand flag noting which sound and when (`sfx: <file>`). Click a flag with an end set and hit
+"🔍 ZOOM TO FLAG" above the timeline first — it narrows the bar to just that flag's range so the drop
+lands on the right second instead of fighting a 30-minute-wide bar; "⤢ FULL VIEW" zooms back out.
+
+**Color correction:** each flag has a preset picker (`natural` / `punchy` / `warm` / none) instead of a
+plain marker. Picking one immediately cuts that range and shows a before/after preview right there in the
+flag list — `desk/server.go`'s `cc-preview` action, `desk/clips.go`'s `CCPresets` for the ffmpeg filters.
+The chosen preset is stored as `preset: "<name>"` in `work/flags/<stem>.json` (old `cc: true` flags from
+before presets existed are read as `preset: "natural"` automatically). "✂ MAKE MEME" bakes the preset into
+the final render as a `cc: <preset>` key in the generated `.md` (see the format above; `storypipe/meme.py`'s
+`CC_PRESETS` applies the matching filter at render time — keep both tables in sync if you add a preset).
+A flagged moment still has an optional "🎨 CAPCUT" button for a manual touch-up on top, but it's no longer
+required.
+
+**Captions:** a relatable setup the clip "answers", lowercase, under ~15 words. Formats that work:
+"me when…", "POV: …", "when the … says …", "nobody: / me: …", "my … after …". The joke is the
+contrast between the caption and the gameplay; never just describe what happens. Write 5, pick the best.
+Beats: at most 2, 1-3 words, ALL CAPS, timed right before or on the payoff ("WAIT FOR IT", "BRO", "NAH").
+Several memes can use the same moment with different captions; give each its own file.
+No real people's names, no slurs, nothing about real tragedies.
+
+## Commands
+
+- `fetch [n]`: pull top Reddit self-posts (subreddits in `config.yaml` → `fetch:`), score them, write the best
+  `n` into `stories/<MMDD>-NN.md`; picks are remembered in `work/seen.json`
+- `auto [n]`: for each story without a script, run a headless agent (`claude -p` or `codex exec`, your login) to write,
+  render and fix it per this file until it's 45-70s; transcripts in `work/agent/<stem>.log`
+- `--llm claude|codex|openrouter|<provider>:<model>` on `auto`/`automemes`/`leet`: Claude and Codex both use your CLI login
+  (Codex runs `codex exec` in the workspace-write sandbox; its never-edit/never-run limits are appended to the prompt
+  since it has no per-path rules). OpenRouter (OPENROUTER_API_KEY in `.env`, per-token) is the backup for when usage runs out;
+  per-task defaults in config.yaml `agents:` (`draft` = storydesk `w`/`f`). `llm codex` / `llm openrouter` / `llm claude` (or Storydesk's ✦ header button) flips every
+  agent at once (work/llm.txt); `--llm` on a run still wins. Code: `storypipe/llm.py`
+- `storydesk` (Go app in `desk/`, installed to `~/go/bin`): terminal UI over all of this: story list with rule
+  checks, `F` fetch, `a` auto, `w` write, `f` fix, `b` batch, `p` posted. Reinstall after changes:
+  `cd desk && go install -ldflags "-X main.defaultRoot=$(cd .. && pwd)" .`
+- `Storydesk.app` (`~/Applications`): the same board as a Driver-style Mac app: `storydesk serve` (desk/server.go,
+  UI in `desk/ui/`, app-only: a token in ~/Library/Application Support/Storydesk/ keeps browsers out) in a frameless WKWebView (`desk/macos/`). Rebuild after changes to
+  desk/: `desk/macos/build.sh` (also restarts an idle server; jobs run in the server, so they survive closing the app)
+- `leet "<question>" [--notes "..."]`: a headless agent makes a narrated LeetCode explainer (ManimGL + Kokoro) in
+  `animations/<slug>/` per `animations/GUIDE.md`; `leet <slug> --notes "..."` revises one. Video in
+  `animations/<slug>/output/`, result in `result.json`, transcript `work/agent/leet-<slug>.log`. A finished
+  video is staged as `review/leet-<slug>.*` (caption from `caption.txt`) so `upload leet-<slug>` posts it as a
+  normal YouTube video (not a Short, category Education) + TikTok; `leet <slug> --stage` re-stages. In storydesk:
+  `l` switches to the LeetCode view (`n` new question → notes, `i` add notes, `o` open, `s` stage, `u` upload)
+- `.venv/bin/python -m storypipe batch`: render all new scripts
+- `.venv/bin/python -m storypipe make --text scripts/<file>.md`: one script
+- Single stages: `script|voice|bg|captions|card|render <id>` (ids are in `work/`); `bg <id>` re-rolls footage/music
+- `scan [file|folder] [--force]`: find moments in recordings; `peek <file> <start> <end>`: one frame sheet
+- `memes`: render all new memes; `meme memes/<name>.md`: one
+- `automemes <recording>`: a headless agent does steps 2-5 of "GTA 6 clips" for one scanned recording (reads the
+  sheets, peeks, writes `memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. Storydesk's CLIPS tab
+  runs it ("Agent: find memes"), plus scan / cuts / render / publish for recordings and memes
+- `cuts [file|folder]`: raw 16:9 clip (15s, source quality) of every scanned moment -> `cuts/<stem>/`,
+  for the user to edit in Palmier Pro
+- `posted <id ...>` | `posted all`: user uploaded these: deletes their `review/` files and adds the ids to
+  `posted.txt` so `batch`/`memes` never re-render them. Tell the user to use this instead of deleting review files.
+- `schedule`: gives every `rendered` story (fetch-scored stories already filtered by `auto.min_score`) a
+  spaced YouTube `publishAt` slot, capped at `publish.daily_cap`/day (default 10, window `publish.window`).
+  Safe to re-run; never exceeds the cap or double-books a slot. TikTok stays fully manual
+  (`upload <id> --tt`) and `review/` files are never touched, so the video is still there to TikTok-upload
+  by hand. Cron it roughly daily to keep pushing newly rendered stories into the queue.
+- Tests: `.venv/bin/python -m pytest -q tests`
+
+## Layout
+
+- `animations/` narrated LeetCode videos: `common/` shared base/TTS/build (own ManimGL venv in `animations/.venv`), one folder per problem
+- `stories/` raw posts (user's) · `scripts/` rewritten scripts (yours) · `memes/` meme clips (yours) ·
+  `videos/` gameplay (`videos/gta6/` = OBS recordings) · `music/` tracks
+- `review/<id>.mp4|.jpg|.txt` finished video, thumbnail, post caption (includes required music credits) · `posted.txt` already uploaded · `cuts/` raw clips
+- `config.yaml` voice, speed, captions, music volume + credits, length target
+- Homebrew ffmpeg has no libass: captions are Pillow PNGs overlaid via the concat demuxer, not `.ass`.

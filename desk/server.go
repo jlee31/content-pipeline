@@ -1,7 +1,7 @@
 package main
 
 // `storydesk serve`: the same board as the TUI, as a local web app (desk/ui, embedded) that the macOS shell
-// (desk/macos) shows in a window. Jobs (storypipe commands, Claude drafts) run in this process, so they keep
+// (desk/macos) shows in a window. Jobs (storypipe commands, agent drafts) run in this process, so they keep
 // going when the window closes.
 
 import (
@@ -47,7 +47,7 @@ type server struct {
 	mu    sync.Mutex
 	jobs  []*Job
 	next  int
-	slots chan struct{} // at most 3 Claude drafts at once
+	slots chan struct{} // at most 3 agent drafts at once
 	durs  map[string]float64
 	token string // only the Mac app has it (appOnly)
 }
@@ -294,14 +294,14 @@ func (s *server) llmSwitch() string {
 	return strings.TrimSpace(string(b))
 }
 
-// setLLM flips every agent to claude or openrouter, checking OpenRouter is usable (key in .env) first.
+// setLLM flips every agent to claude, codex or openrouter, checking OpenRouter is usable (key in .env) first.
 func (s *server) setLLM(v string) (string, error) {
-	if v != "claude" && v != "openrouter" {
-		return "", fmt.Errorf("llm must be claude or openrouter")
+	if v != "claude" && v != "codex" && v != "openrouter" {
+		return "", fmt.Errorf("llm must be claude, codex or openrouter")
 	}
 	py := filepath.Join(s.root, ".venv/bin/python")
-	if v == "openrouter" {
-		check := exec.Command(py, "-m", "storypipe", "llm-env", "auto", "--llm", "openrouter")
+	if v == "openrouter" || v == "codex" {
+		check := exec.Command(py, "-m", "storypipe", "llm-env", "auto", "--llm", v)
 		check.Dir = s.root
 		if out, err := check.CombinedOutput(); err != nil {
 			return "", fmt.Errorf("%s", strings.TrimSpace(string(out)))
@@ -411,7 +411,7 @@ func (s *server) act(a action) (string, error) {
 			return "rendering every new script", nil
 		}
 		s.storypipe("auto: write + render new stories", "", "auto", "auto")
-		return "headless Claude is writing + rendering every new story", nil
+		return "a headless agent is writing + rendering every new story", nil
 	case "write":
 		if err := needRow(); err != nil {
 			return "", err
@@ -494,7 +494,7 @@ func (s *server) act(a action) (string, error) {
 		args = append(args, "--", a.Text) // a question starting with "-" isn't a flag
 		title := strings.SplitN(strings.TrimSpace(a.Text), "\n", 2)[0]
 		s.storypipe("leet: "+title, leetSlug(a.Text), "leet", args...)
-		return "headless Claude is making the video (10-30 min)", nil
+		return "a headless agent is making the video (10-30 min)", nil
 	case "leet-notes":
 		if err := needLeet(); err != nil {
 			return "", err
@@ -503,7 +503,7 @@ func (s *server) act(a action) (string, error) {
 			return "", fmt.Errorf("type the notes to add")
 		}
 		s.storypipe("leet: revise "+leet.Slug, leet.Slug, "leet", "leet", "--notes="+a.Notes, "--", leet.Slug)
-		return "headless Claude is revising " + leet.Slug, nil
+		return "a headless agent is revising " + leet.Slug, nil
 	case "leet-stage":
 		if err := needLeet(); err != nil {
 			return "", err
@@ -524,7 +524,7 @@ func (s *server) act(a action) (string, error) {
 			return "", err
 		}
 		return "", exec.Command("open", filepath.Join(s.root, "animations", leet.Slug)).Run()
-	case "llm": // the header's CLAUDE / OPENROUTER button
+	case "llm": // the header's CLAUDE / CODEX / OPENROUTER button
 		return s.setLLM(a.Text)
 	case "flags": // the player saved its flags (a.Text = JSON list)
 		f, err := footage()
@@ -642,6 +642,30 @@ func (s *server) act(a action) (string, error) {
 		}
 		b, _ := json.Marshal(map[string]string{"original": s.rel(orig), "corrected": s.rel(corrected)})
 		return string(b), nil
+	case "palmier": // grade [t, end) in Palmier Pro (must be open) and export it to cuts/palmier/; the timeline stays editable there
+		f, err := footage()
+		if err != nil {
+			return "", err
+		}
+		var in struct {
+			T, End float64
+			Preset string
+		}
+		if err := json.Unmarshal([]byte(a.Text), &in); err != nil {
+			return "", fmt.Errorf("bad palmier: %v", err)
+		}
+		if in.End <= in.T {
+			in.End = in.T + 15
+		}
+		look := in.Preset
+		if look == "" {
+			look = "none"
+		}
+		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
+		name := fmt.Sprintf("%s-%d", slugify(stem), int(in.T))
+		s.storypipe("palmier: "+name+" ("+look+")", a.Key, "palmier", "palmier", f,
+			fmt.Sprintf("%.2f", in.T), fmt.Sprintf("%.2f", in.End), "--look", look, "--name", name)
+		return "sending " + name + " to Palmier Pro (" + look + "); the export lands in cuts/palmier/", nil
 	case "open-capcut": // cut [t, end) out for the user to grade in CapCut by hand (optional, manual touch-up)
 		f, err := footage()
 		if err != nil {
@@ -685,12 +709,12 @@ func (s *server) act(a action) (string, error) {
 		if kind != a.Do {
 			args = append(args, "--flags")
 		}
-		title := map[string]string{"scan": "scan ", "cuts": "cuts ", "automemes": "claude memes: ",
-			"cuts-flags": "cut flags: ", "automemes-flags": "claude memes from flags: "}[a.Do] + filepath.Base(f)
+		title := map[string]string{"scan": "scan ", "cuts": "cuts ", "automemes": "agent memes: ",
+			"cuts-flags": "cut flags: ", "automemes-flags": "agent memes from flags: "}[a.Do] + filepath.Base(f)
 		s.storypipe(title, a.Key, kind, args...)
 		return map[string]string{"scan": "scanning " + filepath.Base(f) + " for moments (~3 min per hour)",
-			"cuts": "cutting raw clips into cuts/", "automemes": "Claude is picking the funny moments",
-			"cuts-flags": "cutting your flagged moments into cuts/", "automemes-flags": "Claude is clipping your flags"}[a.Do], nil
+			"cuts": "cutting raw clips into cuts/", "automemes": "the agent is picking the funny moments",
+			"cuts-flags": "cutting your flagged moments into cuts/", "automemes-flags": "the agent is clipping your flags"}[a.Do], nil
 	case "memes":
 		if s.busy("memes") {
 			return "", fmt.Errorf("already rendering memes")

@@ -109,7 +109,7 @@ const STORY_COLS = [
   { id: "posted", title: "POSTED", sub: "", c: "var(--muted)", has: (s) => s.status === "posted" },
 ];
 const LEET_COLS = [
-  { id: "queue", title: "PRODUCTION", sub: "claude at work", c: "var(--ac)", has: (l) => ["new", "building", "failed"].includes(l.status) },
+  { id: "queue", title: "PRODUCTION", sub: "agent at work", c: "var(--ac)", has: (l) => ["new", "building", "failed"].includes(l.status) },
   { id: "rendered", title: "RENDERED", sub: "not staged", c: "var(--info)", has: (l) => l.status === "rendered" },
   { id: "staged", title: "STAGED", sub: "ready to post", c: "var(--ok)", has: (l) => l.status === "staged" },
   { id: "posted", title: "POSTED", sub: "", c: "var(--muted)", has: (l) => l.status === "posted" },
@@ -141,9 +141,9 @@ function renderChrome() {
   const d = S.data;
   const llm = $("#llm-toggle");
   if (llm && d) {
-    const or = (d.llm || "").startsWith("openrouter");
-    llm.textContent = or ? "✦ OPENROUTER" : "✦ CLAUDE";
-    llm.classList.toggle("backup", or);
+    const p = (d.llm || "").split(":")[0] || "claude";
+    llm.textContent = "✦ " + p.toUpperCase();
+    llm.classList.toggle("backup", p === "openrouter");
   }
   const running = (d?.jobs || []).filter((j) => j.running);
   const rec = $("#rec");
@@ -419,7 +419,7 @@ function newPanel() {
         <span class="hint">A title with its number is enough; pasting the full statement + examples is better.</span></div>
       <div class="field"><label>NOTES · TIPS · FEATURES</label>
         <textarea id="nn" rows="5" placeholder="e.g. mention the monotonic stack trick, show what happens with duplicates, female voice"></textarea>
-        <span class="hint">Every note shows up in the video. Headless Claude writes, renders and checks it (10-30 min); it's staged for upload when done.</span></div>
+        <span class="hint">Every note shows up in the video. A headless agent writes, renders and checks it (10-30 min); it's staged for upload when done.</span></div>
       <div class="actions"><button class="btn primary" data-start>▶ MAKE VIDEO <kbd>⌘↵</kbd></button><button class="btn" data-close>CANCEL</button></div>
     </div></div>`;
 }
@@ -436,14 +436,14 @@ function storyPanel(key) {
       <div>
         <div class="block">${media}</div>
         <div class="block"><div class="sec">ACTIONS</div><div class="actions" id="ov-actions"></div></div>
-        ${s.script ? `<div class="block"><div class="sec">REVISE WITH CLAUDE</div>
+        ${s.script ? `<div class="block"><div class="sec">REVISE WITH THE AGENT</div>
           <div class="row"><textarea id="rv" rows="2" placeholder="e.g. punchier hook, cut the gym backstory"></textarea><button class="btn primary" data-revise>✎ REVISE</button></div></div>` : ""}
         <div class="block" id="ov-log"></div>
       </div>
       <div>
         ${s.script ? `<div class="block"><div class="sec">CHECKS · ${esc(s.script)}</div><ul class="checks" id="ov-checks"></ul></div>` : ""}
         <div class="block"><div class="sec">${s.script ? "SCRIPT" : "STORY"}</div>
-          <div class="script">${body || '<span class="t">no script yet. WRITE drafts one with Claude</span>'}</div></div>
+          <div class="script">${body || '<span class="t">no script yet. WRITE drafts one with the agent</span>'}</div></div>
       </div>
     </div></div>`;
 }
@@ -462,7 +462,7 @@ function leetPanel(slug) {
         <div class="block" id="ov-log"></div>
       </div>
       <div>
-        <div class="block"><div class="sec">ADD NOTES → CLAUDE REVISES THE VIDEO</div>
+        <div class="block"><div class="sec">ADD NOTES → THE AGENT REVISES THE VIDEO</div>
           <div class="row"><textarea id="ln" rows="3" placeholder="e.g. slow down the walkthrough, add the O(1) space follow-up"></textarea><button class="btn primary" data-leetnotes>✎ REVISE</button></div></div>
         ${l.error ? `<div class="block"><div class="sec">LAST RUN</div><div class="err">✗ ${esc(l.error)}</div></div>` : ""}
         ${l.caption ? `<div class="block"><div class="sec">POST CAPTION · caption.txt</div><pre class="pre">${esc(l.caption)}</pre></div>` : ""}
@@ -491,7 +491,7 @@ function footagePanel(key) {
             <span id="tl-moments"></span>
             <span id="tl-flags"></span><b class="playhead" id="playhead"></b></div>
           <div class="flag-controls">
-            <input id="fnote" placeholder="note for Claude (optional): what happens / caption idea" maxlength="300">
+            <input id="fnote" placeholder="note for the agent (optional): what happens / caption idea" maxlength="300">
             <select id="fpreset" title="color-correction preset to bake in when this flag becomes a meme">
               <option value="">no color correction</option>
               <option value="natural">natural</option>
@@ -532,7 +532,7 @@ function playSound(path) {
   } catch {}
 }
 
-// --- clips player: hand flags (work/flags/<stem>.json) for Claude / cuts ---
+// --- clips player: hand flags (work/flags/<stem>.json) for the agent / cuts ---
 const CC_PRESETS = ["", "natural", "punchy", "warm"];
 
 // tlWindow: the time range the timeline bar currently represents -- the whole recording, or (once
@@ -578,15 +578,16 @@ function renderFlags() {
     ? `<i class="tick flag-range" style="left:${tlPct(f.t)}%;width:${Math.max(0.3, (100 * (f.end - f.t)) / w.dur)}%"></i>`
     : `<i class="tick flag-tick" style="left:${tlPct(f.t)}%"></i>`).join("");
   box.innerHTML = S.flags.length
-    ? `<div class="sec">FLAGS · ${S.flags.length} · Claude clips these first · point = payoff here, range = exact clip</div>
+    ? `<div class="sec">FLAGS · ${S.flags.length} · the agent clips these first · point = payoff here, range = exact clip</div>
        <div class="flags">${S.flags.map((f, i) => `<div class="flag${S.flagSel === i ? " sel" : ""}">
          <div class="flag-row">
            <button class="btn tiny" data-seek="${f.t}" data-seek-end="${f.end ?? ""}" data-sel="${i}">⚑ F${i + 1} · ${hms(f.t)}${f.end != null ? ` → ${hms(f.end)}` : ""}</button>
-           <input class="flag-note" data-note="${i}" value="${esc(f.note || "")}" placeholder="note for Claude" maxlength="300">
+           <input class="flag-note" data-note="${i}" value="${esc(f.note || "")}" placeholder="note for the agent" maxlength="300">
            <select class="cc-select" data-presetsel="${i}" title="color-correction preset">
              ${CC_PRESETS.map((p) => `<option value="${p}"${f.preset === p ? " selected" : ""}>${p || "no cc"}</option>`).join("")}
            </select>
            <button class="btn tiny primary" data-makememe="${i}" title="write memes/<id>.md from this flag and render it, right now">✂ MAKE MEME</button>
+           <button class="btn tiny" data-palmier="${i}" title="grade this range in Palmier Pro with the chosen preset (Palmier must be open), export it to cuts/palmier/, keep the timeline editable there">🌴 PALMIER</button>
            ${f.preset ? `<button class="btn tiny" data-capcut="${i}" title="cut this range and open it in CapCut too (optional, manual touch-up)">🎨 CAPCUT</button>` : ""}
            <button class="btn tiny danger" data-unflag="${i}" title="delete flag">✕</button>
          </div>
@@ -595,7 +596,7 @@ function renderFlags() {
               <div><span class="cc-label">${esc(f.preset)}</span><video src="${file(S.ccPreviewPair.corrected)}" controls muted></video></div>`
            : `<div class="empty" style="padding:10px 0">cutting a preview…</div>`}</div>` : ""}
          </div>`).join("")}</div>`
-    : `<div class="empty" style="padding:14px 0">watch it and press F at anything funny: Claude and cuts will clip your flags</div>`;
+    : `<div class="empty" style="padding:14px 0">watch it and press F at anything funny: the agent and cuts will clip your flags</div>`;
   renderTimeline();
 }
 async function ccPreview(i) {
@@ -802,8 +803,8 @@ function renderOverlayLive() {
     status = f.scanned ? "scanned" : "unscanned";
     actions = [
       !f.scanned && `<button class="btn primary" data-do="scan" ${live ? "disabled" : ""}>◎ SCAN FOR MOMENTS</button>`,
-      f.flags.length > 0 && `<button class="btn primary" data-do="automemes-flags" ${live ? "disabled" : ""}>✦ CLAUDE: CLIP MY ${f.flags.length} FLAG${f.flags.length > 1 ? "S" : ""}</button>`,
-      f.scanned && `<button class="btn ${f.flags.length ? "" : "primary"}" data-do="automemes" ${live ? "disabled" : ""}>✦ CLAUDE: FIND MEMES${f.flags.length ? " + FLAGS" : ""}</button>`,
+      f.flags.length > 0 && `<button class="btn primary" data-do="automemes-flags" ${live ? "disabled" : ""}>✦ AGENT: CLIP MY ${f.flags.length} FLAG${f.flags.length > 1 ? "S" : ""}</button>`,
+      f.scanned && `<button class="btn ${f.flags.length ? "" : "primary"}" data-do="automemes" ${live ? "disabled" : ""}>✦ AGENT: FIND MEMES${f.flags.length ? " + FLAGS" : ""}</button>`,
       f.flags.length > 0 && `<button class="btn" data-do="cuts-flags" ${live ? "disabled" : ""}>✂ CUT MY FLAGS</button>`,
       f.scanned && `<button class="btn" data-do="cuts" ${live ? "disabled" : ""}>✂ CUT RAW CLIPS</button>`,
       `<button class="btn" data-reveal="${esc(f.file)}">⌕ REVEAL</button>`,
@@ -883,6 +884,13 @@ document.addEventListener("click", async (e) => {
     SFX.play("shoot");
     return void act({ do: "meme-make", key, text: JSON.stringify({ t: f.t, end: f.end, note: f.note, preset: f.preset }) });
   }
+  const palm = e.target.closest("[data-palmier]");
+  if (palm) {
+    const f = S.flags[+palm.dataset.palmier];
+    if (!f) return;
+    const key = S.open?.key || "";
+    return void act({ do: "palmier", key, text: JSON.stringify({ t: f.t, end: f.end, preset: f.preset }) });
+  }
   const capcut = e.target.closest("[data-capcut]");
   if (capcut) {
     const f = S.flags[+capcut.dataset.capcut];
@@ -922,8 +930,11 @@ document.addEventListener("click", async (e) => {
   else if (t.dataset.arm && S.armed !== t.dataset.arm) SFX.play("arm");
   else if (!t.dataset.do && !t.dataset.arm && !t.matches("[data-start],[data-revise],[data-leetnotes],#sfx-toggle")) SFX.play("click");
   if (t.id === "llm-toggle") {
-    const next = (S.data?.llm || "").startsWith("openrouter") ? "claude" : "openrouter";
-    if (await act({ do: "llm", text: next })) toast(next === "openrouter" ? "agents now run on OpenRouter (per-token backup)" : "agents back on Claude");
+    const order = ["claude", "codex", "openrouter"];
+    const cur = (S.data?.llm || "").split(":")[0] || "claude";
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    const said = { claude: "agents back on Claude", codex: "agents now run on Codex", openrouter: "agents now run on OpenRouter (per-token backup)" };
+    if (await act({ do: "llm", text: next })) toast(said[next]);
     return;
   }
   if (t.id === "sfx-toggle") {

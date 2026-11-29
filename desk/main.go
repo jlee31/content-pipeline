@@ -98,13 +98,13 @@ func (m *model) submit(v string) tea.Cmd {
 	return nil
 }
 
-// startLeet runs `storypipe leet` (headless Claude builds the animation); it takes many minutes.
+// startLeet runs `storypipe leet` (a headless agent builds the animation); it takes many minutes.
 func (m *model) startLeet(question, notes string) {
 	args := []string{"leet", question}
 	if notes != "" {
 		args = append(args, "--notes", notes)
 	}
-	m.say("leet: headless Claude is writing + rendering " + question + " (see work/agent/leet-*.log)")
+	m.say("leet: a headless agent is writing + rendering " + question + " (see work/agent/leet-*.log)")
 	m.stream(doneMsg(""), args...)
 }
 
@@ -117,7 +117,7 @@ func (m *model) say(s string) {
 
 func (m model) Init() tea.Cmd { return tea.Batch(listen(m.jobs), tick()) }
 
-// startDraft runs a claude draft in the background, at most 3 at a time.
+// startDraft runs an agent draft in the background, at most 3 at a time.
 func (m *model) startDraft(r Row, prompt string) {
 	key := r.Key()
 	if m.busy[key] {
@@ -334,7 +334,7 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 			break
 		}
 		m.batching = true
-		m.say("auto: headless Claude writes + renders every new story (see work/agent/*.log)")
+		m.say("auto: a headless agent writes + renders every new story (see work/agent/*.log)")
 		m.stream(batchDone{}, "auto")
 	case "u":
 		if r.Status == "rendered" || r.Status == "stale" {

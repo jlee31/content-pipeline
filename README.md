@@ -14,8 +14,8 @@ The first voice run downloads the Kokoro model (~330 MB) from Hugging Face.
 
 ## Make videos
 
-Drop raw posts into `stories/` (title on line 1, story below). Claude rewrites each into a 45-70s script in
-`scripts/` (rules and format in `CLAUDE.md`), then:
+Drop raw posts into `stories/` (title on line 1, story below). The agent (Claude or Codex) rewrites each into a 45-70s script in
+`scripts/` (rules and format in `AGENTS.md`), then:
 
 ```sh
 .venv/bin/python -m storypipe batch     # renders every script in scripts/ that isn't in review/ yet
@@ -67,7 +67,7 @@ Word timings for captions come from faster-whisper. Options under `tts.chatterbo
 
 ## GTA 6 footage (OBS)
 
-`automemes <recording>` has Claude pick the moments of a scanned recording and write + render the memes.
+`automemes <recording>` has the agent pick the moments of a scanned recording and write + render the memes.
 Reaction images for memes live in `memes/reactions/`.
 
 
@@ -100,7 +100,7 @@ Story scripts use the GTA footage with `bg: gta6` in their header (pools are in 
 Scanned recordings also stop story backgrounds from landing on pause menus or loading screens.
 
 Memes: `memes/<name>.md` names a clip, in/out times, a top caption, and optional punchline text
-(format in `CLAUDE.md`). Output goes to `review/` like stories: `.mp4`, `.jpg`, `.txt`.
+(format in `AGENTS.md`). Output goes to `review/` like stories: `.mp4`, `.jpg`, `.txt`.
 
 ## Trending hashtags
 
@@ -137,7 +137,7 @@ uv venv animations/.venv --python 3.11 && uv pip install --python animations/.ve
 .venv/bin/python -m storypipe leet "853. Car Fleet" --notes "mention the monotonic stack"
 ```
 
-Headless Claude writes a narrated ManimGL video in `animations/<slug>/` (rules in `animations/GUIDE.md`) and stages
+A headless agent writes a narrated ManimGL video in `animations/<slug>/` (rules in `animations/GUIDE.md`) and stages
 it as `review/leet-<slug>.*`; `upload leet-<slug>` posts it as a normal YouTube video + TikTok.
 
 ## Tests

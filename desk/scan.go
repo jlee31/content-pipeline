@@ -12,8 +12,8 @@ import (
 	"strings"
 )
 
-// Script rules from CLAUDE.md, checked without rendering.
-const wordsPerSec = 4.6 // at 1.5x, measured (CLAUDE.md)
+// Script rules from AGENTS.md, checked without rendering.
+const wordsPerSec = 4.6 // at 1.5x, measured (AGENTS.md)
 
 // rate is words/sec at 1.5x for the female voice; scan() recalibrates it from this project's own renders.
 var rate = wordsPerSec

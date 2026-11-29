@@ -7,13 +7,13 @@ __pycache__/
 
 # generated output
 work/
-review/
+output/review/
 
 # media (keep the folders, not the files)
-videos/*
-music/*
-!videos/.gitkeep
-!music/.gitkeep
+assets/gameplay/*
+assets/music/*
+!assets/gameplay/.gitkeep
+!assets/music/.gitkeep
 *.mp4
 *.mov
 *.mkv
@@ -24,28 +24,27 @@ music/*
 *.png
 
 # story content (Reddit posts and rewritten scripts)
-stories/*
-scripts/*
-!stories/.gitkeep
-!scripts/.gitkeep
+content/reddit/stories/*
+content/reddit/scripts/*
+!content/reddit/stories/.gitkeep
+!content/reddit/scripts/.gitkeep
 sample_story.md
 
 # captioned clips (meme scripts)
-memes/*
-!memes/.gitkeep
+content/gta/memes/*
+!content/gta/memes/.gitkeep
 
 # your hand-written trending notes (TikTok sounds/hashtag/clip ideas)
-trending/*
-!trending/.gitkeep
-!videos/gta6/
-videos/gta6/*
-!videos/gta6/.gitkeep
+assets/trending/*
+!assets/trending/.gitkeep
+content/gta/recordings/*
+!content/gta/recordings/.gitkeep
 
 .venv-tts/
 
 # uploaded ids, raw cuts
 posted.txt
-cuts/
+output/cuts/
 
 # LeetCode animations stay local: only the shared code (common/, GUIDE.md) is in git
 animations/*/
@@ -56,10 +55,24 @@ desk/storydesk
 !desk/ui/sfx/*.wav
 
 # your sound effects (storydesk click sounds, matched by name)
-soundeffects/
+assets/soundeffects/
+assets/images/*
+!assets/images/.gitkeep
 
 # browser test screenshots
 .playwright-mcp/
 
 # platform credentials (upload)
 secrets/
+
+# Local files from before the layout migration
+/stories/
+/scripts/
+/memes/
+/videos/
+/music/
+/trending/
+/soundeffects/
+/images/
+/review/
+/cuts/

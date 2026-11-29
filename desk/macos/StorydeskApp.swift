@@ -134,7 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         p.executableURL = bin
         p.arguments = ["-addr", "127.0.0.1:\(port)", "serve"]
         var env = ProcessInfo.processInfo.environment
-        // apps don't get the login shell's PATH; storypipe needs ffmpeg, claude, uv…
+        // apps don't get the login shell's PATH; storypipe needs ffmpeg, claude, codex, uv…
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         env["PATH"] = ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(home)/go/bin",
                        "/usr/bin", "/bin", "/usr/sbin", "/sbin", env["PATH"] ?? ""].joined(separator: ":")

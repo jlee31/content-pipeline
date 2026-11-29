@@ -1,7 +1,7 @@
 # Writing rules for stories and scripts
 
 Applies to every script in `scripts/` and to any original story written for the pipeline. These sit on top of
-the format and length rules in `CLAUDE.md`. The medium is a 45-70 second first-person voiceover: one
+the format and length rules in `AGENTS.md`. The medium is a 45-70 second first-person voiceover: one
 narrator, spoken aloud at 1.5x, over gameplay. Everything below serves one thing: the viewer keeps watching.
 
 ## Sound like a real person, not a writer

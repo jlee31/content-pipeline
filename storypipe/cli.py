@@ -9,20 +9,22 @@
   peek <file> <start> <end>                  -> frame sheet of one stretch (to fine-tune a clip)
   meme memes/<name>.md                       -> render one captioned clip
   memes                                      -> render every meme in memes/ not rendered yet
-  automemes <recording> [--flags]            -> headless Claude writes + renders memes from a scanned and/or
+  automemes <recording> [--flags]            -> a headless agent (claude or codex) writes + renders memes from a scanned and/or
                                                 flagged recording (--flags: only your Storydesk flags)
   cuts [file|folder]                         -> raw 16:9 clip of every scanned moment -> cuts/ (to edit yourself)
   drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> cuts/<stem>/drives/
+  palmier <file> <start> <end> [--look punchy|natural|warm|none] [--name x]
+                                             -> grade that stretch in Palmier Pro (must be open), export to cuts/palmier/
   posted <id ...> | posted all               -> mark uploaded: delete from review/, never re-render
   schedule                                   -> give every rendered story a spaced YouTube publishAt slot,
                                                 capped at publish.daily_cap/day; TikTok stays manual
   status                                     -> counts per status + the queue (imports existing files first)
-  leet "<question>" [--notes "..."]          -> narrated LeetCode animation in animations/<slug>/ (headless Claude)
+  leet "<question>" [--notes "..."]          -> narrated LeetCode animation in animations/<slug>/ (headless agent)
   leet <slug> --notes "..."                  -> revise that animation with more notes
   leet <slug> --stage                        -> copy its render to review/leet-<slug>.* so `upload` can post it
-  auto|automemes|leet ... --llm openrouter   -> run that agent on OpenRouter instead of your Claude login
+  auto|automemes|leet ... --llm openrouter   -> run that agent on OpenRouter (or `--llm codex`) instead of your Claude login
                                                 (or --llm openrouter:<model>; defaults in config.yaml agents:)
-  llm [claude|openrouter[:<model>]|config]    -> show / flip which LLM every agent uses (Storydesk's LLM button)
+  llm [claude|codex|openrouter[:<model>]|config]    -> show / flip which LLM every agent uses (Storydesk's LLM button)
 """
 import argparse
 import json
@@ -30,7 +32,7 @@ import time
 from pathlib import Path
 
 from storypipe import background, captions, card, clean, config, ingest, meme, render, scan, voice
-from storypipe import agent, db, fetch, grade, leet, llm, publish, schedule
+from storypipe import agent, db, fetch, grade, leet, llm, palmier, publish, schedule
 
 STAGES = {
     "script": clean.run,
@@ -54,7 +56,7 @@ def resolve(cfg, source, text):
 def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "grade", "drives", "posted",
+    p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
                                        "fetch", "auto", "automemes", "upload", "schedule", "tiktok-auth", "youtube-auth", "status", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
@@ -66,9 +68,10 @@ def main():
     p.add_argument("--stage", action="store_true", help="leet: just stage an existing render for upload")
     p.add_argument("--at", help="upload: YouTube scheduled publish time, ISO 8601 UTC (e.g. 2026-11-20T18:00:00Z)")
     p.add_argument("--flags", action="store_true", help="automemes/cuts: only the moments flagged in Storydesk")
-    p.add_argument("--look", help="grade: comma-separated looks or .cube LUTs (default: all presets)")
+    p.add_argument("--look", help="grade: comma-separated looks or .cube LUTs (default: all presets) | palmier: one look or none")
+    p.add_argument("--name", help="palmier: name for the timeline and export")
     p.add_argument("--seconds", type=float, help="grade: only the first N seconds of each clip")
-    p.add_argument("--llm", help="auto/automemes/leet: claude | openrouter | openrouter:<model> (default: config.yaml agents:)")
+    p.add_argument("--llm", help="auto/automemes/leet: claude | codex | openrouter | <provider>:<model> (default: config.yaml agents:)")
     args = p.parse_args()
     cfg = config.load()
     if args.command == "status":
@@ -89,9 +92,11 @@ def main():
             llm.set_switch(cfg, args.source)
         print(f"agents run on: {llm.label(cfg, 'auto')}" + ("" if llm.switch(cfg) else " (from config.yaml)"))
         return
-    if args.command == "llm-env":  # for storydesk: how to launch `claude` for a task, as JSON
-        extra, add, drop = llm.setup(cfg, args.source or "draft", args.llm)
-        return print(json.dumps({"args": extra, "set": add, "unset": drop, "label": llm.label(cfg, args.source or "draft", args.llm)}))
+    if args.command == "llm-env":  # for storydesk: how to launch the agent CLI for a task, as JSON
+        task = args.source or "draft"
+        extra, add, drop = llm.setup(cfg, task, args.llm)
+        return print(json.dumps({"cli": llm.cli(cfg, task, args.llm),
+                                 "args": extra, "set": add, "unset": drop, "label": llm.label(cfg, task, args.llm)}))
     if args.command == "upload":
         ids = [args.source, *args.times] if args.source else []
         both = args.yt == args.tt  # neither or both flags -> both platforms
@@ -130,6 +135,13 @@ def main():
             p.error("posted <id ...> | posted all")
         new = config.mark_posted(cfg, ids)
         return print(f"posted: {len(new)} marked, review/ cleared for {', '.join(ids)}")
+    if args.command == "palmier":
+        if not args.source or len(args.times) != 2:
+            p.error("palmier <file> <start> <end> [--look punchy] [--name x]")
+        a, b = (meme.seconds(t) for t in args.times)
+        look = "" if args.look == "none" else (args.look or "punchy")
+        r = palmier.send(cfg, args.source, a, b, look, args.name)
+        return print(f"palmier: timeline {r['timeline']} in project {palmier.PROJECT}, exported {r['out']}")
     if args.command == "peek":
         if not args.source or len(args.times) != 2:
             p.error("peek <file> <start> <end>")
