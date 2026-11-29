@@ -49,7 +49,7 @@ async function poll() {
   render();
 }
 
-const QUIET = ["edit", "meme-edit", "leet-folder", "reveal", "flags", "llm"]; // actions that don't start a job
+const QUIET = ["edit", "meme-edit", "leet-folder", "reveal", "flags", "llm", "open-capcut"]; // actions that don't start a job
 
 async function act(body) {
   try {
@@ -387,7 +387,12 @@ function panelSig(type, key) {
 
 function openOverlay(type, key) {
   S.open = { type, key, sig: panelSig(type, key) };
-  if (type === "footage") S.flags = (S.data?.footage.find((x) => x.file === key)?.flags || []).map((f) => ({ ...f }));
+  if (type === "footage") {
+    S.flags = (S.data?.footage.find((x) => x.file === key)?.flags || []).map((f) => ({ ...f }));
+    S.zoom = null;
+    S.ccPreviewFor = null;
+    S.ccPreviewPair = null;
+  }
   S.armed = null;
   const ov = $("#overlay");
   ov.hidden = false;
@@ -471,67 +476,168 @@ function footagePanel(key) {
   if (!f) return `<div class="panel narrow">${head(key)}<div class="panel-body one">gone</div></div>`;
   const moments = f.moments.map((m) => `<div class="moment" data-sheet="${esc(file(m.sheet))}" title="view the frame sheet">
       <img src="${file(m.sheet)}" loading="lazy" alt="">
-      <div class="moment-meta"><b>${hms(m.start)} - ${hms(m.end)}</b><button class="btn tiny" data-seek="${m.start}" title="play it in the player">▶</button>
+      <div class="moment-meta"><b>${hms(m.start)} - ${hms(m.end)}</b><button class="btn tiny" data-seek="${m.start}" data-seek-end="${m.end}" title="preview just this moment">▶</button>
         ${m.kind ? `<span class="chip bad">${esc(m.kind)}</span>` : ""}<span class="chip">score ${(+m.score).toFixed(1)}</span></div></div>`).join("");
   return `<div class="panel">${head(f.name, f.scanned ? "scanned" : "unscanned")}
-    <div class="panel-body one">
-      <div class="block player-block">
-        <video id="player" class="player" src="${file(f.file)}" controls preload="metadata" playsinline></video>
-        <div class="timeline" id="timeline" title="click to jump">
-          ${f.moments.map((m) => `<i class="tick moment-tick" style="left:${(100 * m.start) / (f.duration || 1)}%"></i>`).join("")}
-          <span id="tl-flags"></span><b class="playhead" id="playhead"></b></div>
-        <div class="flag-controls">
-          <input id="fnote" placeholder="note for Claude (optional): what happens / caption idea" maxlength="300">
-          <button class="btn primary" data-flag>⚑ FLAG HERE <kbd>F</kbd></button>
-          <button class="btn" data-flagend>⇥ SET END <kbd>E</kbd></button>
-          <span class="keys">space play · ←/→ 5s · ⇧ 1s · J/L 30s · , . frame</span>
+    <div class="panel-body split">
+      <div class="col-main">
+        <div class="block player-block">
+          <video id="player" class="player" src="${file(f.file)}" controls preload="metadata" playsinline></video>
+          <div class="tl-bar">
+            <span class="tl-zoom-label" id="tl-zoom-label">full recording</span>
+            <button class="btn tiny" id="tl-zoom-toggle" disabled>🔍 ZOOM TO FLAG</button>
+          </div>
+          <div class="timeline" id="timeline" title="click to jump, or drag a trending sound here">
+            <span id="tl-moments"></span>
+            <span id="tl-flags"></span><b class="playhead" id="playhead"></b></div>
+          <div class="flag-controls">
+            <input id="fnote" placeholder="note for Claude (optional): what happens / caption idea" maxlength="300">
+            <select id="fpreset" title="color-correction preset to bake in when this flag becomes a meme">
+              <option value="">no color correction</option>
+              <option value="natural">natural</option>
+              <option value="punchy">punchy</option>
+              <option value="warm">warm</option>
+            </select>
+            <button class="btn primary" data-flag>⚑ FLAG HERE <kbd>F</kbd></button>
+            <button class="btn" data-flagend>⇥ SET END <kbd>E</kbd></button>
+            <span class="keys">space play · ←/→ 5s · ⇧ 1s · J/L 30s · , . frame</span>
+          </div>
+          <div id="ov-flags"></div>
         </div>
-        <div id="ov-flags"></div>
+        <div class="block"><div class="sec">ACTIONS · ${esc(f.file)} · ${hms(f.duration)}${f.cuts ? ` · ${f.cuts} raw cuts` : ""}</div><div class="actions" id="ov-actions"></div></div>
+        <div class="block" id="ov-log"></div>
+        <div class="block"><div class="sec">MOMENTS · ${f.moments.length} · loudest / busiest seconds the scan found</div>
+          ${f.scanned ? `<div class="moments">${moments}</div>` : `<div class="empty" style="padding:40px 0">scan it to find the moments worth clipping</div>`}</div>
       </div>
-      <div class="block"><div class="sec">ACTIONS · ${esc(f.file)} · ${hms(f.duration)}${f.cuts ? ` · ${f.cuts} raw cuts` : ""}</div><div class="actions" id="ov-actions"></div></div>
-      <div class="block" id="ov-log"></div>
-      <div class="block"><div class="sec">MOMENTS · ${f.moments.length} · loudest / busiest seconds the scan found</div>
-        ${f.scanned ? `<div class="moments">${moments}</div>` : `<div class="empty" style="padding:40px 0">scan it to find the moments worth clipping</div>`}</div>
+      <div class="col-side">${trendingSidebar()}</div>
     </div></div>`;
 }
 
+// --- trending sidebar: drag a sound bite from trending/ onto the timeline to flag "put this sound here" ---
+function trendingSidebar() {
+  const sounds = S.data?.trending || [];
+  return `<div class="block"><div class="sec">TRENDING · drag onto the timeline to mark a sound cue</div>
+    ${sounds.length
+      ? `<div class="trending">${sounds.map((t) => `<div class="trend-item" draggable="true" data-trend="${esc(t.file)}" title="drag onto the timeline">
+          <button class="btn tiny" data-playsound="${esc(t.file)}" title="preview">▶</button><span>${esc(t.name)}</span></div>`).join("")}</div>`
+      : `<div class="empty" style="padding:14px 0">drop sound bites in trending/ (mp3/wav) to see them here</div>`}
+    </div>`;
+}
+let trendAudio;
+function playSound(path) {
+  try {
+    if (trendAudio) trendAudio.pause();
+    trendAudio = new Audio(file(path));
+    trendAudio.play();
+  } catch {}
+}
+
 // --- clips player: hand flags (work/flags/<stem>.json) for Claude / cuts ---
+const CC_PRESETS = ["", "natural", "punchy", "warm"];
+
+// tlWindow: the time range the timeline bar currently represents -- the whole recording, or (once
+// zoomed) just the selected flag's range, so dragging a sound onto a few seconds is actually precise.
+function tlWindow() {
+  const f = S.data?.footage.find((x) => x.file === S.open?.key);
+  const dur = $("#player")?.duration || f?.duration || 1;
+  if (S.zoom && S.zoom.key === S.open?.key) return { start: S.zoom.start, dur: Math.max(0.5, S.zoom.end - S.zoom.start), zoomed: true };
+  return { start: 0, dur, zoomed: false };
+}
+const tlPct = (t) => { const w = tlWindow(); return (100 * (t - w.start)) / w.dur; };
+
+function renderTimeline() {
+  const f = S.data?.footage.find((x) => x.file === S.open?.key);
+  if (!f) return;
+  const w = tlWindow();
+  const overlaps = (a, b) => b >= w.start - 0.001 && a <= w.start + w.dur + 0.001;
+  const tm = $("#tl-moments");
+  if (tm) tm.innerHTML = f.moments.filter((m) => overlaps(m.start, m.end))
+    .map((m) => `<i class="tick moment-tick" style="left:${tlPct(m.start)}%"></i>`).join("");
+  const zb = $("#tl-zoom-toggle"), zl = $("#tl-zoom-label");
+  if (zb) {
+    const sel = S.flagSel != null ? S.flags[S.flagSel] : null;
+    zb.disabled = !w.zoomed && !(sel && sel.end != null);
+    zb.textContent = w.zoomed ? "⤢ FULL VIEW" : "🔍 ZOOM TO FLAG";
+  }
+  if (zl) zl.textContent = w.zoomed ? `zoomed: ${hms(w.start)} – ${hms(w.start + w.dur)}` : "full recording";
+}
+
 let flagSaveT;
 function saveFlags() {
   clearTimeout(flagSaveT);
   const key = S.open?.key;
-  const body = JSON.stringify(S.flags.map((f) => ({ t: +f.t.toFixed(2), end: f.end == null ? null : +f.end.toFixed(2), note: f.note || "" })));
+  const body = JSON.stringify(S.flags.map((f) => ({ t: +f.t.toFixed(2), end: f.end == null ? null : +f.end.toFixed(2), note: f.note || "", preset: f.preset || "" })));
   flagSaveT = setTimeout(() => act({ do: "flags", key, text: body }), 300);
 }
 function renderFlags() {
   const box = $("#ov-flags");
   if (!box) return;
-  const v = $("#player");
-  const dur = v?.duration || S.data?.footage.find((x) => x.file === S.open?.key)?.duration || 1;
-  $("#tl-flags").innerHTML = S.flags.map((f) => f.end != null
-    ? `<i class="tick flag-range" style="left:${(100 * f.t) / dur}%;width:${Math.max(0.3, (100 * (f.end - f.t)) / dur)}%"></i>`
-    : `<i class="tick flag-tick" style="left:${(100 * f.t) / dur}%"></i>`).join("");
+  const w = tlWindow();
+  const overlaps = (a, b) => b >= w.start - 0.001 && a <= w.start + w.dur + 0.001;
+  $("#tl-flags").innerHTML = S.flags.filter((f) => overlaps(f.t, f.end ?? f.t)).map((f) => f.end != null
+    ? `<i class="tick flag-range" style="left:${tlPct(f.t)}%;width:${Math.max(0.3, (100 * (f.end - f.t)) / w.dur)}%"></i>`
+    : `<i class="tick flag-tick" style="left:${tlPct(f.t)}%"></i>`).join("");
   box.innerHTML = S.flags.length
     ? `<div class="sec">FLAGS · ${S.flags.length} · Claude clips these first · point = payoff here, range = exact clip</div>
        <div class="flags">${S.flags.map((f, i) => `<div class="flag${S.flagSel === i ? " sel" : ""}">
-         <button class="btn tiny" data-seek="${f.t}" data-sel="${i}">⚑ F${i + 1} · ${hms(f.t)}${f.end != null ? ` → ${hms(f.end)}` : ""}</button>
-         <input class="flag-note" data-note="${i}" value="${esc(f.note || "")}" placeholder="note for Claude" maxlength="300">
-         <button class="btn tiny danger" data-unflag="${i}" title="delete flag">✕</button></div>`).join("")}</div>`
+         <div class="flag-row">
+           <button class="btn tiny" data-seek="${f.t}" data-seek-end="${f.end ?? ""}" data-sel="${i}">⚑ F${i + 1} · ${hms(f.t)}${f.end != null ? ` → ${hms(f.end)}` : ""}</button>
+           <input class="flag-note" data-note="${i}" value="${esc(f.note || "")}" placeholder="note for Claude" maxlength="300">
+           <select class="cc-select" data-presetsel="${i}" title="color-correction preset">
+             ${CC_PRESETS.map((p) => `<option value="${p}"${f.preset === p ? " selected" : ""}>${p || "no cc"}</option>`).join("")}
+           </select>
+           <button class="btn tiny primary" data-makememe="${i}" title="write memes/<id>.md from this flag and render it, right now">✂ MAKE MEME</button>
+           ${f.preset ? `<button class="btn tiny" data-capcut="${i}" title="cut this range and open it in CapCut too (optional, manual touch-up)">🎨 CAPCUT</button>` : ""}
+           <button class="btn tiny danger" data-unflag="${i}" title="delete flag">✕</button>
+         </div>
+         ${S.ccPreviewFor === i ? `<div class="cc-preview">${S.ccPreviewPair
+           ? `<div><span class="cc-label">before</span><video src="${file(S.ccPreviewPair.original)}" controls muted></video></div>
+              <div><span class="cc-label">${esc(f.preset)}</span><video src="${file(S.ccPreviewPair.corrected)}" controls muted></video></div>`
+           : `<div class="empty" style="padding:10px 0">cutting a preview…</div>`}</div>` : ""}
+         </div>`).join("")}</div>`
     : `<div class="empty" style="padding:14px 0">watch it and press F at anything funny: Claude and cuts will clip your flags</div>`;
+  renderTimeline();
+}
+async function ccPreview(i) {
+  const f = S.flags[i];
+  if (!f) return;
+  const key = S.open?.key || "";
+  if (!f.preset) {
+    S.ccPreviewFor = null;
+    S.ccPreviewPair = null;
+    return renderFlags();
+  }
+  S.ccPreviewFor = i;
+  S.ccPreviewPair = null;
+  renderFlags();
+  try {
+    const r = await fetch("/api/act", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ do: "cc-preview", key, text: JSON.stringify({ t: f.t, end: f.end, preset: f.preset }) }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { toast(j.error || r.statusText, true); S.ccPreviewFor = null; return renderFlags(); }
+    S.ccPreviewPair = JSON.parse(j.message);
+  } catch (e) {
+    toast(String(e), true);
+    S.ccPreviewFor = null;
+  }
+  renderFlags();
 }
 function addFlag() {
   const v = $("#player");
   if (!v) return;
   const t = v.currentTime;
   const note = $("#fnote").value.trim();
-  S.flags.push({ t, end: null, note });
+  const preset = $("#fpreset")?.value || "";
+  S.flags.push({ t, end: null, note, preset });
   S.flags.sort((a, b) => a.t - b.t);
   S.flagSel = S.flags.findIndex((f) => f.t === t);
   $("#fnote").value = "";
+  if ($("#fpreset")) $("#fpreset").value = "";
   SFX.play("arm");
   renderFlags();
   saveFlags();
   toast(`flagged ${hms(t)}`);
+  if (preset) ccPreview(S.flagSel);
 }
 function setFlagEnd() {
   const v = $("#player");
@@ -550,17 +656,59 @@ function wirePlayer() {
   v.dataset.wired = "1";
   const ph = () => {
     const p = $("#playhead");
-    if (p && v.duration) p.style.left = `${(100 * v.currentTime) / v.duration}%`;
+    if (p) p.style.left = `${Math.max(0, Math.min(100, tlPct(v.currentTime)))}%`;
+    if (S.previewUntil != null && v.currentTime >= S.previewUntil) {
+      v.pause();
+      S.previewUntil = null;
+    }
   };
   v.addEventListener("timeupdate", ph);
   v.addEventListener("loadedmetadata", () => (renderFlags(), ph()));
   $("#timeline").addEventListener("click", (e) => {
     const r = e.currentTarget.getBoundingClientRect();
-    if (v.duration) v.currentTime = ((e.clientX - r.left) / r.width) * v.duration;
+    S.previewUntil = null; // manual scrub: let it play on, don't cut it off mid-recording
+    const w = tlWindow();
+    if (v.duration) v.currentTime = w.start + ((e.clientX - r.left) / r.width) * w.dur;
+  });
+  const tl = $("#timeline");
+  tl.addEventListener("dragover", (e) => { e.preventDefault(); tl.classList.add("drop-ready"); });
+  tl.addEventListener("dragleave", () => tl.classList.remove("drop-ready"));
+  tl.addEventListener("drop", (e) => {
+    e.preventDefault();
+    tl.classList.remove("drop-ready");
+    const sound = e.dataTransfer.getData("text/trend-sound");
+    if (!sound || !v.duration) return;
+    const r = tl.getBoundingClientRect();
+    const w = tlWindow();
+    const t = Math.max(0, Math.min(v.duration, w.start + ((e.clientX - r.left) / r.width) * w.dur));
+    S.flags.push({ t, end: null, note: `sfx: ${sound.split("/").pop()}` });
+    S.flags.sort((a, b) => a.t - b.t);
+    S.flagSel = S.flags.findIndex((f) => f.t === t);
+    SFX.play("arm");
+    renderFlags();
+    saveFlags();
+    toast(`sfx ${sound.split("/").pop()} @ ${hms(t)}`);
+  });
+  $("#tl-zoom-toggle").addEventListener("click", () => {
+    const w = tlWindow();
+    if (w.zoomed) {
+      S.zoom = null;
+    } else {
+      const sel = S.flagSel != null ? S.flags[S.flagSel] : null;
+      if (sel && sel.end != null) S.zoom = { key: S.open.key, start: sel.t, end: sel.end };
+    }
+    SFX.play("click");
+    renderFlags();
   });
   $("#ov-flags").addEventListener("change", (e) => {
     const i = e.target.dataset.note;
     if (i != null && S.flags[i]) (S.flags[i].note = e.target.value.trim()), saveFlags();
+    const pi = e.target.dataset.presetsel;
+    if (pi != null && S.flags[pi]) {
+      S.flags[pi].preset = e.target.value;
+      saveFlags();
+      ccPreview(+pi);
+    }
   });
   renderFlags();
 }
@@ -670,6 +818,7 @@ function renderOverlayLive() {
       (m.status === "rendered" || m.status === "stale") && armBtn("meme-posted", "✓ MARK POSTED", "danger"),
       `<button class="btn" data-do="meme-edit">✎ EDIT FILE</button>`,
       m.video && `<button class="btn" data-reveal="${esc(m.video)}">⌕ REVEAL</button>`,
+      armBtn("meme-delete", "🗑 DELETE", "danger"),
     ];
   } else {
     const l = S.data.leets.find((x) => x.slug === key);
@@ -704,15 +853,42 @@ function renderOverlayLive() {
 }
 
 // ---------- events ----------
+document.addEventListener("dragstart", (e) => {
+  const item = e.target.closest("[data-trend]");
+  if (!item) return;
+  e.dataTransfer.setData("text/trend-sound", item.dataset.trend);
+  e.dataTransfer.effectAllowed = "copy";
+});
 document.addEventListener("click", async (e) => {
   if (e.target.closest("#lightbox")) return $("#lightbox").remove();
+  const play = e.target.closest("[data-playsound]");
+  if (play) return playSound(play.dataset.playsound);
   const seek = e.target.closest("[data-seek]");
   if (seek && $("#player")) {
     const v = $("#player");
-    v.currentTime = +seek.dataset.seek;
+    const start = +seek.dataset.seek;
+    v.currentTime = start;
+    // preview just this moment/flag instead of playing on into the rest of the recording
+    S.previewUntil = seek.dataset.seekEnd ? +seek.dataset.seekEnd : start + 6;
+    v.play();
     if (seek.dataset.sel != null) (S.flagSel = +seek.dataset.sel), renderFlags();
     v.scrollIntoView({ block: "nearest", behavior: "smooth" });
     return;
+  }
+  const makememe = e.target.closest("[data-makememe]");
+  if (makememe) {
+    const f = S.flags[+makememe.dataset.makememe];
+    if (!f) return;
+    const key = S.open?.key || "";
+    SFX.play("shoot");
+    return void act({ do: "meme-make", key, text: JSON.stringify({ t: f.t, end: f.end, note: f.note, preset: f.preset }) });
+  }
+  const capcut = e.target.closest("[data-capcut]");
+  if (capcut) {
+    const f = S.flags[+capcut.dataset.capcut];
+    if (!f) return;
+    const key = S.open?.key || "";
+    return void act({ do: "open-capcut", key, text: JSON.stringify({ t: f.t, end: f.end }) });
   }
   if (e.target.closest("[data-flag]")) return addFlag();
   if (e.target.closest("[data-flagend]")) return setFlagEnd();
@@ -720,6 +896,8 @@ document.addEventListener("click", async (e) => {
   if (unflag) {
     S.flags.splice(+unflag.dataset.unflag, 1);
     S.flagSel = null;
+    S.ccPreviewFor = null;
+    S.ccPreviewPair = null;
     SFX.play("close");
     renderFlags();
     return saveFlags();
@@ -785,7 +963,13 @@ document.addEventListener("click", async (e) => {
       return renderOverlayLive();
     }
     S.armed = null;
-    await act({ do: t.dataset.arm, key });
+    const ok = await act({ do: t.dataset.arm, key });
+    if (ok && t.dataset.arm === "meme-delete") {
+      closeOverlay();
+      S.tab = "clips";
+      store.set("tab", "clips");
+      return render();
+    }
     return renderOverlayLive();
   }
   if (t.hasAttribute("data-revise")) {

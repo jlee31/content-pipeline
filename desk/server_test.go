@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -220,6 +221,35 @@ func TestAppOnly(t *testing.T) {
 	}
 }
 
+func TestMemeDelete(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{"memes", "review", "videos/gta6"} {
+		os.MkdirAll(filepath.Join(root, d), 0o755)
+	}
+	os.WriteFile(filepath.Join(root, "memes", "bad-clip.md"), []byte("clip: videos/gta6/x.mp4\nstart: 0\nend: 8\n---\n"), 0o644)
+	os.WriteFile(filepath.Join(root, "review", "bad-clip.mp4"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(root, "review", "bad-clip.jpg"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(root, "review", "bad-clip.txt"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(root, "posted.txt"), []byte("bad-clip\nother-clip\n"), 0o644)
+
+	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
+	if _, err := s.act(action{Do: "meme-delete", Key: "bad-clip"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"memes/bad-clip.md", "review/bad-clip.mp4", "review/bad-clip.jpg", "review/bad-clip.txt"} {
+		if _, err := os.Stat(filepath.Join(root, p)); !os.IsNotExist(err) {
+			t.Errorf("%s should be gone, err=%v", p, err)
+		}
+	}
+	b, _ := os.ReadFile(filepath.Join(root, "posted.txt"))
+	if strings.Contains(string(b), "bad-clip") || !strings.Contains(string(b), "other-clip") {
+		t.Errorf("posted.txt = %q", b)
+	}
+	if _, err := s.act(action{Do: "meme-delete", Key: "bad-clip"}); err == nil {
+		t.Error("deleting a gone meme should error, not silently no-op")
+	}
+}
+
 func TestWriteFlagsCleansAndSorts(t *testing.T) {
 	root := t.TempDir()
 	bad, good := 5.0, 30.0
@@ -229,5 +259,166 @@ func TestWriteFlagsCleansAndSorts(t *testing.T) {
 	got := readFlags(root, "rec")
 	if len(got) != 2 || got[0].T != 10 || got[0].End != nil || got[1].Note != "flip" || *got[1].End != 30 {
 		t.Fatalf("flags = %+v", got)
+	}
+}
+
+func TestMemeMakeFromFlag(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "videos", "gta6"), 0o755)
+	os.MkdirAll(filepath.Join(root, "memes"), 0o755)
+	os.WriteFile(filepath.Join(root, "videos", "gta6", "test.mp4"), []byte("x"), 0o644)
+	// an sfx flag inside the chosen range (should fold into a beat line, offset from the clip's start)
+	// and the triggering flag itself, at 20-28, with a "punchy" preset.
+	writeFlags(root, "test", []Flag{{T: 22, Note: "sfx: vine-boom.mp3"}, {T: 20, End: f64(28), Note: "nice crash", Preset: "punchy"}})
+
+	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
+	msg, err := s.act(action{Do: "meme-make", Key: "videos/gta6/test.mp4",
+		Text: `{"t":20,"end":28,"note":"nice crash","preset":"punchy"}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(msg, "made ") {
+		t.Fatalf("message = %q", msg)
+	}
+	matches, _ := filepath.Glob(filepath.Join(root, "memes", "*.md"))
+	if len(matches) != 1 {
+		t.Fatalf("expected one meme file, got %v", matches)
+	}
+	b, _ := os.ReadFile(matches[0])
+	body := string(b)
+	for _, want := range []string{"cc: punchy", "clip: videos/gta6/test.mp4", "start: 20.00", "end: 28.00",
+		"caption: nice crash", "2.00 | sfx: vine-boom.mp3"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q in:\n%s", want, body)
+		}
+	}
+}
+
+func f64(v float64) *float64 { return &v }
+
+func TestMemeMakeNoEndUsesScanMoment(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "videos", "gta6"), 0o755)
+	os.MkdirAll(filepath.Join(root, "memes"), 0o755)
+	os.MkdirAll(filepath.Join(root, "work", "scan"), 0o755)
+	os.WriteFile(filepath.Join(root, "videos", "gta6", "test.mp4"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(root, "work", "scan", "test.json"), []byte(`{"moments":[{"start":37,"end":52}]}`), 0o644)
+
+	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
+	// a point flag at 40s, inside the 37-52 moment: end should come from the moment, not a flat +8/+15
+	if _, err := s.act(action{Do: "meme-make", Key: "videos/gta6/test.mp4", Text: `{"t":40,"note":"crash"}`}); err != nil {
+		t.Fatal(err)
+	}
+	// a point flag with no overlapping moment: falls back to a mid-range single-payoff length, not 8s flat
+	if _, err := s.act(action{Do: "meme-make", Key: "videos/gta6/test.mp4", Text: `{"t":200,"note":"crash2"}`}); err != nil {
+		t.Fatal(err)
+	}
+	matches, _ := filepath.Glob(filepath.Join(root, "memes", "*.md"))
+	if len(matches) != 2 {
+		t.Fatalf("expected two meme files, got %v", matches)
+	}
+	var all string
+	for _, m := range matches {
+		b, _ := os.ReadFile(m)
+		all += string(b)
+	}
+	if !strings.Contains(all, "end: 52.00") {
+		t.Errorf("expected end from the scanned moment (52), got:\n%s", all)
+	}
+	if !strings.Contains(all, "end: 215.00") {
+		t.Errorf("expected the +15s fallback (215), got:\n%s", all)
+	}
+}
+
+func TestWriteFlagsRoundTripsPreset(t *testing.T) {
+	root := t.TempDir()
+	if err := writeFlags(root, "rec", []Flag{{T: 5, Note: "needs grading", Preset: "warm"}, {T: 9, Note: "fine"},
+		{T: 12, Preset: "not-a-real-preset"}}); err != nil {
+		t.Fatal(err)
+	}
+	got := readFlags(root, "rec")
+	if len(got) != 3 || got[0].Preset != "warm" || got[1].Preset != "" || got[2].Preset != "" {
+		t.Fatalf("flags = %+v", got) // an unknown preset name gets dropped, not saved as-is
+	}
+	b, err := os.ReadFile(flagsPath(root, "rec"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"preset": "warm"`) {
+		t.Fatalf("expected preset:warm in saved JSON, got %s", b)
+	}
+}
+
+func TestFlagMigratesLegacyCCBool(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "work", "flags"), 0o755)
+	os.WriteFile(flagsPath(root, "rec"), []byte(`[{"t":5,"end":null,"note":"old flag","cc":true},{"t":9,"cc":false}]`), 0o644)
+	got := readFlags(root, "rec")
+	if len(got) != 2 || got[0].Preset != "natural" || got[1].Preset != "" {
+		t.Fatalf("flags = %+v", got)
+	}
+}
+
+// TestCCPresetsMatchPython guards the "the preview you saw is what gets published" guarantee: Go's
+// CCPresets (cc-preview) and storypipe/meme.py's CC_PRESETS (the final render) are two independently
+// maintained tables that must stay byte-identical, with nothing else enforcing that.
+func TestCCPresetsMatchPython(t *testing.T) {
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	py := filepath.Join(root, ".venv", "bin", "python")
+	if _, err := os.Stat(py); err != nil {
+		t.Skip("no .venv; run from a checkout with storypipe's venv set up")
+	}
+	cmd := exec.Command(py, "-c", "import sys; sys.path.insert(0, '.'); import json; from storypipe import meme; print(json.dumps(meme.CC_PRESETS))")
+	cmd.Dir = root
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("python failed: %v: %s", err, out)
+	}
+	var pyPresets map[string]string
+	if err := json.Unmarshal(out, &pyPresets); err != nil {
+		t.Fatalf("bad python output: %s", out)
+	}
+	if len(pyPresets) != len(CCPresets) {
+		t.Fatalf("Go has %d presets, Python has %d: %v vs %v", len(CCPresets), len(pyPresets), CCPresets, pyPresets)
+	}
+	for name, goFilter := range CCPresets {
+		if pyPresets[name] != goFilter {
+			t.Errorf("preset %q drifted: Go=%q Python=%q", name, goFilter, pyPresets[name])
+		}
+	}
+}
+
+func TestCCPreview(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "videos", "gta6"), 0o755)
+	src := filepath.Join(root, "videos", "gta6", "test.mp4")
+	gen := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=3:size=320x240:rate=10",
+		"-pix_fmt", "yuv420p", src)
+	if out, err := gen.CombinedOutput(); err != nil {
+		t.Skipf("couldn't make a test video: %v: %s", err, out)
+	}
+
+	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
+	msg, err := s.act(action{Do: "cc-preview", Key: "videos/gta6/test.mp4", Text: `{"t":0,"end":1,"preset":"punchy"}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct{ Original, Corrected string }
+	if err := json.Unmarshal([]byte(msg), &out); err != nil {
+		t.Fatalf("message not JSON: %q (%v)", msg, err)
+	}
+	for _, p := range []string{out.Original, out.Corrected} {
+		if p == "" || mtime(filepath.Join(root, p)) == 0 {
+			t.Errorf("missing preview file %q", p)
+		}
+	}
+	if _, err := s.act(action{Do: "cc-preview", Key: "videos/gta6/test.mp4", Text: `{"t":0,"end":1,"preset":"nope"}`}); err == nil {
+		t.Error("unknown preset should error")
 	}
 }

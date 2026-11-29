@@ -1,7 +1,7 @@
 # storypipe
 
 Turns Reddit stories into vertical short-form videos (TTS over gameplay, Reddit card, word-by-word captions)
-and GTA 6 gameplay into captioned meme clips. Goal: **views**. Retention is the metric. Every decision
+and GTA 6 gameplay into viral gameplay clips. Goal: **views**. Retention is the metric. Every decision
 serves "does the viewer keep watching?" but the two formats earn that differently:
 - **Reddit stories** retain through narrative buildup: escalating stakes, a hook that promises a payoff,
   holding the best line until late. The viewer stays because they want to know how it resolves.
@@ -140,6 +140,7 @@ title: <post text; defaults to the caption>
 ---
 1.5 | WAIT FOR IT         # optional punchline text at 1.5s (output time), shown 2s
 9-11 | NAILED IT          # or a start-end range
+6.2 | sfx:vine-boom.mp3   # mixes trending/vine-boom.mp3 in at 6.2s instead of drawing text
 ```
 
 5. `.venv/bin/python -m storypipe memes` renders every meme not in `review/` or `posted.txt` yet.
@@ -149,6 +150,22 @@ title: <post text; defaults to the caption>
 E = end of a range, optional note). They live in `work/flags/<stem>.json` (`storypipe/flags.py`). Flags beat scan
 moments: clip every flag (peek it first), use its note for the caption. `automemes <rec> --flags` / `cuts <rec> --flags`
 do only the flags; a flagged recording doesn't need a scan.
+
+**Trending sidebar:** the footage player in Storydesk's clips panel has a TRENDING sidebar listing sound
+bites from `trending/` (vine-boom.mp3, slap.mp3, etc; click ▶ to preview). Dragging one onto the timeline
+drops a hand flag noting which sound and when (`sfx: <file>`). Click a flag with an end set and hit
+"🔍 ZOOM TO FLAG" above the timeline first — it narrows the bar to just that flag's range so the drop
+lands on the right second instead of fighting a 30-minute-wide bar; "⤢ FULL VIEW" zooms back out.
+
+**Color correction:** each flag has a preset picker (`natural` / `punchy` / `warm` / none) instead of a
+plain marker. Picking one immediately cuts that range and shows a before/after preview right there in the
+flag list — `desk/server.go`'s `cc-preview` action, `desk/clips.go`'s `CCPresets` for the ffmpeg filters.
+The chosen preset is stored as `preset: "<name>"` in `work/flags/<stem>.json` (old `cc: true` flags from
+before presets existed are read as `preset: "natural"` automatically). "✂ MAKE MEME" bakes the preset into
+the final render as a `cc: <preset>` key in the generated `.md` (see the format above; `storypipe/meme.py`'s
+`CC_PRESETS` applies the matching filter at render time — keep both tables in sync if you add a preset).
+A flagged moment still has an optional "🎨 CAPCUT" button for a manual touch-up on top, but it's no longer
+required.
 
 **Captions:** a relatable setup the clip "answers", lowercase, under ~15 words. Formats that work:
 "me when…", "POV: …", "when the … says …", "nobody: / me: …", "my … after …". The joke is the
