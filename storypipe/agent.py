@@ -6,7 +6,7 @@ import re
 import subprocess
 import time
 
-from storypipe import llm
+from storypipe import fetch, llm, trending
 from storypipe.config import ROOT
 
 # Headless runs can't answer permission prompts, so the agent gets exactly the tools the workflow needs.
@@ -57,6 +57,9 @@ writing it: a point flag marks the payoff (peek roughly 10s before to 5s after, 
 clip the user wants (keep its start/end unless it breaks the 8-20s rule). Use the note for the caption idea.
 {flags}"""
 FLAGS_ONLY = "Clip ONLY the flagged moments; ignore the scan's other moments."
+TRENDING = """The user noted these TikTok sounds/hashtag/clip ideas they've seen trending; use them as
+inspiration for captions or which moments to prioritize, when they fit a payoff you already picked:
+{context}"""
 
 
 def memes(cfg, video, use=None, only_flags=False):
@@ -65,6 +68,7 @@ def memes(cfg, video, use=None, only_flags=False):
     Transcript: work/agent/memes-<stem>.log."""
     from pathlib import Path
     from storypipe import flags as flagmod
+    trending.remind_if_stale()
     video = Path(video)
     scanned = (cfg["work_dir"] / "scan" / f"{video.stem}.json").exists()
     marked = flagmod.load(cfg, video)
@@ -73,6 +77,9 @@ def memes(cfg, video, use=None, only_flags=False):
     if not scanned and not marked:
         raise SystemExit(f"{video.name} isn't scanned or flagged yet: run `scan` on it, or flag moments in Storydesk")
     parts = [SCANNED.format(stem=video.stem)] if scanned and not only_flags else []
+    context = trending.manual_context()
+    if context:
+        parts.append(TRENDING.format(context=context))
     if marked:
         parts.append(FLAGGED.format(flags=flagmod.describe(marked)))
         if only_flags or not scanned:
@@ -106,11 +113,17 @@ def memes(cfg, video, use=None, only_flags=False):
 
 
 def pending(cfg):
-    """Stories with no script yet (scripts/<stem>.md or <stem>-*.md)."""
+    """Stories with no script yet (scripts/<stem>.md or <stem>-*.md), excluding ones fetch scored below
+    auto.min_score. A story with no recorded score (added via `add`/`--text` rather than `fetch`) is
+    always included."""
     scripts = {p.name for p in cfg["scripts_dir"].glob("*.md")}
+    min_score = (cfg.get("auto") or {}).get("min_score", 0)
     out = []
     for s in sorted(cfg["stories_dir"].glob("*.md")):
         if f"{s.stem}.md" in scripts or any(n.startswith(f"{s.stem}-") for n in scripts):
+            continue
+        score = fetch.score_for(cfg, s.stem)
+        if score is not None and score < min_score:
             continue
         out.append(s)
     return out

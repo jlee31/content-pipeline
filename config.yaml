@@ -31,6 +31,12 @@ memes:
   beat_size: 120
   loudness: -14         # LUFS for the game audio
 
+# Trending-hashtag feedback for GTA memes (issue #3): a YouTube search surfaces currently-trending
+# hashtags in the GTA-clips niche; merged into meme captions on top of `memes.tags` above, never
+# replacing them. See README's "Trending hashtags" section for the manual TikTok-ideas file.
+trending:
+  max_tags: 8           # at most this many extra trending tags get appended, on top of memes.tags
+
 # Raw posts go in stories/. Rewritten 45-70s scripts go in scripts/ (format in CLAUDE.md).
 # `python -m storypipe batch` renders every script in scripts_dir that isn't in review/ yet.
 stories_dir: stories
@@ -73,7 +79,7 @@ video:
   width: 1080
   height: 1920
   fps: 30
-  crf: 20
+  crf: 18
 
 captions:
   font: /System/Library/Fonts/Supplemental/Arial Black.ttf
@@ -129,6 +135,8 @@ fetch:                      # `fetch [n]`: top Reddit self-posts -> stories/<MMD
 
 auto:                       # `auto [n]`: headless Claude Code writes + renders each story without a script
   timeout_min: 30           # per story
+  min_score: 5.0            # skip stories fetch scored below this; a story with no recorded score (added
+                            # via `add`/`--text`) is always eligible
   # model: claude-sonnet-5-5   # default: your Claude Code default model
 
 # Which LLM runs the headless agents. claude = your Claude Code login (flat subscription): ALWAYS the first choice.
@@ -140,12 +148,15 @@ agents:
   provider: claude          # default for every task
   # auto: openrouter
   # leet: openrouter:z-ai/glm-5.3
-  # automemes needs a model that can see images (frame sheets); keep it on claude unless yours does
+  automemes: openrouter:google/gemini-2.5-flash  # easy/repetitive (clip flagging): OpenRouter first, not a Claude fallback.
+                                                  # Needs vision for frame sheets; gemini-2.5-flash is cheap and handles it.
   openrouter:
     model: z-ai/glm-5.3     # default OpenRouter model (ids at openrouter.ai/models)
     max_output_tokens: 16000  # per reply; OpenRouter needs credit for this much up front
 
-publish:                    # `upload <id ...> [--yt] [--tt] [--at 2026-11-20T18:00:00Z]`
+publish:                    # `upload <id ...> [--yt] [--tt] [--at 2026-11-20T18:00:00Z]` | `schedule`
+  daily_cap: 10              # `schedule`: at most this many stories get a YouTube publishAt slot per day
+  window: ["09:00", "21:00"] # `schedule`: slots are spaced evenly across this window (local/UTC per the host)
   youtube:
     privacy: private        # public | unlisted | private. Unverified API apps are forced private by Google anyway.
     category: "22"          # 22 People & Blogs, 24 Entertainment

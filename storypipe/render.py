@@ -18,7 +18,7 @@ def build_cmd(cfg, d, out):
     card_end = words["title_end"]
 
     graph = [
-        f"[0:v]crop=ih*{W}/{H}:ih,scale={W}:{H}:flags=lanczos,fps={v['fps']},setsar=1[bg]",
+        f"[0:v]crop=ih*{W}/{H}:ih,scale={W}:{H}:flags=lanczos,unsharp=5:5:0.5,fps={v['fps']},setsar=1[bg]",
         f"[1:v]fps={v['fps']},format=rgba[cap]",
         "[bg][cap]overlay=0:%d:eof_action=pass[withcap]" % cap_y,
         f"[withcap][2:v]overlay=(W-w)/2:(H-h)/2-80:enable='lt(t,{card_end})'[v]",
@@ -43,7 +43,7 @@ def build_cmd(cfg, d, out):
         *music_in,
         "-filter_complex", ";".join(graph),
         "-map", "[v]", "-map", audio_out,
-        "-c:v", "libx264", "-preset", "medium", "-crf", str(v["crf"]), "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", "-preset", "slow", "-crf", str(v["crf"]), "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
         "-t", f"{dur:.3f}", "-movflags", "+faststart",
         str(out),

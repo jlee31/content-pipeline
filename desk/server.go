@@ -270,7 +270,7 @@ func (s *server) board() map[string]any {
 		memes = []Meme{}
 	}
 	return map[string]any{"root": s.root, "pid": os.Getpid(), "stories": stories, "leets": leets, "jobs": jobs,
-		"memes": memes, "footage": scanFootage(s.root, memes), "llm": s.llmSwitch(),
+		"memes": memes, "footage": scanFootage(s.root, memes), "trending": scanTrending(s.root), "llm": s.llmSwitch(),
 		"now": time.Now()}
 }
 
@@ -537,6 +537,141 @@ func (s *server) act(a action) (string, error) {
 		}
 		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
 		return "", writeFlags(s.root, stem, flags)
+	case "meme-make": // turn one hand flag into memes/<id>.md, no Claude needed, and start rendering it
+		f, err := footage()
+		if err != nil {
+			return "", err
+		}
+		var in struct {
+			T, End float64
+			Note   string
+			Preset string
+		}
+		if err := json.Unmarshal([]byte(a.Text), &in); err != nil {
+			return "", fmt.Errorf("bad meme-make: %v", err)
+		}
+		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
+		if in.End <= in.T {
+			if end, ok := scanMomentEnd(s.root, stem, in.T); ok && end > in.T {
+				in.End = end // the scan already found this moment's natural payoff window; use it
+			} else {
+				in.End = in.T + 15 // no end set and no matching moment: a mid-range single-payoff clip (8-20s)
+			}
+		}
+		note := strings.TrimSpace(in.Note)
+		caption, sfx, preset := "", []Flag{}, in.Preset
+		if strings.HasPrefix(strings.ToLower(note), "sfx:") {
+			sfx = append(sfx, Flag{T: in.T, Note: note})
+		} else {
+			caption = note
+		}
+		for _, other := range readFlags(s.root, stem) { // pull in any other sfx/preset flags inside this clip's range
+			if other.T == in.T && other.Note == in.Note {
+				continue
+			}
+			if other.T < in.T || other.T >= in.End {
+				continue
+			}
+			if strings.HasPrefix(strings.ToLower(strings.TrimSpace(other.Note)), "sfx:") {
+				sfx = append(sfx, other)
+			}
+			if preset == "" {
+				preset = other.Preset
+			}
+		}
+		id := uniqueMemeID(s.root, fmt.Sprintf("%s-%d", slugify(stem), int(in.T)))
+		path := filepath.Join(s.root, "memes", id+".md")
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(path, []byte(memeMarkdown(f, in.T, in.End, caption, preset, sfx)), 0o644); err != nil {
+			return "", err
+		}
+		s.storypipe("render "+id, id, "memes", "meme", "memes/"+id+".md")
+		return "made " + id + ", rendering it now", nil
+	case "cc-preview": // instant color-correction preview: cut [t,end) plain and with the chosen preset
+		f, err := footage()
+		if err != nil {
+			return "", err
+		}
+		var in struct {
+			T, End float64
+			Preset string
+		}
+		if err := json.Unmarshal([]byte(a.Text), &in); err != nil {
+			return "", fmt.Errorf("bad cc-preview: %v", err)
+		}
+		filter, ok := CCPresets[in.Preset]
+		if !ok {
+			return "", fmt.Errorf("unknown preset %q", in.Preset)
+		}
+		if in.End <= in.T {
+			in.End = in.T + 8
+		}
+		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
+		dir := filepath.Join(s.root, "work", "cc-preview")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return "", err
+		}
+		// both endpoints in the cache key: re-picking a preset after the range changed (e.g. after
+		// zooming/re-flagging) must not serve a stale preview cut from the old range.
+		base := fmt.Sprintf("%s_%d-%d", slugify(stem), int(in.T*100), int(in.End*100))
+		orig := filepath.Join(dir, base+"_orig.mp4")
+		corrected := filepath.Join(dir, base+"_"+in.Preset+".mp4")
+		cut := func(dest string, vf string) error {
+			if mtime(dest) != 0 {
+				return nil
+			}
+			args := []string{"-v", "error", "-y", "-ss", fmt.Sprintf("%.2f", in.T), "-i", filepath.Join(s.root, f),
+				"-t", fmt.Sprintf("%.2f", in.End-in.T)}
+			if vf != "" {
+				args = append(args, "-vf", vf)
+			}
+			args = append(args, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+				"-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", dest)
+			if out, err := exec.Command("ffmpeg", args...).CombinedOutput(); err != nil {
+				return fmt.Errorf("cut failed: %v: %s", err, out)
+			}
+			return nil
+		}
+		if err := cut(orig, ""); err != nil {
+			return "", err
+		}
+		if err := cut(corrected, filter); err != nil {
+			return "", err
+		}
+		b, _ := json.Marshal(map[string]string{"original": s.rel(orig), "corrected": s.rel(corrected)})
+		return string(b), nil
+	case "open-capcut": // cut [t, end) out for the user to grade in CapCut by hand (optional, manual touch-up)
+		f, err := footage()
+		if err != nil {
+			return "", err
+		}
+		var in struct{ T, End float64 }
+		if err := json.Unmarshal([]byte(a.Text), &in); err != nil {
+			return "", fmt.Errorf("bad open-capcut: %v", err)
+		}
+		if in.End <= in.T {
+			in.End = in.T + 8
+		}
+		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
+		dest := filepath.Join(s.root, "cuts", stem, fmt.Sprintf("cc_%d.mp4", int(in.T)))
+		if mtime(dest) == 0 {
+			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+				return "", err
+			}
+			cmd := exec.Command("ffmpeg", "-v", "error", "-y", "-ss", fmt.Sprintf("%.2f", in.T), "-i", filepath.Join(s.root, f),
+				"-t", fmt.Sprintf("%.2f", in.End-in.T), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+				"-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", dest)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				return "", fmt.Errorf("cut failed: %v: %s", err, out)
+			}
+		}
+		if err := exec.Command("open", "-a", "CapCut", dest).Start(); err != nil {
+			exec.Command("open", "-R", dest).Run()
+			return "CapCut isn't installed as \"CapCut\"; revealed the cut clip in Finder instead", nil
+		}
+		return "opened in CapCut: " + filepath.Base(dest), nil
 	case "scan", "cuts", "automemes", "cuts-flags", "automemes-flags":
 		f, err := footage()
 		if err != nil {
@@ -597,6 +732,36 @@ func (s *server) act(a action) (string, error) {
 			return "", err
 		}
 		return "opened " + meme.File, openEditor(filepath.Join(s.root, meme.File))
+	case "meme-delete": // didn't like the result: remove the source .md and any rendered review files
+		if err := needMeme(); err != nil {
+			return "", err
+		}
+		if err := plainID(meme.ID); err != nil {
+			return "", err
+		}
+		if s.keyBusy(meme.ID) {
+			return "", fmt.Errorf("%s is still running", meme.ID)
+		}
+		for _, p := range []string{
+			filepath.Join(s.root, meme.File),
+			filepath.Join(s.root, "review", meme.ID+".mp4"),
+			filepath.Join(s.root, "review", meme.ID+".jpg"),
+			filepath.Join(s.root, "review", meme.ID+".txt"),
+		} {
+			if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+				return "", err
+			}
+		}
+		if b, err := os.ReadFile(filepath.Join(s.root, "posted.txt")); err == nil {
+			var kept []string
+			for _, id := range strings.Fields(string(b)) {
+				if id != meme.ID {
+					kept = append(kept, id)
+				}
+			}
+			os.WriteFile(filepath.Join(s.root, "posted.txt"), []byte(strings.Join(kept, "\n")+"\n"), 0o644)
+		}
+		return "deleted " + meme.ID, nil
 	case "reveal":
 		if p := s.safe(a.Key); p != "" {
 			return "", exec.Command("open", "-R", p).Run()
@@ -747,7 +912,9 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("/file/", func(w http.ResponseWriter, r *http.Request) {
 		rel := strings.TrimPrefix(r.URL.Path, "/file/")
 		ok := strings.HasPrefix(rel, "review/") || strings.HasPrefix(rel, "work/scan/") || strings.HasPrefix(rel, "cuts/") ||
+			strings.HasPrefix(rel, "work/cc-preview/") || // instant before/after color-correction preview
 			(strings.HasPrefix(rel, "videos/") && videoExtRe.MatchString(rel)) || // the clips player
+			(strings.HasPrefix(rel, "trending/") && soundExtRe.MatchString(rel)) || // trending sidebar previews
 			(strings.HasPrefix(rel, "animations/") && strings.Contains(rel, "/output/"))
 		p := s.safe(rel)
 		if !ok || p == "" {

@@ -1,5 +1,5 @@
-"""Stage 4: pick a random footage segment the length of the narration, plus an optional
-music track -> bg.json.
+"""Stage 4: pick a footage segment the length of the narration (random file, but a livelier/higher-motion
+start time when the file is scanned), plus an optional music track -> bg.json.
 The cut itself happens in render, so this stage is instant and re-rollable."""
 import json
 import random
@@ -49,9 +49,9 @@ def run(cfg, d):
     if not candidates:
         raise SystemExit(f"no footage file in pool '{pool}' is longer than the narration ({need:.0f}s)")
     f, dur = random.choice(candidates)
-    # scanned recordings: avoid pause menus / loading screens
+    # scanned recordings: avoid pause menus / loading screens, and prefer livelier (higher-motion) stretches
     data = scan.load(cfg, f)
-    start = (data and scan.live_window(data, need, random)) or round(random.uniform(5, dur - need - 5), 2)
+    start = (data and scan.best_window(cfg, f, data, need, random)) or round(random.uniform(5, dur - need - 5), 2)
     music = pick_music(cfg)
     write_json(d / "bg.json", {"file": str(f), "start": start, "duration": need, "music": music})
     print(f"background: {f.name} @ {start:.1f}s for {need:.1f}s")

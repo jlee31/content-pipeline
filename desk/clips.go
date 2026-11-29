@@ -2,9 +2,11 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,14 +30,86 @@ type Footage struct {
 	Modified int64            `json:"modified"`
 }
 
+// CCPresets maps a color-correction preset name to the ffmpeg video filter it applies. Keep in sync with
+// storypipe/meme.py's CC_PRESETS -- Go uses these for the instant cc-preview cut, Python bakes the same
+// filter into the final meme render.
+var CCPresets = map[string]string{
+	"natural": "eq=contrast=1.08:brightness=0.02:saturation=1.05",
+	"punchy":  "eq=contrast=1.2:saturation=1.3:gamma=0.95",
+	"warm":    "eq=contrast=1.1:saturation=1.15,colorbalance=rs=0.08:gs=0.02:bs=-0.08",
+}
+
 // Flag is a moment the person marked in the player: work/flags/<stem>.json (storypipe/flags.py reads it).
 type Flag struct {
-	T    float64  `json:"t"`
-	End  *float64 `json:"end"`
-	Note string   `json:"note"`
+	T      float64  `json:"t"`
+	End    *float64 `json:"end"`
+	Note   string   `json:"note"`
+	Preset string   `json:"preset,omitempty"` // "", "natural", "punchy", "warm": bake this color correction in at render
+}
+
+// UnmarshalJSON reads the old `"cc": true/false` field (pre-preset flags) as the "natural" preset, so
+// existing work/flags/<stem>.json files from before presets existed keep working without a manual edit.
+func (f *Flag) UnmarshalJSON(b []byte) error {
+	type alias Flag
+	aux := struct {
+		CC *bool `json:"cc"`
+		*alias
+	}{alias: (*alias)(f)}
+	if err := json.Unmarshal(b, &aux); err != nil {
+		return err
+	}
+	if aux.CC != nil && *aux.CC && f.Preset == "" {
+		f.Preset = "natural"
+	}
+	return nil
 }
 
 func flagsPath(root, stem string) string { return filepath.Join(root, "work", "flags", stem+".json") }
+
+// scanMomentEnd: if t falls inside (or just before) a moment the scan already found, use that moment's own
+// end instead of a flat fallback -- the scan already picked a natural payoff window, no need to guess again.
+func scanMomentEnd(root, stem string, t float64) (float64, bool) {
+	var sc struct {
+		Moments []struct{ Start, End float64 } `json:"moments"`
+	}
+	b, err := os.ReadFile(filepath.Join(root, "work", "scan", stem+".json"))
+	if err != nil || json.Unmarshal(b, &sc) != nil {
+		return 0, false
+	}
+	for _, m := range sc.Moments {
+		if t >= m.Start-2 && t <= m.End {
+			return m.End, true
+		}
+	}
+	return 0, false
+}
+
+// uniqueMemeID picks memes/<base>.md, or <base>-2, <base>-3, ... if it's taken.
+func uniqueMemeID(root, base string) string {
+	id := base
+	for i := 2; ; i++ {
+		if _, err := os.Stat(filepath.Join(root, "memes", id+".md")); err != nil {
+			return id
+		}
+		id = fmt.Sprintf("%s-%d", base, i)
+	}
+}
+
+// memeMarkdown builds a memes/<id>.md body (storypipe/meme.py's format) for a flag turned into a clip
+// straight from the Storydesk UI: sfx lines come from any sfx-noted flags that fall inside [start, end).
+// preset, if set, bakes that color-correction look into the final render (storypipe/meme.py's "cc:" key).
+func memeMarkdown(clipRel string, start, end float64, caption, preset string, sfx []Flag) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "clip: %s\nstart: %.2f\nend: %.2f\ncaption: %s\n", clipRel, start, end, caption)
+	if preset != "" {
+		fmt.Fprintf(&b, "cc: %s\n", preset)
+	}
+	b.WriteString("---\n")
+	for _, f := range sfx {
+		fmt.Fprintf(&b, "%.2f | %s\n", f.T-start, strings.TrimSpace(f.Note))
+	}
+	return b.String()
+}
 
 func readFlags(root, stem string) []Flag {
 	out := []Flag{}
@@ -62,6 +136,9 @@ func writeFlags(root, stem string, flags []Flag) error {
 			f.Note = f.Note[:300]
 		}
 		f.Note = strings.TrimSpace(f.Note)
+		if _, ok := CCPresets[f.Preset]; !ok {
+			f.Preset = ""
+		}
 		clean = append(clean, f)
 	}
 	sort.Slice(clean, func(i, j int) bool { return clean[i].T < clean[j].T })
@@ -71,6 +148,28 @@ func writeFlags(root, stem string, flags []Flag) error {
 	}
 	b, _ := json.MarshalIndent(clean, "", "  ")
 	return os.WriteFile(p, append(b, '\n'), 0o644)
+}
+
+// TrendingSound is a sound bite in trending/ (vine-boom.mp3, etc.) the person can drag onto a
+// footage timeline to mark "put this sound here" for the meme they write next.
+type TrendingSound struct {
+	Name string `json:"name"` // display name, e.g. "vine boom"
+	File string `json:"file"` // root-relative path, e.g. "trending/vine-boom.mp3"
+}
+
+var soundExtRe = regexp.MustCompile(`(?i)\.(mp3|wav|m4a|ogg)$`)
+
+func scanTrending(root string) []TrendingSound {
+	out := []TrendingSound{}
+	for _, n := range names(filepath.Join(root, "trending")) {
+		if !soundExtRe.MatchString(n) {
+			continue
+		}
+		stem := strings.TrimSuffix(n, filepath.Ext(n))
+		out = append(out, TrendingSound{Name: strings.ReplaceAll(stem, "-", " "), File: "trending/" + n})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
 }
 
 type Meme struct {

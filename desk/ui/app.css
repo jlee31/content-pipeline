@@ -307,6 +307,17 @@ textarea:focus, .field input:focus { border-color: var(--ac); box-shadow: var(--
 .toast.hot { border-color: var(--ac2); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+/* footage player: main column + trending sidebar */
+.panel-body.split { grid-template-columns: minmax(0, 1fr) 220px; align-items: start; }
+@media (max-width: 800px) { .panel-body.split { grid-template-columns: 1fr; } }
+.col-side { position: sticky; top: 0; }
+.trending { display: flex; flex-direction: column; gap: 6px; }
+.trend-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r); background: var(--b0); cursor: grab; font: 500 11.5px/1.3 var(--ui); color: var(--body); }
+.trend-item:hover { border-color: var(--ac); }
+.trend-item:active { cursor: grabbing; }
+.trend-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timeline.drop-ready { outline: 2px dashed var(--ac); outline-offset: 2px; }
+
 /* footage moments */
 .moments { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
 .moment { display: block; cursor: zoom-in; color: inherit; border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; background: var(--b0); transition: border-color 120ms var(--ease), transform 120ms var(--ease); }
@@ -329,12 +340,21 @@ textarea:focus, .field input:focus { border-color: var(--ac); box-shadow: var(--
 .flag-controls input, .flag-note { flex: 1 1 220px; min-width: 0; background: var(--b0); border: 1px solid var(--border); border-radius: 4px; color: var(--fg); font: 500 12px/1 var(--ui); padding: 8px 10px; outline: none; }
 .flag-controls input:focus, .flag-note:focus { border-color: var(--ac); }
 .flag-controls .keys { font: 400 10px/1.4 var(--mono); color: var(--muted); flex-basis: 100%; }
+.cc-select { background: var(--b0); border: 1px solid var(--border); border-radius: 4px; color: var(--fg); font: 500 11px/1 var(--ui); padding: 6px 7px; outline: none; }
 #ov-flags { margin-top: 14px; }
 .flags { display: grid; gap: 6px; }
-.flag { display: flex; gap: 6px; align-items: center; }
-.flag.sel .btn:first-child { border-color: var(--warn); color: var(--warn); }
+.flag { display: grid; gap: 6px; }
+.flag-row { display: flex; gap: 6px; align-items: center; }
+.flag.sel .flag-row .btn:first-child { border-color: var(--warn); color: var(--warn); }
 .btn.tiny { padding: 4px 7px; font-size: 10px; flex: none; }
 .moment-meta .btn.tiny { margin-right: 4px; }
+.cc-preview { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 6px 0 2px 28px; }
+.cc-preview video { width: 100%; border-radius: var(--r); background: #000; display: block; }
+.cc-preview .cc-label { display: block; font: 600 10px/1.6 var(--ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+
+/* timeline zoom bar: zooming narrows the bar to the selected flag's range for precise sound-dragging */
+.tl-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.tl-zoom-label { font: 500 10.5px/1 var(--mono); color: var(--muted); }
 
 /* LLM switch: OpenRouter is the backup layer, so make it obvious when it's on */
 .theme-btn.backup { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }

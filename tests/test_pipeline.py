@@ -165,6 +165,37 @@ def test_live_window_avoids_dead_stretch():
     assert scan.live_window({"duration": 200, "dead": list(range(200))}, 40, random.Random(0)) is None
 
 
+def test_best_window_prefers_high_motion_stretch(tmp_path):
+    import random
+
+    import numpy as np
+
+    from storypipe import scan
+    cfg = {"work_dir": tmp_path}
+    video = tmp_path / "rec.mkv"
+    video.write_bytes(b"\0")
+    motion = np.concatenate([np.full(100, 1.0), np.full(100, 10.0)])  # first half calm, second half busy
+    np.savez_compressed(scan.signals_path(cfg, video), motion=motion, bright=np.full(200, 50.0), loud=np.full(200, -20.0))
+    data = {"duration": 200, "dead": []}
+
+    for seed in range(5):
+        start = scan.best_window(cfg, video, data, 40, random.Random(seed))
+        assert start is not None
+        assert motion[int(start): int(start) + 40].mean() > 5  # lands in the busy half, not the calm one
+
+
+def test_best_window_falls_back_without_signals(tmp_path):
+    import random
+
+    from storypipe import scan
+    cfg = {"work_dir": tmp_path}
+    video = tmp_path / "rec.mkv"
+    video.write_bytes(b"\0")
+    data = {"duration": 200, "dead": list(range(0, 150))}
+    start = scan.best_window(cfg, video, data, 40, random.Random(0))
+    assert start is not None and start >= 149  # same dead-avoidance guarantee as live_window
+
+
 def test_meme_parse(tmp_path):
     from storypipe import meme
     f = tmp_path / "jet.md"
@@ -176,6 +207,19 @@ def test_meme_parse(tmp_path):
     # first beat is cut off by the second; second is capped at the video end
     assert m["beats"] == [(2.0, 3.0, "WAIT FOR IT"), (3.0, 7.0, "BRO")]
     assert meme.seconds("1:02:03") == 3723
+
+
+def test_meme_post_text_merges_trending_tags_up_to_cap(tmp_path, monkeypatch):
+    from storypipe import meme, trending
+    monkeypatch.setattr(trending, "youtube_trending",
+                         lambda cfg, niche: ["#funny", "#fail", "#police", "#chase", "#viral", "#meme", "#clip", "#epic", "#extra"])
+    cfg = {**CFG, "memes": {**CFG["memes"], "tags": "#gta6 #gta #gtavi #gaming #fyp"}}
+    text = meme.post_text(cfg, {"title": "when the cop says pull over"}, None)
+    lines = text.strip().split("\n\n")
+    tags = lines[1].split()
+    assert tags[:5] == ["#gta6", "#gta", "#gtavi", "#gaming", "#fyp"]
+    assert len(tags) == 5 + 8  # cap adds 8 more on top of the static ones, "#extra" dropped
+    assert "#extra" not in tags
 
 
 def test_meme_cmd_fit_with_beats_and_game_audio(tmp_path):
