@@ -4,16 +4,24 @@
     start: 12:31.5
     end: 12:44
     caption: when the cop says pull over but you just stole a jet
-    layout: fit        # fit (default): gameplay band over a blurred copy | crop: full-screen center crop
-    zoom: 1.2          # fit only: >1 crops the sides so the gameplay is bigger
+    layout: fit        # fit (default): gameplay fills frame below the caption | crop: full-screen center crop |
+                       #   half: gameplay fills the top half, a reaction image fills the bottom half
+    zoom: 1.2          # fit/half only: >1 crops the sides so the gameplay is bigger
+    image: shocked.jpg # half only: reaction image from images/, fills the bottom half
     speed: 1           # 0.5-2
     audio: game        # game (default) | music | both
     title: post text (defaults to the caption)
     ---
     3.5 | WAIT FOR IT          # punchline text over the clip at 3.5s (output time) for 2s
     8-10 | BRO WHAT            # ...or from 8s to 10s
+    6.2 | sfx:vine-boom.mp3    # mixes trending/vine-boom.mp3 in at 6.2s instead of drawing text
+    cc: punchy         # optional: bakes a color-correction preset (natural | punchy | warm) into the render
 
-The caption is drawn black-on-white above the gameplay (classic meme layout)."""
+The caption is drawn black-on-white above the gameplay (classic meme layout). sfx beats come from
+Storydesk's trending sidebar (desk/ui/app.js): dragging a sound onto a footage timeline there writes
+a hand flag noting which sound and when; copy that into an `sfx:<file>` beat line to actually mix it in.
+cc comes from Storydesk's per-flag color-correction preset picker, which also lets you preview it instantly
+before committing (desk/server.go's cc-preview action) -- CapCut by hand is still available as a fallback."""
 import shutil
 import subprocess
 from pathlib import Path
@@ -26,9 +34,17 @@ from storypipe.clean import human
 from storypipe.config import ROOT, done
 from storypipe.render import thumbnail
 
-KEYS = {"clip", "start", "end", "caption", "layout", "zoom", "speed", "audio", "title"}
+KEYS = {"clip", "start", "end", "caption", "layout", "zoom", "image", "speed", "audio", "title", "cc"}
 BEAT_HOLD = 2.0
 PAD = 44
+
+# Keep in sync with desk/clips.go's CCPresets -- Go uses these for the instant cc-preview cut in Storydesk,
+# this applies the same filter to the final render so the preview you saw is what actually gets published.
+CC_PRESETS = {
+    "natural": "eq=contrast=1.08:brightness=0.02:saturation=1.05",
+    "punchy": "eq=contrast=1.2:saturation=1.3:gamma=0.95",
+    "warm": "eq=contrast=1.1:saturation=1.15,colorbalance=rs=0.08:gs=0.02:bs=-0.08",
+}
 
 
 def seconds(text):
@@ -58,24 +74,44 @@ def parse(path):
         "caption": human(f.get("caption", "")),
         "layout": f.get("layout", "fit").lower(),
         "zoom": float(f.get("zoom", 1)),
+        "image": (ROOT / "images" / f["image"]) if f.get("image") else None,
         "speed": float(f.get("speed", 1)),
         "audio": f.get("audio", "game").lower(),
         "title": human(f.get("title") or f.get("caption", "")),
+        "cc": f.get("cc", "").strip().lower(),
         "beats": [],
+        "sfx": [],
     }
+    if meme["cc"] and meme["cc"] not in CC_PRESETS:
+        raise SystemExit(f"{path}: unknown cc preset {meme['cc']!r}; one of {', '.join(CC_PRESETS)}")
+    if meme["layout"] == "half":
+        if not meme["image"]:
+            raise SystemExit(f"{path}: layout 'half' requires an image: field")
+        if not meme["image"].exists():
+            raise SystemExit(f"{path}: image not found: {meme['image']}")
     if meme["end"] <= meme["start"]:
         raise SystemExit(f"{path}: end must be after start")
     if not 0.5 <= meme["speed"] <= 2:
         raise SystemExit(f"{path}: speed must be 0.5-2")
+    beats = []
     for line in body.splitlines():
         when, bar, text = line.partition("|")
-        if not bar or not text.strip():
+        text = text.split("  #")[0].strip()
+        if not bar or not text:
             continue
         a, _, b = when.strip().partition("-")
-        meme["beats"].append((seconds(a), seconds(b) if b else None, human(text.split("  #")[0].strip())))
+        t = seconds(a)
+        if text.lower().startswith("sfx:"):
+            name = text[4:].strip()
+            sound = ROOT / "trending" / name
+            if not sound.exists():
+                raise SystemExit(f"{path}: sfx sound not found: {sound}")
+            meme["sfx"].append((t, sound))
+        else:
+            beats.append((t, seconds(b) if b else None, human(text)))
     meme["duration"] = (meme["end"] - meme["start"]) / meme["speed"]
     # a beat lasts until its end, the next beat, or BEAT_HOLD seconds
-    beats = sorted(meme["beats"])
+    beats = sorted(beats)
     meme["beats"] = [(a, min(b or a + BEAT_HOLD, beats[i + 1][0] if i + 1 < len(beats) else 1e9,
                              meme["duration"]), t) for i, (a, b, t) in enumerate(beats)]
     return meme
@@ -93,13 +129,17 @@ def wrap(draw, text, font, max_w):
     return lines + [line] if line else lines
 
 
+FIT_TOP = 0.16  # fit layout: fraction of the frame reserved above the gameplay for the caption
+
 def geometry(cfg, meme, src_w, src_h):
     """(gameplay height, gameplay top y) on the output canvas."""
     W, H = cfg["video"]["width"], cfg["video"]["height"]
     if meme["layout"] == "crop":
         return H, 0
-    fg_h = round(W * meme["zoom"] * src_h / src_w / 2) * 2
-    return fg_h, (H - fg_h) // 2 + 120
+    if meme["layout"] == "half":
+        return round(H / 2 / 2) * 2, 0
+    fg_y = round(H * FIT_TOP / 2) * 2
+    return H - fg_y, fg_y
 
 
 def caption_png(cfg, meme, fg_y, dest):
@@ -109,23 +149,34 @@ def caption_png(cfg, meme, fg_y, dest):
     if meme["caption"]:
         draw = ImageDraw.Draw(img)
         size = mc["size"]
-        while True:
+        if meme["layout"] == "half":
+            # drawn straight over the gameplay, no box: white text with a black stroke like beat text
             font = ImageFont.truetype(mc["font"], size)
             lines = wrap(draw, meme["caption"], font, W - 2 * PAD)
             line_h = int(size * 1.22)
-            box_h = line_h * len(lines) + 2 * PAD
-            top = fg_y - box_h if meme["layout"] == "fit" else int(H * 0.12)
-            if top >= 80 or size <= 36:
-                break
-            size -= 4
-        if meme["layout"] == "fit":
-            draw.rectangle((0, top, W, fg_y), fill="white")
+            y = 60
+            for line in lines:
+                draw.text((W / 2, y), line, font=font, fill="white", anchor="ma",
+                          stroke_width=max(4, size // 14), stroke_fill="black")
+                y += line_h
         else:
-            draw.rounded_rectangle((PAD // 2, top, W - PAD // 2, top + box_h), radius=28, fill="white")
-        y = top + PAD
-        for line in lines:
-            draw.text((W / 2, y), line, font=font, fill="black", anchor="ma")
-            y += line_h
+            while True:
+                font = ImageFont.truetype(mc["font"], size)
+                lines = wrap(draw, meme["caption"], font, W - 2 * PAD)
+                line_h = int(size * 1.22)
+                box_h = line_h * len(lines) + 2 * PAD
+                top = fg_y - box_h if meme["layout"] == "fit" else int(H * 0.12)
+                if top >= 80 or size <= 36:
+                    break
+                size -= 4
+            if meme["layout"] == "fit":
+                draw.rectangle((0, top, W, fg_y), fill="white")
+            else:
+                draw.rounded_rectangle((PAD // 2, top, W - PAD // 2, top + box_h), radius=28, fill="white")
+            y = top + PAD
+            for line in lines:
+                draw.text((W / 2, y), line, font=font, fill="black", anchor="ma")
+                y += line_h
     img.save(dest)
 
 
@@ -169,16 +220,32 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
     beat_y = (fg_y + fg_h + 200) if meme["layout"] == "fit" and fg_y + fg_h + 200 < H - 200 else int(H * 0.68)
     inputs = ["-ss", f"{meme['start']:.3f}", "-t", f"{meme['end'] - meme['start']:.3f}", "-i", str(meme["clip"]),
               "-loop", "1", "-i", str(d / "caption.png")]
+    next_in = 2
     pre = f"[0:v]setpts=(PTS-STARTPTS)/{sp},fps={v['fps']},setsar=1"
+    if meme["cc"]:
+        pre += f",{CC_PRESETS[meme['cc']]}"
+    zw = round(W * meme["zoom"] / 2) * 2
+    zh = round(fg_h * meme["zoom"] / 2) * 2
     if meme["layout"] == "crop":
         graph = [f"{pre},crop=ih*{W}/{H}:ih,scale={W}:{H}:flags=lanczos[base]"]
+    elif meme["layout"] == "half":
+        img_idx = next_in
+        next_in += 1
+        inputs += ["-loop", "1", "-i", str(meme["image"])]
+        graph = [
+            f"{pre},scale={zw}:{zh}:force_original_aspect_ratio=increase,crop={W}:{fg_h}[fg]",
+            f"[{img_idx}:v]scale={W}:{H - fg_h}:force_original_aspect_ratio=increase,"
+            f"crop={W}:{H - fg_h},pad={W}:{H}:0:{fg_h}:color=black[imgpad]",
+            "[imgpad][fg]overlay=0:0[base]",
+        ]
     else:
+        # fit: fill the band below the caption completely (cover-crop), no letterbox dead space
         graph = [
             f"{pre},split[a][b]",
             # blur a small copy then scale up: same look, far cheaper than blurring at full size
             f"[a]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},"
             f"boxblur=12:2,eq=brightness=-0.12,scale={W}:{H}[bgv]",
-            f"[b]scale={round(W * meme['zoom'] / 2) * 2}:{fg_h}:flags=lanczos,crop={W}:{fg_h}[fg]",
+            f"[b]scale={zw}:{zh}:force_original_aspect_ratio=increase,crop={W}:{fg_h}[fg]",
             f"[bgv][fg]overlay=0:{fg_y}[base]",
         ]
     graph.append("[base][1:v]overlay=0:0[v0]")
@@ -186,17 +253,17 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
     for i, (a, b, text) in enumerate(meme["beats"], 1):
         beat_png(cfg, text, beat_y, d / f"beat{i}.png")
         inputs += ["-loop", "1", "-i", str(d / f"beat{i}.png")]
-        graph.append(f"[{last}][{i + 1}:v]overlay=0:0:enable='between(t,{a:.3f},{b:.3f})'[v{i}]")
+        graph.append(f"[{last}][{next_in}:v]overlay=0:0:enable='between(t,{a:.3f},{b:.3f})'[v{i}]")
         last = f"v{i}"
-
-    n_in = 2 + len(meme["beats"])
+        next_in += 1
     game = f"[0:a]asetpts=PTS-STARTPTS,{atempo(sp)}loudnorm=I={mc['loudness']}:TP=-1.5:LRA=11[game]"
     if music:
         inputs += ["-stream_loop", "-1", "-ss", str(music["start"]), "-i", music["file"]]
         mus = cfg["music"]
         vol = 1.0 if not game_audio else mus["volume"] * 2
-        graph.append(f"[{n_in}:a]asetpts=N/SR/TB,atrim=0:{dur:.3f},volume={vol},"
+        graph.append(f"[{next_in}:a]asetpts=N/SR/TB,atrim=0:{dur:.3f},volume={vol},"
                      f"afade=t=out:st={max(0, dur - 1):.3f}:d=1[music]")
+        next_in += 1
     beds = []
     if game_audio:
         graph.append(game)
@@ -205,9 +272,16 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         beds.append("[music]")
     if not beds:
         inputs += ["-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
-        graph.append(f"[{n_in}:a]anull[silence]")
+        graph.append(f"[{next_in}:a]anull[silence]")
+        next_in += 1
         beds.append("[silence]")
-    graph.append(f"{''.join(beds)}amix=inputs=2:duration=first:normalize=0[a]" if len(beds) > 1 else f"{beds[0]}anull[a]")
+    for i, (t, path) in enumerate(meme["sfx"], 1):
+        inputs += ["-i", str(path)]
+        delay_ms = max(0, round(t * 1000))
+        graph.append(f"[{next_in}:a]adelay={delay_ms}|{delay_ms},atrim=0:{dur:.3f}[sfx{i}]")
+        beds.append(f"[sfx{i}]")
+        next_in += 1
+    graph.append(f"{''.join(beds)}amix=inputs={len(beds)}:duration=first:normalize=0[a]" if len(beds) > 1 else f"{beds[0]}anull[a]")
     return [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *inputs,
         "-filter_complex", ";".join(graph), "-map", f"[{last}]", "-map", "[a]",
