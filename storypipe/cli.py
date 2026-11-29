@@ -28,7 +28,7 @@ import time
 from pathlib import Path
 
 from storypipe import background, captions, card, clean, config, ingest, meme, render, scan, voice
-from storypipe import agent, db, fetch, leet, llm, publish
+from storypipe import agent, db, fetch, grade, leet, llm, publish
 
 STAGES = {
     "script": clean.run,
@@ -52,7 +52,7 @@ def resolve(cfg, source, text):
 def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "drives", "posted",
+    p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "grade", "drives", "posted",
                                        "fetch", "auto", "automemes", "upload", "tiktok-auth", "youtube-auth", "status", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
@@ -64,6 +64,8 @@ def main():
     p.add_argument("--stage", action="store_true", help="leet: just stage an existing render for upload")
     p.add_argument("--at", help="upload: YouTube scheduled publish time, ISO 8601 UTC (e.g. 2026-11-20T18:00:00Z)")
     p.add_argument("--flags", action="store_true", help="automemes/cuts: only the moments flagged in Storydesk")
+    p.add_argument("--look", help="grade: comma-separated looks or .cube LUTs (default: all presets)")
+    p.add_argument("--seconds", type=float, help="grade: only the first N seconds of each clip")
     p.add_argument("--llm", help="auto/automemes/leet: claude | openrouter | openrouter:<model> (default: config.yaml agents:)")
     args = p.parse_args()
     cfg = config.load()
@@ -107,6 +109,10 @@ def main():
         return meme.run(cfg, args.source)
     if args.command == "cuts":
         return scan.cuts(cfg, args.source, args.flags)
+    if args.command == "grade":
+        if not args.source:
+            p.error(f"grade <clip|folder> [--look {','.join(grade.LOOKS)}|file.cube] [--seconds N]")
+        return grade.run(cfg, args.source, args.look.split(",") if args.look else None, args.seconds)
     if args.command == "drives":
         return scan.drives(cfg, args.source, *(int(x) for x in args.times[:2]))
     if args.command == "posted":
