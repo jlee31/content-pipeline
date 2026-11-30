@@ -51,7 +51,9 @@ def paragraphs(body, cfg):
         p = p.strip()
         if not p or p.lower() in flair or EDIT_RE.match(p):
             continue
-        out.append(speakable(p, cfg))
+        p = speakable(p, cfg)
+        if p:  # a line that was only markdown (***, ___, #) would be an empty TTS chunk
+            out.append(p)
     return out
 
 

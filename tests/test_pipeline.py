@@ -292,3 +292,8 @@ def test_clean_keeps_rn_the_nurse():
     from storypipe import clean
     ab = CFG["abbreviations"]
     assert clean.expand("I am an RN, idk rn", ab) == "I am an RN, I don't know right now"
+
+
+def test_clean_drops_markdown_only_lines():
+    from storypipe import clean
+    assert clean.paragraphs("Real line\n\n***\n\n___", CFG) == ["Real line"]
