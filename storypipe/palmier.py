@@ -3,7 +3,9 @@ Palmier Pro (the Mac editor) through its local MCP server, grade it there, and e
 
 Palmier must be open: its server listens on 127.0.0.1:19789 only while the app runs. Every clip becomes its own
 timeline in one Palmier project ("Storydesk", in ~/Documents/Palmier Pro), so you can open it in Palmier and keep
-editing by hand (wheels, curves, cuts) and re-export. The graded export lands in <cuts_dir>/palmier/<name>-<look>.mp4.
+editing by hand (wheels, curves, cuts) and re-export. The graded export lands in <cuts_dir>/palmier/<name>-<look>.mp4,
+rendered at 4K with DETAIL (denoise -> clarity -> sharpen) so 1080p gameplay reads crisp. Re-running the same name
+re-grades that timeline instead of adding another.
 
 Looks are Palmier `apply_color` knobs (its own grade, not ffmpeg); keep the names in sync with meme.CC_PRESETS so a
 flag's preset means the same look either way."""
@@ -21,6 +23,12 @@ LOOKS = {
     "warm": {"contrast": 1.1, "saturation": 1.15, "temperature": 7300, "highsHue": 40, "highsAmount": 0.12,
              "shadows": 0.08},
 }
+# Free "4K look": Palmier's own denoise + clarity/dehaze + sharpen, then a 4K export. (Its AI upscale_media is
+# paid and needs a Palmier subscription, so it isn't used.)
+DETAIL = [{"type": "blur.noiseReduction", "params": {"amount": 0.15}},
+          {"type": "detail.clarity", "params": {"clarity": 0.45, "dehaze": 0.15}},
+          {"type": "blur.sharpen", "params": {"amount": 1.0}}]
+RESOLUTION = "4K"
 EXTS = (".mov", ".mp4", ".m4v")  # what Palmier imports; anything else (OBS .mkv) is remuxed first
 
 
@@ -99,8 +107,22 @@ def wait_export(p, job, timeout=900):
     raise SystemExit("palmier export still running; check Palmier's Export dialog")
 
 
-def send(cfg, video, start, end, look="punchy", name=None, export=True, client=None):
-    """Put [start, end) of `video` on a new Palmier timeline, grade it with `look`, export it.
+def timeline_clip(p, name, ref, start, end):
+    """-> (timeline id, clip id): the existing timeline called `name` (re-graded), else a new one with the clip."""
+    for t in p.call("get_media").get("timelines", []):
+        if t.get("name") == name:
+            p.call("set_active_timeline", timelineId=t["timelineId"])
+            clips = [c for tr in p.call("get_timeline").get("tracks", []) for c in tr.get("clips", [])
+                     if c.get("mediaRef") == ref]
+            if clips:
+                return t["timelineId"], clips[0]["id"]
+    tl = p.call("create_timeline", name=name)["timelineId"]
+    clip = p.call("add_clips", entries=[{"mediaRef": ref, "startFrame": 0, "source": [start, end]}])["clips"][0]["id"]
+    return tl, clip
+
+
+def send(cfg, video, start, end, look="punchy", name=None, export=True, client=None, sharp=True):
+    """Put [start, end) of `video` on a Palmier timeline, grade it with `look`, sharpen it, export it at 4K.
     -> {"timeline": id, "clip": id, "out": path or None}"""
     video = Path(video).resolve()
     if video.suffix.lower() not in EXTS:
@@ -113,15 +135,16 @@ def send(cfg, video, start, end, look="punchy", name=None, export=True, client=N
     p = client or Palmier()
     open_project(p)
     ref = media_ref(p, video)
-    tl = p.call("create_timeline", name=f"{name}-{look}" if look else name)["timelineId"]
-    clip = p.call("add_clips", entries=[{"mediaRef": ref, "startFrame": 0, "source": [start, end]}])["clips"][0]["id"]
+    tl, clip = timeline_clip(p, f"{name}-{look}" if look else name, ref, start, end)
     if look:
         p.call("apply_color", clipIds=[clip], reset=True, **LOOKS[look])
+    if sharp:
+        p.call("apply_effect", clipIds=[clip], effects=DETAIL)
     out = None
     if export:
         dest = cfg["cuts_dir"] / "palmier" / f"{name}-{look or 'raw'}.mp4"
         dest.parent.mkdir(parents=True, exist_ok=True)
         job = p.call("export_project", timelineId=tl, outputPath=str(dest), codec="H.264",
-                     resolution="Match Timeline")["jobId"]
+                     resolution=RESOLUTION if sharp else "Match Timeline")["jobId"]
         out = wait_export(p, job)["path"]
     return {"timeline": tl, "clip": clip, "out": out}

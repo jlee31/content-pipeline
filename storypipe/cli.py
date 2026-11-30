@@ -14,7 +14,7 @@
   cuts [file|folder]                         -> raw 16:9 clip of every scanned moment -> cuts/ (to edit yourself)
   drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> cuts/<stem>/drives/
   palmier <file> <start> <end> [--look punchy|natural|warm|none] [--name x]
-                                             -> grade that stretch in Palmier Pro (must be open), export to cuts/palmier/
+                                             -> grade + sharpen that stretch in Palmier Pro (must be open), 4K export to cuts/palmier/
   posted <id ...> | posted all               -> mark uploaded: delete from review/, never re-render
   schedule                                   -> give every rendered story a spaced YouTube publishAt slot,
                                                 capped at publish.daily_cap/day; TikTok stays manual
@@ -70,6 +70,7 @@ def main():
     p.add_argument("--flags", action="store_true", help="automemes/cuts: only the moments flagged in Storydesk")
     p.add_argument("--look", help="grade: comma-separated looks or .cube LUTs (default: all presets) | palmier: one look or none")
     p.add_argument("--name", help="palmier: name for the timeline and export")
+    p.add_argument("--no-sharp", action="store_true", help="palmier: skip the sharpen/clarity stack and 4K export")
     p.add_argument("--seconds", type=float, help="grade: only the first N seconds of each clip")
     p.add_argument("--llm", help="auto/automemes/leet: claude | codex | openrouter | <provider>:<model> (default: config.yaml agents:)")
     args = p.parse_args()
@@ -140,7 +141,7 @@ def main():
             p.error("palmier <file> <start> <end> [--look punchy] [--name x]")
         a, b = (meme.seconds(t) for t in args.times)
         look = "" if args.look == "none" else (args.look or "punchy")
-        r = palmier.send(cfg, args.source, a, b, look, args.name)
+        r = palmier.send(cfg, args.source, a, b, look, args.name, sharp=not args.no_sharp)
         return print(f"palmier: timeline {r['timeline']} in project {palmier.PROJECT}, exported {r['out']}")
     if args.command == "peek":
         if not args.source or len(args.times) != 2:

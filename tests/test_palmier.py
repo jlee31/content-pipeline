@@ -33,6 +33,8 @@ def test_send_creates_project_imports_grades_and_exports(tmp_path):
     assert add == {"mediaRef": "NEW1", "startFrame": 0, "source": [10, 25]}
     color = dict(p.calls)["apply_color"]
     assert color["clipIds"] == ["C1"] and color["reset"] and color["saturation"] == palmier.LOOKS["punchy"]["saturation"]
+    assert dict(p.calls)["apply_effect"]["effects"] == palmier.DETAIL
+    assert dict(p.calls)["export_project"]["resolution"] == "4K"
     assert dict(p.calls)["export_project"]["outputPath"] == str(tmp_path / "cuts" / "palmier" / "crash-punchy.mp4")
 
 
@@ -40,9 +42,10 @@ def test_send_reuses_project_and_media_and_skips_grade_without_a_look(tmp_path):
     rec = tmp_path / "rec.mov"
     rec.touch()
     p = FakePalmier(projects=[palmier.PROJECT], assets=[{"name": "rec", "type": "video", "id": "OLD"}])
-    palmier.send({"cuts_dir": tmp_path}, rec, 0, 5, "", export=False, client=p)
+    palmier.send({"cuts_dir": tmp_path}, rec, 0, 5, "", export=False, client=p, sharp=False)
     tools = [t for t, _ in p.calls]
-    assert p.calls[1][1]["action"] == "open" and "import_media" not in tools and "apply_color" not in tools
+    assert p.calls[1][1]["action"] == "open" and "import_media" not in tools
+    assert "apply_color" not in tools and "apply_effect" not in tools
     assert dict(p.calls)["add_clips"]["entries"][0]["mediaRef"] == "OLD"
 
 
