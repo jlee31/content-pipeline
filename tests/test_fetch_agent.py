@@ -136,3 +136,11 @@ def test_agent_cannot_publish_or_mark_posted():
     for cmd in ("upload", "posted", "tiktok-auth"):
         assert f"Bash(.venv/bin/python -m storypipe {cmd}:*)" in agent.DENIED
     assert "Bash(rm review/*..*)" in agent.DENIED  # no path traversal out of review/
+
+
+def test_clip_scores_and_results_tolerate_markdown_bullets(tmp_path):
+    path = tmp_path / "scan.json"
+    config.write_json(path, {"moments": [{"peak": 4}]})
+    agent.save_clip_scores(path, "- `CLIP_SCORE: 4 70 Ragdoll off a bridge.`\n")
+    assert config.read_json(path)["moments"][0]["clip_score"] == 70
+    assert agent.parse_results("- RESULT: crash 12.0s\n* `SKIPPED: menu`") == [("RESULT", "crash 12.0s"), ("SKIPPED", "menu")]

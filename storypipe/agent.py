@@ -66,7 +66,7 @@ def save_clip_scores(scan_file, transcript):
     data = read_json(scan_file)
     moments = {m["peak"]: m for m in data["moments"]}
     scores = {}
-    for peak, score, reason in re.findall(r"^CLIP_SCORE: (\d+) (\d{1,3}) ([^\r\n]+)$", transcript, re.M):
+    for peak, score, reason in re.findall(r"^[\s>*`-]*CLIP_SCORE: (\d+) (\d{1,3}) ([^\r\n]+?)`?\s*$", transcript, re.M):
         peak, score = int(peak), int(score)
         reason = reason.strip()
         if peak in moments and 0 <= score <= 100 and 0 < len(reason) <= 240:
@@ -157,13 +157,13 @@ Keep each reason under 220 characters. Include the RESULT or SKIPPED lines as we
     if proc.returncode:
         raise SystemExit(f"Clip scout exited with status {proc.returncode}. See {shown}.")
     transcript = log.read_text()
-    if report_scores:
-        save_clip_scores(scan_file, transcript)
     results = parse_results(transcript)
-    for kind, rest in results:
+    for kind, rest in results:  # report the drafts it already wrote even if the scores below are incomplete
         print(f"  {kind}: {rest}", flush=True)
     if not results:
         print(f"automemes: no RESULT lines, see {shown}")
+    if report_scores:
+        save_clip_scores(scan_file, transcript)
     return results
 
 
@@ -185,7 +185,7 @@ def pending(cfg):
 
 
 def parse_results(text):
-    return re.findall(r"^(RESULT|SKIPPED): (.*)$", text, re.M)
+    return re.findall(r"^[\s>*`-]*(RESULT|SKIPPED): (.*?)`?\s*$", text, re.M)
 
 
 def run_one(cfg, story, timeout, use=None):
