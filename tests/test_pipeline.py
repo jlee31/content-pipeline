@@ -211,6 +211,18 @@ def test_meme_parse(tmp_path):
     assert meme.seconds("1:02:03") == 3723
 
 
+def test_meme_parse_blank_keys_use_defaults_and_bad_values_fail(tmp_path):
+    from storypipe import meme
+    f = tmp_path / "d.md"
+    f.write_text("clip: a.mkv\nstart: 1\nend: 9\ncaption:\nzoom:\nspeed:\naudio:\nlayout:\n---\n")
+    m = meme.parse(f)
+    assert (m["zoom"], m["speed"], m["audio"], m["layout"]) == (1.0, 1.0, "game", "fit")
+    for bad in ("zoom: 0.8", "layout: full", "audio: none"):
+        f.write_text(f"clip: a.mkv\nstart: 1\nend: 9\n{bad}\n---\n")
+        with pytest.raises(SystemExit):
+            meme.parse(f)
+
+
 def test_meme_post_text_merges_trending_tags_up_to_cap(tmp_path, monkeypatch):
     from storypipe import meme, trending
     monkeypatch.setattr(trending, "youtube_trending",

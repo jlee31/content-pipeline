@@ -60,8 +60,9 @@ def parse(path):
     f = {}
     for line in head.splitlines():
         key, _, value = line.partition(":")
-        if key.strip().lower() in KEYS:
-            f[key.strip().lower()] = value.split("  #")[0].strip()
+        value = value.split("  #")[0].strip()
+        if key.strip().lower() in KEYS and value:  # a blank `zoom:` / `audio:` means "default", not ""
+            f[key.strip().lower()] = value
     missing = {"clip", "start", "end"} - f.keys()
     if missing:
         raise SystemExit(f"{path}: missing {', '.join(sorted(missing))}")
@@ -93,6 +94,12 @@ def parse(path):
         raise SystemExit(f"{path}: end must be after start")
     if not 0.5 <= meme["speed"] <= 2:
         raise SystemExit(f"{path}: speed must be 0.5-2")
+    if not 1 <= meme["zoom"] <= 1.5:
+        raise SystemExit(f"{path}: zoom must be 1-1.5")
+    if meme["layout"] not in ("fit", "crop", "half"):
+        raise SystemExit(f"{path}: layout must be fit, crop or half")
+    if meme["audio"] not in ("game", "music", "both"):
+        raise SystemExit(f"{path}: audio must be game, music or both")
     beats = []
     for line in body.splitlines():
         when, bar, text = line.partition("|")
