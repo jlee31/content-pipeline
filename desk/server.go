@@ -285,8 +285,10 @@ var leetNumRe = regexp.MustCompile(`(?i)^\s*(leetcode\s*)?#?\d+\s*[.:)-]?\s*`)
 
 var errBusy = fmt.Errorf("a batch / auto run is already going")
 
-// quietActs open something instead of starting a job.
-var quietActs = map[string]bool{"edit": true, "meme-edit": true, "leet-folder": true, "reveal": true, "flags": true, "llm": true}
+// quietActs open or write something instead of starting a job, so they still work while the card's
+// recording has a scan / automemes / cuts job running.
+var quietActs = map[string]bool{"edit": true, "meme-edit": true, "leet-folder": true, "reveal": true, "flags": true, "llm": true,
+	"meme-make": true, "meme-save": true, "meme-preview": true, "cc-preview": true, "open-capcut": true}
 
 // llmSwitch is the app-wide LLM choice (work/llm.txt, storypipe/llm.py); "" = config.yaml decides (Claude).
 func (s *server) llmSwitch() string {

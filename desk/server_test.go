@@ -451,3 +451,15 @@ func TestCCPreview(t *testing.T) {
 		t.Error("unknown preset should error")
 	}
 }
+
+func TestInstantToolsWorkWhileRecordingHasAJob(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "videos", "gta6"), 0o755)
+	os.WriteFile(filepath.Join(root, "videos", "gta6", "test.mp4"), []byte("x"), 0o644)
+	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
+	s.start("agent memes: test.mp4", "videos/gta6/test.mp4", "automemes")
+	_, err := s.act(action{Do: "meme-make", Key: "videos/gta6/test.mp4", Text: `{"t":20,"end":28}`})
+	if err != nil {
+		t.Fatalf("meme-make blocked by the recording's automemes job: %v", err)
+	}
+}
