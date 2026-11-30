@@ -764,10 +764,11 @@ function renderOverlayLive() {
   if (!S.open || !S.data || S.open.type === "new") return;
   const { type, key } = S.open;
   const sig = panelSig(type, key);
-  if (sig !== S.open.sig) { // e.g. a draft wrote the script, or a render finished: rebuild, keep typed text
+  const playing = $("#overlay video");
+  // don't yank a playing video: rebuild on a later poll, but still refresh the actions, status and log below
+  if (sig !== S.open.sig && !(playing && !playing.paused)) { // e.g. a draft wrote the script, or a render finished: rebuild, keep typed text
     const typed = [...$("#overlay").querySelectorAll("textarea, #fnote")].map((t) => [t.id, t.value, t === document.activeElement]);
-    const vid = $("#overlay video");
-    if (vid && !vid.paused) return; // don't yank a playing video; rebuild on a later poll
+    const vid = playing;
     S.open.sig = sig;
     const at = vid ? [vid.currentTime, vid.getAttribute("src")] : null;
     $("#overlay").innerHTML = PANELS[type](key);
