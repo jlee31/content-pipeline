@@ -159,7 +159,7 @@ agents:
 
 publish:                    # `upload <id ...> [--yt] [--tt] [--at 2026-11-20T18:00:00Z]` | `schedule`
   daily_cap: 10              # `schedule`: at most this many stories get a YouTube publishAt slot per day
-  window: ["09:00", "21:00"] # `schedule`: slots are spaced evenly across this window (local/UTC per the host)
+  window: ["09:00", "21:00"] # `schedule`: slots are spaced evenly across this window (host's local time)
   youtube:
     privacy: private        # public | unlisted | private. Unverified API apps are forced private by Google anyway.
     category: "22"          # 22 People & Blogs, 24 Entertainment

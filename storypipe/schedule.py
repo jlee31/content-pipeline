@@ -18,7 +18,8 @@ def settings(cfg):
 
 
 def now():
-    return datetime.now(timezone.utc)
+    """Local, timezone-aware: publish.window is in the host's local time."""
+    return datetime.now().astimezone()
 
 
 def _window(opts, day):
@@ -41,10 +42,13 @@ def _published_log(cfg):
     return path, (read_json(path) if path.exists() else {})
 
 
-def _scheduled_count(log, story_ids, date_str):
-    """How many of these stories already have a YouTube publish_at falling on date_str."""
-    return sum(1 for iid in story_ids
-               if log.get(iid, {}).get("youtube", {}).get("publish_at", "").startswith(date_str))
+def _scheduled_count(log, story_ids, day):
+    """How many of these stories already have a YouTube publish_at on day's (local) date."""
+    def on_day(at):
+        if not at:
+            return False
+        return datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone(day.tzinfo).date() == day.date()
+    return sum(1 for iid in story_ids if on_day(log.get(iid, {}).get("youtube", {}).get("publish_at")))
 
 
 def run(cfg):
@@ -52,23 +56,33 @@ def run(cfg):
     list of (item_id, publish_at) it scheduled this run."""
     opts = settings(cfg)
     story_ids = {r["id"] for r in db.items(cfg) if r["kind"] == "story"}
-    todo = [r for r in db.items(cfg, status="rendered") if r["id"] in story_ids]
+    log_path, log = _published_log(cfg)
+    todo = []
+    for r in db.items(cfg, status="rendered"):
+        if r["id"] not in story_ids:
+            continue
+        if log.get(r["id"], {}).get("youtube"):  # already on YouTube (e.g. TikTok half failed, or re-rendered)
+            db.set_status(cfg, r["id"], "scheduled")
+            continue
+        todo.append(r)
     if not todo:
         return []
 
-    log_path, log = _published_log(cfg)
     day = now()
-    date_str = day.date().isoformat()
-    count = _scheduled_count(log, story_ids, date_str)
+    cap = opts["daily_cap"]
+    count = _scheduled_count(log, story_ids, day)
 
     scheduled = []
     for row in todo:
-        if count >= opts["daily_cap"]:
-            day = day + timedelta(days=1)
-            date_str = day.date().isoformat()
-            count = _scheduled_count(log, story_ids, date_str)
         slot = _slot(opts, day, count)
-        publish_at = slot.strftime("%Y-%m-%dT%H:%M:%SZ")
+        while count >= cap or slot <= now():  # day full, or this slot already passed
+            if count >= cap:
+                day = day + timedelta(days=1)
+                count = _scheduled_count(log, story_ids, day)
+            else:
+                count += 1
+            slot = _slot(opts, day, count)
+        publish_at = slot.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         result = publish.upload_youtube(cfg, row["id"], publish_at)
         entry = log.setdefault(row["id"], {})

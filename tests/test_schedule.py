@@ -5,14 +5,14 @@ from storypipe import config, db, publish, schedule
 CFG = config.load()
 
 
-def mk(tmp_path, n=1, kind="story"):
+def mk(tmp_path, n=1, kind="story", first=0):
     (tmp_path / "work").mkdir(exist_ok=True)
     (tmp_path / "review").mkdir(exist_ok=True)
     cfg = {**CFG, "work_dir": tmp_path / "work", "review_dir": tmp_path / "review",
            "posted_file": tmp_path / "posted.txt",
            "publish": {**CFG.get("publish", {}), "daily_cap": 10, "window": ["09:00", "21:00"]}}
     ids = []
-    for i in range(n):
+    for i in range(first, first + n):
         iid = f"{kind}-{i}"
         db.upsert_item(cfg, iid, kind=kind)
         db.set_status(cfg, iid, "rendered")
@@ -71,7 +71,7 @@ def test_second_invocation_does_not_exceed_cap_for_the_same_day(tmp_path, monkey
     monkeypatch.setattr(schedule, "now", lambda: fixed_now)
     schedule.run(cfg)  # fills 8/10 of today
 
-    cfg2, more_ids = mk(tmp_path, n=5, kind="story")  # 5 more rendered stories arrive later
+    cfg2, more_ids = mk(tmp_path, n=5, kind="story", first=8)  # 5 more rendered stories arrive later
     scheduled2 = schedule.run(cfg2)
 
     today2 = [at for _, at in scheduled2 if at.startswith("2026-11-27")]
@@ -116,3 +116,22 @@ def test_review_files_are_not_touched(tmp_path, monkeypatch):
 
     assert (cfg["review_dir"] / f"{ids[0]}.mp4").exists()  # scheduler never marks posted / deletes review/
     assert not cfg["posted_file"].exists()
+
+
+def test_skips_slots_that_already_passed_today(tmp_path, monkeypatch):
+    cfg, ids = mk(tmp_path, n=2)
+    calls = []
+    monkeypatch.setattr(publish, "upload_youtube", fake_upload(calls))
+    monkeypatch.setattr(schedule, "now", lambda: datetime(2026, 11, 27, 18, 0, tzinfo=timezone.utc))
+    times = [at for _, at in schedule.run(cfg)]
+    assert times == ["2026-11-27T18:36:00Z", "2026-11-27T19:48:00Z"]  # 09:00..17:24 already passed
+
+
+def test_never_reuploads_a_story_already_on_youtube(tmp_path, monkeypatch):
+    cfg, ids = mk(tmp_path, n=1)
+    config.write_json(cfg["work_dir"] / "published.json", {ids[0]: {"youtube": {"id": "y", "publish_at": ""}}})
+    calls = []
+    monkeypatch.setattr(publish, "upload_youtube", fake_upload(calls))
+    monkeypatch.setattr(schedule, "now", lambda: datetime(2026, 11, 27, 6, 0, tzinfo=timezone.utc))
+    assert schedule.run(cfg) == [] and calls == []
+    assert db.items(cfg)[0]["status"] == "scheduled"
