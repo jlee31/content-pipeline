@@ -831,6 +831,9 @@ func (s *server) act(a action) (string, error) {
 		}
 		defer os.Remove(tmp.Name())
 		_, err = tmp.WriteString(a.Text)
+		if err == nil {
+			err = tmp.Chmod(0o644) // CreateTemp makes it 0600; keep the meme file's usual mode
+		}
 		closeErr := tmp.Close()
 		if err != nil {
 			return "", err
