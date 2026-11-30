@@ -106,40 +106,43 @@ const maxJob = 24 * time.Hour
 // storypipe runs `.venv/bin/python -m storypipe <args>` as a job, streaming its output.
 func (s *server) storypipe(title, key, kind string, args ...string) *Job {
 	j := s.start(title, key, kind)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), maxJob)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, filepath.Join(s.root, ".venv/bin/python"), append([]string{"-m", "storypipe"}, args...)...)
-		cmd.Dir = s.root
-		cmd.Env = append(os.Environ(), "PYTHONUNBUFFERED=1")
-		// own process group, so the timeout kill also takes down ffmpeg / claude / codex children, which would
-		// otherwise hold the output pipe open and keep Wait blocked; WaitDelay is the backstop.
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-		cmd.WaitDelay = 10 * time.Second
-		pr, pw := io.Pipe()
-		cmd.Stdout, cmd.Stderr = pw, pw
-		if err := cmd.Start(); err != nil {
-			s.log(j, "storypipe: "+err.Error())
-			s.finish(j, false)
-			return
-		}
-		done := make(chan error, 1)
-		go func() { done <- cmd.Wait(); pw.Close() }()
-		sc := bufio.NewScanner(pr)
-		sc.Buffer(make([]byte, 64*1024), 1024*1024)
-		for sc.Scan() {
-			if line := strings.TrimSpace(sc.Text()); line != "" {
-				s.log(j, line)
-			}
-		}
-		if err := sc.Err(); err != nil { // e.g. a line over 1MB: keep draining or the child blocks on write forever
-			s.log(j, "storypipe: output: "+err.Error())
-			io.Copy(io.Discard, pr)
-		}
-		s.finish(j, <-done == nil)
-	}()
+	go func() { s.finish(j, s.runStorypipe(j, args...)) }()
 	return j
+}
+
+// runStorypipe runs `.venv/bin/python -m storypipe <args>` inside job j, streaming its output, and reports
+// whether it exited cleanly. It doesn't finish j, so one job can run several commands.
+func (s *server) runStorypipe(j *Job, args ...string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), maxJob)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(s.root, ".venv/bin/python"), append([]string{"-m", "storypipe"}, args...)...)
+	cmd.Dir = s.root
+	cmd.Env = append(os.Environ(), "PYTHONUNBUFFERED=1")
+	// own process group, so the timeout kill also takes down ffmpeg / claude / codex children, which would
+	// otherwise hold the output pipe open and keep Wait blocked; WaitDelay is the backstop.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 10 * time.Second
+	pr, pw := io.Pipe()
+	cmd.Stdout, cmd.Stderr = pw, pw
+	if err := cmd.Start(); err != nil {
+		s.log(j, "storypipe: "+err.Error())
+		return false
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait(); pw.Close() }()
+	sc := bufio.NewScanner(pr)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	for sc.Scan() {
+		if line := strings.TrimSpace(sc.Text()); line != "" {
+			s.log(j, line)
+		}
+	}
+	if err := sc.Err(); err != nil { // e.g. a line over 1MB: keep draining or the child blocks on write forever
+		s.log(j, "storypipe: output: "+err.Error())
+		io.Copy(io.Discard, pr)
+	}
+	return <-done == nil
 }
 
 // draft runs a Claude script draft (claude.go) as a job.
