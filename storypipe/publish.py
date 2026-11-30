@@ -1,5 +1,5 @@
-"""`upload <id ...> [--yt] [--tt] [--at ISO8601]`: post review/<id>.mp4 to YouTube and/or TikTok with the caption
-from review/<id>.txt, then mark it posted. Each result is recorded in work/published.json.
+"""`upload <id ...> [--yt] [--tt] [--at ISO8601]`: post output/review/<id>.mp4 to YouTube and/or TikTok with the caption
+from output/review/<id>.txt, then mark it posted. Each result is recorded in work/published.json.
 
 YouTube: a Google OAuth desktop client at secrets/youtube_client_secret.json; the first run opens a browser,
 one token per account (stories, gta, lc) in work/youtube_token_<account>.json. Videos from an unverified API app are forced private by Google.
@@ -34,7 +34,7 @@ def settings(cfg):
 # ---- metadata --------------------------------------------------------------------------------------------
 
 def metadata(cfg, item_id):
-    """Title, description, tags and a TikTok caption from review/<id>.txt (title, hashtag line, credits)."""
+    """Title, description, tags and a TikTok caption from output/review/<id>.txt (title, hashtag line, credits)."""
     txt = (cfg["review_dir"] / f"{item_id}.txt").read_text()
     paras = [p.strip() for p in txt.split("\n\n") if p.strip()]
     title = paras[0].replace("\n", " ")
@@ -56,10 +56,10 @@ ACCOUNTS = ("stories", "gta", "lc")
 
 
 def yt_account(cfg, item_id):
-    """Which YouTube account an id posts to: leet-* -> lc, a memes/<id>.md clip -> gta, else stories."""
+    """Which YouTube account an id posts to: leet-* -> lc, a content/gta/memes/<id>.md clip -> gta, else stories."""
     if item_id.startswith("leet-"):
         return "lc"
-    return "gta" if (ROOT / "memes" / f"{item_id}.md").exists() else "stories"
+    return "gta" if (cfg["memes_dir"] / f"{item_id}.md").exists() else "stories"
 
 
 def youtube_client(cfg, account="stories", interactive=True):
@@ -217,13 +217,13 @@ def run(cfg, ids, yt=True, tt=True, publish_at=None):
     if ids == ["all"]:
         ids = sorted(f.stem for f in cfg["review_dir"].glob("*.mp4"))
     if not ids:
-        raise SystemExit("upload <id ...> | upload all   (ids are the review/ file names)")
+        raise SystemExit("upload <id ...> | upload all   (ids are the output/review/ file names)")
     log_path = cfg["work_dir"] / "published.json"
     log = read_json(log_path) if log_path.exists() else {}
     summary = []
     for item_id in ids:
         if not (cfg["review_dir"] / f"{item_id}.mp4").exists():
-            summary.append(f"  MISSING  {item_id}: no review/{item_id}.mp4")
+            summary.append(f"  MISSING  {item_id}: no output/review/{item_id}.mp4")
             continue
         entry = log.setdefault(item_id, {})
         ok = True

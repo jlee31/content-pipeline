@@ -6,7 +6,7 @@ Run it again with an existing slug (or the same question) plus --notes to revise
 While it runs, animations/<slug>/.building exists; the result goes to animations/<slug>/result.json and the
 transcript to work/agent/leet-<slug>.log.
 
-A finished video is staged for upload as review/leet-<slug>.mp4 + .jpg (thumbnail) + .txt (caption from
+A finished video is staged for upload as output/review/leet-<slug>.mp4 + .jpg (thumbnail) + .txt (caption from
 animations/<slug>/caption.txt), so `upload leet-<slug>` posts it to YouTube (a normal video, not a Short) and
 TikTok. `leet <slug> --stage` re-stages an existing render without running an agent."""
 import json
@@ -29,7 +29,7 @@ ALLOWED = [
     "WebFetch(domain:leetcode.com)",
 ]
 DENIED = ["Edit(animations/common/**)", "Edit(animations/GUIDE.md)", "Edit(storypipe/**)", "Edit(desk/**)",
-          "Edit(stories/**)", "Edit(scripts/**)", "Edit(config.yaml)", "WebSearch",
+          "Edit(content/reddit/stories/**)", "Edit(content/reddit/scripts/**)", "Edit(config.yaml)", "WebSearch",
           *(f"Bash(.venv/bin/python -m storypipe {c}:*)" for c in ("upload", "posted", "tiktok-auth"))]
 
 NEW = """Make a narrated LeetCode explainer video for animations/{slug}/request.md.
@@ -112,7 +112,7 @@ def thumbnail_at(folder, duration):
 
 
 def stage(cfg, slug):
-    """Copy the render into review/ with a thumbnail and caption so `upload` can post it."""
+    """Copy the render into output/review/ with a thumbnail and caption so `upload` can post it."""
     folder, iid = ANIM / slug, item_id(slug)
     video = find_video(folder)
     if not video:
@@ -129,7 +129,7 @@ def stage(cfg, slug):
                     "-frames:v", "1", "-vf", "scale=1280:720", "-q:v", "3", str(review / f"{iid}.jpg")], check=True)
     (review / f"{iid}.txt").write_text(caption(folder, slug))
     db.upsert_item(cfg, iid, kind="leet", status="rendered")
-    print(f"staged review/{iid}.mp4 ({dur:.0f}s), upload with: upload {iid}")
+    print(f"staged output/review/{iid}.mp4 ({dur:.0f}s), upload with: upload {iid}")
     return iid
 
 

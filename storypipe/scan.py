@@ -286,8 +286,8 @@ def cut(video, start, end, dest):
 
 
 def cuts(cfg, target=None, only_flags=False):
-    """Every scanned moment as a raw clip: cuts/<stem>/mNN_<time>.mp4 (scans first if needed), plus every
-    hand flag (Storydesk) as cuts/<stem>/flag-NN_<time>.mp4. only_flags: just the flags, no scan."""
+    """Every scanned moment as a raw clip: output/cuts/<stem>/mNN_<time>.mp4 (scans first if needed), plus every
+    hand flag (Storydesk) as output/cuts/<stem>/flag-NN_<time>.mp4. only_flags: just the flags, no scan."""
     from storypipe import flags as flagmod
     paths = [Path(target)] if target else [p for pool in cfg["footage"].values() for p in pool]
     files = list(dict.fromkeys(collect(paths, VIDEO_EXTS)))
@@ -338,7 +338,7 @@ def drive_windows(motion, dead, length, n, min_gap=30):
 
 def drives(cfg, target=None, length=60, n=12):
     """Find steady driving stretches in scanned recordings -> sheets in work/scan/<stem>/drives/ and
-    raw clips in cuts/<stem>/drives/. Look at the sheets; delete the clips that aren't driving."""
+    raw clips in output/cuts/<stem>/drives/. Look at the sheets; delete the clips that aren't driving."""
     paths = [Path(target)] if target else [p for pool in cfg["footage"].values() for p in pool]
     for f in dict.fromkeys(collect(paths, VIDEO_EXTS)):
         data = scan(cfg, f)

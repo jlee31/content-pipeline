@@ -4,7 +4,7 @@
   currently-trending hashtags from the highest-viewed recent Shorts in the GTA-clips niche. Cached
   ~daily so a render doesn't hit the API every time; a failed call falls back to the last cache, or [].
 - Hashtags merge into meme captions via `merge_tags`, up to `cap` extra on top of the static ones.
-- `trending/manual.md` is a hand-edited file for TikTok sounds/hashtag ideas/clip ideas: TikTok's own
+- `assets/trending/manual.md` is a hand-edited file for TikTok sounds/hashtag ideas/clip ideas: TikTok's own
   trending data needs its separate, business-verified Research API, not available to this app, so a
   human supplies it instead. `remind_if_stale` nudges you to refresh it about once a week.
 """
@@ -17,7 +17,7 @@ from storypipe.config import ROOT, read_json, write_json
 
 CACHE_TTL = 24 * 3600          # re-fetch at most once a day
 MANUAL_STALE = 7 * 24 * 3600   # nudge about once a week
-MANUAL_PATH = ROOT / "trending" / "manual.md"
+MANUAL_PATH = ROOT / "assets" / "trending" / "manual.md"
 
 NICHE_QUERIES = {
     "gta": "gta 6 funny moments shorts",
@@ -77,7 +77,7 @@ def manual_context():
 
 
 def manual_is_stale():
-    """True if trending/manual.md is missing, or hasn't been touched in over a week."""
+    """True if assets/trending/manual.md is missing, or hasn't been touched in over a week."""
     if not MANUAL_PATH.exists():
         return True
     return time.time() - MANUAL_PATH.stat().st_mtime > MANUAL_STALE
@@ -85,5 +85,5 @@ def manual_is_stale():
 
 def remind_if_stale():
     if manual_is_stale():
-        print("trending: trending/manual.md is missing or over a week old. Add any TikTok sounds, "
+        print("trending: assets/trending/manual.md is missing or over a week old. Add any TikTok sounds, "
               "hashtags, or clip ideas you've noticed so automemes can use them.")

@@ -1,4 +1,4 @@
-"""Stage 6: background + voice + card + captions -> final.mp4, copied to review/."""
+"""Stage 6: background + voice + card + captions -> final.mp4, copied to output/review/."""
 import shutil
 import subprocess
 from pathlib import Path

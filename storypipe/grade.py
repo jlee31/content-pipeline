@@ -1,6 +1,6 @@
 """Color grades for gameplay clips: preset looks as ffmpeg filter chains, or any .cube LUT.
 
-`grade <clip|folder> [--look a,b,...]` writes cuts/graded/<stem>/<look>.mp4 per look (audio copied) plus
+`grade <clip|folder> [--look a,b,...]` writes output/cuts/graded/<stem>/<look>.mp4 per look (audio copied) plus
 grid.mp4: every look side by side, labelled, to pick a favourite.
 """
 import subprocess

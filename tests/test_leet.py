@@ -29,7 +29,7 @@ def test_agent_is_fenced_in():
     cmd, _, cli = leet.command({}, "two-sum", revise=False)
     assert cli == "claude"
     denied = cmd[cmd.index("--disallowedTools") + 1:]
-    for path in ("animations/common/**", "animations/GUIDE.md", "storypipe/**", "stories/**", "config.yaml"):
+    for path in ("animations/common/**", "animations/GUIDE.md", "storypipe/**", "content/reddit/stories/**", "config.yaml"):
         assert f"Edit({path})" in denied
     assert "Edit(animations/carfleet/**)" in denied  # other videos are off limits
     assert "Edit(animations/two-sum/**)" not in denied

@@ -136,7 +136,7 @@ def test_agent_cannot_publish_or_mark_posted():
         assert f"Bash(.venv/bin/python -m storypipe {cmd}:*)" in bash
     for cmd in ("upload", "posted", "tiktok-auth"):
         assert f"Bash(.venv/bin/python -m storypipe {cmd}:*)" in agent.DENIED
-    assert "Bash(rm review/*..*)" in agent.DENIED  # no path traversal out of review/
+    assert "Bash(rm output/review/*..*)" in agent.DENIED  # no path traversal out of review/
 
 
 def test_clip_scores_and_results_tolerate_markdown_bullets(tmp_path):
@@ -145,3 +145,13 @@ def test_clip_scores_and_results_tolerate_markdown_bullets(tmp_path):
     agent.save_clip_scores(path, "- `CLIP_SCORE: 4 70 Ragdoll off a bridge.`\n")
     assert config.read_json(path)["moments"][0]["clip_score"] == 70
     assert agent.parse_results("- RESULT: crash 12.0s\n* `SKIPPED: menu`") == [("RESULT", "crash 12.0s"), ("SKIPPED", "menu")]
+
+
+def test_agent_prompts_and_fences_use_the_configured_layout():
+    from storypipe import leet
+    rel = lambda p: p.relative_to(config.ROOT).as_posix()
+    stories, scripts, review = rel(CFG["stories_dir"]), rel(CFG["scripts_dir"]), rel(CFG["review_dir"])
+    assert f"Edit({stories}/**)" in agent.DENIED and f"Edit({stories}/**)" in leet.DENIED
+    assert f"Bash(rm {review}/:*)" in agent.ALLOWED
+    assert f"{stories}/{{name}}" in agent.PROMPT and f"{scripts}/{{stem}}.md" in agent.PROMPT
+    assert f"{rel(CFG['memes_dir'])}/<short-name>.md" in agent.MEMES_PROMPT

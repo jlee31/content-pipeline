@@ -3,25 +3,25 @@
   add <reddit-url> | add --text story.md     -> prints story id
   script|voice|bg|captions|card|render <id>  -> run one stage
   make <reddit-url> | make --text story.md | make <id>   -> every stage
-  batch                                      -> make every script in scripts/ not rendered yet
+  batch                                      -> make every script in content/reddit/scripts/ not rendered yet
 
   scan [file|folder] [--force]               -> find good moments + dead seconds in recordings
   peek <file> <start> <end>                  -> frame sheet of one stretch (to fine-tune a clip)
-  meme memes/<name>.md                       -> render one captioned clip
-  memes                                      -> render every meme in memes/ not rendered yet
+  meme content/gta/memes/<name>.md                       -> render one captioned clip
+  memes                                      -> render every meme in content/gta/memes/ not rendered yet
   automemes <recording> [--flags]            -> a headless agent (claude or codex) writes + renders memes from a scanned and/or
                                                 flagged recording (--flags: only your Storydesk flags)
-  cuts [file|folder]                         -> raw 16:9 clip of every scanned moment -> cuts/ (to edit yourself)
-  drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> cuts/<stem>/drives/
+  cuts [file|folder]                         -> raw 16:9 clip of every scanned moment -> output/cuts/ (to edit yourself)
+  drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> output/cuts/<stem>/drives/
   palmier <file> <start> <end> [--look punchy|natural|warm|none] [--name x]
-                                             -> grade + sharpen that stretch in Palmier Pro (must be open), 4K export to cuts/palmier/
-  posted <id ...> | posted all               -> mark uploaded: delete from review/, never re-render
+                                             -> grade + sharpen that stretch in Palmier Pro (must be open), 4K export to output/cuts/palmier/
+  posted <id ...> | posted all               -> mark uploaded: delete from output/review/, never re-render
   schedule                                   -> give every rendered story a spaced YouTube publishAt slot,
                                                 capped at publish.daily_cap/day; TikTok stays manual
   status                                     -> counts per status + the queue (imports existing files first)
   leet "<question>" [--notes "..."]          -> narrated LeetCode animation in animations/<slug>/ (headless agent)
   leet <slug> --notes "..."                  -> revise that animation with more notes
-  leet <slug> --stage                        -> copy its render to review/leet-<slug>.* so `upload` can post it
+  leet <slug> --stage                        -> copy its render to output/review/leet-<slug>.* so `upload` can post it
   auto|automemes|leet ... --llm openrouter   -> run that agent on OpenRouter (or `--llm codex`) instead of your Claude login
                                                 (or --llm openrouter:<model>; defaults in config.yaml agents:)
   llm [claude|codex|openrouter[:<model>]|config]    -> show / flip which LLM every agent uses (Storydesk's LLM button)
@@ -138,7 +138,7 @@ def main():
         if not ids:
             p.error("posted <id ...> | posted all")
         new = config.mark_posted(cfg, ids)
-        return print(f"posted: {len(new)} marked, review/ cleared for {', '.join(ids)}")
+        return print(f"posted: {len(new)} marked, output/review/ cleared for {', '.join(ids)}")
     if args.command == "palmier":
         if not args.source or len(args.times) != 2:
             p.error("palmier <file> <start> <end> [--look punchy] [--name x]")

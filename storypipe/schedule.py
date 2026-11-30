@@ -3,7 +3,7 @@ publish.daily_cap per day (default 10), so uploads don't land in a burst. Safe t
 `scheduled`/`posted` count against their target day's cap, so repeated runs never double-book a slot.
 
 TikTok stays fully manual (`upload <id> --tt`): this command only ever calls upload_youtube, and never
-marks an item posted or touches review/, so the video is still there for you to TikTok-upload by hand.
+marks an item posted or touches output/review/, so the video is still there for you to TikTok-upload by hand.
 Only story-kind items are scheduled; memes and leet videos have their own, separate upload path."""
 from datetime import datetime, timedelta, timezone
 

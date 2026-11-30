@@ -1,4 +1,4 @@
-"""`auto`: for every story in stories/ without a script, run a headless agent (`claude -p` or `codex exec`,
+"""`auto`: for every story in content/reddit/stories/ without a script, run a headless agent (`claude -p` or `codex exec`,
 see llm.py) in the project so it follows AGENTS.md's workflow for that one story: write the script, render, read the real
 length, fix and re-render until it's in range. Uses the user's Claude/Codex login; no API key.
 Each run's transcript goes to work/agent/<stem>.log."""
@@ -13,25 +13,25 @@ from storypipe.config import ROOT, read_json, write_json
 ALLOWED = [
     "Read", "Glob", "Grep", "Write", "Edit",
     *(f"Bash(.venv/bin/python -m storypipe {c}:*)" for c in ("make", "batch", "meme", "memes", "peek")),
-    "Bash(wc:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(rm review/:*)",
+    "Bash(wc:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(rm output/review/:*)",
 ]
 # Edit(path) rules cover every file-editing tool, Write included.
-DENIED = ["Edit(stories/**)", "Edit(config.yaml)", "WebSearch", "WebFetch",
+DENIED = ["Edit(content/reddit/stories/**)", "Edit(config.yaml)", "WebSearch", "WebFetch",
           # nothing publishes or marks posted without a human
           *(f"Bash(.venv/bin/python -m storypipe {c}:*)" for c in ("upload", "posted", "tiktok-auth")),
-          "Bash(rm review/*..*)"]
+          "Bash(rm output/review/*..*)"]
 
-PROMPT = """Do the storypipe workflow in AGENTS.md for ONE story only: stories/{name}
+PROMPT = """Do the storypipe workflow in AGENTS.md for ONE story only: content/reddit/stories/{name}
 
-1. Write scripts/{stem}.md (multi-part: {stem}-p1.md, {stem}-p2.md) following "Script file format" and
-   "Writing the script" exactly. Header must include `source: stories/{name}`. Count words with wc -w first.
-2. Render it: `.venv/bin/python -m storypipe make --text scripts/<file>.md`
+1. Write content/reddit/scripts/{stem}.md (multi-part: {stem}-p1.md, {stem}-p2.md) following "Script file format" and
+   "Writing the script" exactly. Header must include `source: content/reddit/stories/{name}`. Count words with wc -w first.
+2. Render it: `.venv/bin/python -m storypipe make --text content/reddit/scripts/<file>.md`
    The video's work folder is work/<id>/ where <id> is the script's `id:` header, else the title
    slugified (lowercase, runs of non-alphanumerics -> "-", first 40 chars, trailing "-" removed), plus
    "-pN" for a part. The real length is "duration" in work/<id>/words.json.
 3. Target 45-70 seconds (or the script's own `length:` range). If outside: edit the script, run
-   `rm review/<id>.*`, re-render. Repeat until in range.
-4. Never edit stories/ or config.yaml. Don't touch other stories' scripts or review files.
+   `rm output/review/<id>.*`, re-render. Repeat until in range.
+4. Never edit content/reddit/stories/ or config.yaml. Don't touch other stories' scripts or review files.
 5. If AGENTS.md says the story must be skipped, write nothing.
 
 End your reply with exactly one line per video: `RESULT: <id> <seconds>s` or, if skipped, `SKIPPED: <reason>`."""
@@ -43,10 +43,10 @@ MEMES_PROMPT = """Do AGENTS.md's "GTA 6 clips" workflow, steps 2-5, for ONE reco
 1. Read every sheet you were pointed to (flags have none yet: peek them). Keep only moments with a clear payoff (crash, ragdoll, explosion, near miss, police chaos,
    NPC doing something dumb, stunt landing). Skip plain driving, menus and loading screens.
 2. Tighten each keeper with `.venv/bin/python -m storypipe peek "{video}" <start> <end>` and read the sheet.
-3. Write memes/<short-name>.md per AGENTS.md (caption rules, 8-20 seconds, at most 2 beats). Don't overwrite
-   an existing memes/ file; pick another name. Several captions on one moment are fine (own files).
+3. Write content/gta/memes/<short-name>.md per AGENTS.md (caption rules, 8-20 seconds, at most 2 beats). Don't overwrite
+   an existing content/gta/memes/ file; pick another name. Several captions on one moment are fine (own files).
 4. Render them: `.venv/bin/python -m storypipe memes`
-Never edit stories/, scripts/ or config.yaml.
+Never edit content/reddit/stories/, content/reddit/scripts/ or config.yaml.
 
 End your reply with one line per meme: `RESULT: <name> <seconds>s`, or `SKIPPED: <reason>` if nothing is worth it."""
 
@@ -109,15 +109,15 @@ def memes(cfg, video, use=None, only_flags=False, *, drafts_only=False):
     shown = log.relative_to(ROOT) if log.is_relative_to(ROOT) else log
     source = "\n".join(parts)
     prompt = MEMES_PROMPT.format(video=rel, source=source)
-    deny = ["Edit(scripts/**)"]
+    deny = ["Edit(content/reddit/scripts/**)"]
     if drafts_only:
         prompt = f"""Scout ONE recording: {rel}
 {source}
 Read the frame sheets and use storypipe peek to confirm and tighten plausible clips with an immediate payoff.
-Save the selected ranges as new memes/<name>.md drafts with clip, start, end, and an empty caption field.
-Leave captions, effects, and rendering for Storydesk. Never overwrite drafts or modify review/.
+Save the selected ranges as new content/gta/memes/<name>.md drafts with clip, start, end, and an empty caption field.
+Leave captions, effects, and rendering for Storydesk. Never overwrite drafts or modify output/review/.
 Report RESULT: <name> <seconds>s for each draft or SKIPPED: <reason>."""
-        deny += ["Edit(review/**)", *(
+        deny += ["Edit(output/review/**)", *(
             f"Bash(.venv/bin/python -m storypipe {command}:*)"
             for command in ("meme", "memes", "render", "batch", "make")
         )]
@@ -168,7 +168,7 @@ Keep each reason under 220 characters. Include the RESULT or SKIPPED lines as we
 
 
 def pending(cfg):
-    """Stories with no script yet (scripts/<stem>.md or <stem>-*.md), excluding ones fetch scored below
+    """Stories with no script yet (content/reddit/scripts/<stem>.md or <stem>-*.md), excluding ones fetch scored below
     auto.min_score. A story with no recorded score (added via `add`/`--text` rather than `fetch`) is
     always included."""
     scripts = {p.name for p in cfg["scripts_dir"].glob("*.md")}

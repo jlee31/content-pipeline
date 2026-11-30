@@ -1,13 +1,13 @@
-"""Captioned gameplay clips: memes/<name>.md -> review/<name>.mp4|.jpg|.txt
+"""Captioned gameplay clips: content/gta/memes/<name>.md -> output/review/<name>.mp4|.jpg|.txt
 
-    clip: videos/gta6/2026-11-20 21-04-11.mkv
+    clip: content/gta/recordings/2026-11-20 21-04-11.mkv
     start: 12:31.5
     end: 12:44
     caption: when the cop says pull over but you just stole a jet
     layout: fit        # fit (default): gameplay fills frame below the caption | crop: full-screen center crop |
                        #   half: gameplay fills the top half, a reaction image fills the bottom half
     zoom: 1.2          # fit/half only: >1 crops the sides so the gameplay is bigger
-    image: shocked.jpg # half only: reaction image from images/, fills the bottom half
+    image: shocked.jpg # half only: reaction image from assets/images/, fills the bottom half
     speed: 1           # 0.5-2
     audio: game        # game (default) | music | both
     title: post text (defaults to the caption)
@@ -75,7 +75,7 @@ def parse(path):
         "caption": human(f.get("caption", "")),
         "layout": f.get("layout", "fit").lower(),
         "zoom": float(f.get("zoom", 1)),
-        "image": (ROOT / "images" / f["image"]) if f.get("image") else None,
+        "image": (ROOT / "assets" / "images" / f["image"]) if f.get("image") else None,
         "speed": float(f.get("speed", 1)),
         "audio": f.get("audio", "game").lower(),
         "title": human(f.get("title") or f.get("caption", "")),
@@ -113,7 +113,7 @@ def parse(path):
             name = text[4:].strip()
             sound = ROOT / "assets" / "soundeffects" / name
             if not sound.is_file():
-                sound = ROOT / "trending" / name
+                sound = ROOT / "assets" / "trending" / name
             if not sound.exists():
                 raise SystemExit(f"{path}: sfx sound not found: {sound}")
             meme["sfx"].append((t, sound))

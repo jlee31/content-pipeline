@@ -31,7 +31,7 @@ def story_dir(cfg, story_id):
 
 
 def posted(cfg):
-    """Ids already uploaded (and removed from review/), so batch/memes don't render them again."""
+    """Ids already uploaded (and removed from output/review/), so batch/memes don't render them again."""
     p = cfg["posted_file"]
     return set(p.read_text().split()) if p.exists() else set()
 
@@ -41,7 +41,7 @@ def done(cfg, item_id):
 
 
 def mark_posted(cfg, ids):
-    """Add ids to posted.txt and delete their review/ files. Returns the ids marked."""
+    """Add ids to posted.txt and delete their output/review/ files. Returns the ids marked."""
     new = [i for i in ids if i not in posted(cfg)]
     with cfg["posted_file"].open("a") as f:
         f.writelines(f"{i}\n" for i in new)

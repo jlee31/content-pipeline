@@ -1,5 +1,5 @@
 """`fetch`: pull top self-posts from the subreddits in config.yaml, score them for video potential, and
-write the best into stories/<MMDD>-<NN>.md (title on line 1, post below). work/seen.json remembers picks."""
+write the best into content/reddit/stories/<MMDD>-<NN>.md (title on line 1, post below). work/seen.json remembers picks."""
 import html
 import math
 import re

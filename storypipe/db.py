@@ -86,7 +86,7 @@ def uploads(cfg, item_id=None):
 
 
 def import_existing(cfg):
-    """One-time (idempotent) import: posted.txt -> posted, review/*.mp4 -> rendered, published.json -> uploads.
+    """One-time (idempotent) import: posted.txt -> posted, output/review/*.mp4 -> rendered, published.json -> uploads.
     Never downgrades an item that already has a later status."""
     known = {i["id"]: i["status"] for i in items(cfg)}
     posted_file = Path(cfg["posted_file"])

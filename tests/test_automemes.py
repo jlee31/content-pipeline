@@ -47,4 +47,4 @@ def test_automemes_on_codex_uses_exec_and_puts_the_limits_in_the_prompt(tmp_path
     assert agent.memes(cfg, tmp_path / "rec.mov") == [("RESULT", "crash-pov 12.0s")]
     cmd = seen["cmd"]
     assert cmd[:2] == ["codex", "exec"] and "workspace-write" in cmd
-    assert "Never run: .venv/bin/python -m storypipe upload" in cmd[-1] and "Do not create or modify: scripts/**" in cmd[-1]
+    assert "Never run: .venv/bin/python -m storypipe upload" in cmd[-1] and "Do not create or modify: content/reddit/scripts/**" in cmd[-1]
