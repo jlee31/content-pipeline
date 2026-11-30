@@ -68,7 +68,7 @@ secrets/
 # Local files from before the layout migration
 /stories/
 /scripts/
-/memes/
+/memes
 /videos/
 /music/
 /trending/
@@ -76,3 +76,6 @@ secrets/
 /images/
 /review/
 /cuts/
+
+# pytest temp dirs created when TMPDIR points at the repo
+pytest-of-*/
