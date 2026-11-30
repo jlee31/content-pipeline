@@ -62,7 +62,8 @@ def yt_account(cfg, item_id):
     return "gta" if (ROOT / "memes" / f"{item_id}.md").exists() else "stories"
 
 
-def youtube_client(cfg, account="stories"):
+def youtube_client(cfg, account="stories", interactive=True):
+    """interactive=False (background callers): never open a browser login, raise SystemExit instead."""
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
     from google_auth_oauthlib.flow import InstalledAppFlow
@@ -76,6 +77,8 @@ def youtube_client(cfg, account="stories"):
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
             creds.refresh(Request())
+        elif not interactive:
+            raise SystemExit(f"YouTube: no saved login for '{account}' (run `youtube-auth {account}`)")
         else:
             print(f"YouTube: log in with the Google account / channel for '{account}'", flush=True)
             creds = InstalledAppFlow.from_client_secrets_file(str(secret), YT_SCOPES).run_local_server(port=0)

@@ -37,13 +37,14 @@ def youtube_trending(cfg, niche, client=None):
         return cached["hashtags"]
     try:
         if client is None:
-            from storypipe.publish import youtube_client
-            client = youtube_client(cfg)
+            from storypipe.publish import ACCOUNTS, youtube_client
+            # the niche's own channel; never pop a browser login in the middle of a render
+            client = youtube_client(cfg, niche if niche in ACCOUNTS else "stories", interactive=False)
         since = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
         resp = client.search().list(part="snippet", type="video", order="viewCount",
                                      q=NICHE_QUERIES[niche], videoDuration="short",
                                      publishedAfter=since, maxResults=25).execute()
-    except Exception as e:
+    except (Exception, SystemExit) as e:  # youtube_client raises SystemExit for a missing secret / login
         print(f"trending: couldn't fetch {niche} trends ({e}); using cached/static tags only")
         return cached["hashtags"] if cached else []
     counts = Counter()

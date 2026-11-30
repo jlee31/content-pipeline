@@ -91,3 +91,16 @@ def test_remind_if_stale_prints_when_stale(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     trending.remind_if_stale()
     assert capsys.readouterr().out == ""
+
+
+def test_youtube_trending_never_raises_when_youtube_isnt_set_up(tmp_path, monkeypatch):
+    from storypipe import publish, trending
+    seen = {}
+
+    def no_login(cfg, account="stories", interactive=True):
+        seen.update(account=account, interactive=interactive)
+        raise SystemExit("YouTube: no saved login")
+
+    monkeypatch.setattr(publish, "youtube_client", no_login)
+    assert trending.youtube_trending({"work_dir": tmp_path}, "gta") == []
+    assert seen == {"account": "gta", "interactive": False}
