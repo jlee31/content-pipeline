@@ -7,14 +7,17 @@ EDIT_RE = re.compile(r"^\s*\**\s*(edit|update|eta|tl;?dr)\b", re.I)
 
 
 def expand(text, abbreviations):
-    def keep_case(m, spoken):
+    def keep_case(m, short, spoken):
+        # a short lowercase shorthand written in caps is usually something else: "an RN" is a nurse, not "right now"
+        if short.islower() and len(short) <= 2 and m.group().isupper():
+            return m.group()
         # "Tbh" at a sentence start -> "To be honest"
         sentence_start = re.search(r"(^|[.!?]\s+)$", m.string[:m.start()])
         return spoken[0].upper() + spoken[1:] if sentence_start else spoken
 
     for short, spoken in abbreviations.items():
         text = re.sub(rf"(?<![\w/]){re.escape(short)}(?![\w/])",
-                      lambda m, s=spoken: keep_case(m, s), text, flags=re.I)
+                      lambda m, k=short, s=spoken: keep_case(m, k, s), text, flags=re.I)
     return text
 
 

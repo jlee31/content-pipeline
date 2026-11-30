@@ -286,3 +286,9 @@ def test_meme_batch_skips_caption_less_drafts(tmp_path, monkeypatch):
     monkeypatch.setattr(meme, "run", lambda cfg, f: ran.append(f.name) or 8.0)
     meme.batch({**CFG, "memes_dir": tmp_path})
     assert ran == ["done.md"]
+
+
+def test_clean_keeps_rn_the_nurse():
+    from storypipe import clean
+    ab = CFG["abbreviations"]
+    assert clean.expand("I am an RN, idk rn", ab) == "I am an RN, I don't know right now"
