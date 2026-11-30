@@ -24,6 +24,7 @@ timeline inserts timed sound and reaction cues in the draft.
 cc comes from Storydesk's per-flag color-correction preset picker, which also lets you preview it instantly
 before committing (desk/server.go's cc-preview action) -- CapCut by hand is still available as a fallback."""
 import base64
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -146,11 +147,62 @@ def parse(path):
     return meme
 
 
+EMOJI_FONT = "/System/Library/Fonts/Apple Color Emoji.ttc"  # bitmap font: only loads at 160px, scaled per use
+EMOJI_PX = 160
+_EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2190-\u21FF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D]+")
+_emoji_font = None
+
+
+def _runs(text):
+    """(chunk, is_emoji) pieces of text, so emoji can be drawn with the color emoji font."""
+    pos = 0
+    for m in _EMOJI.finditer(text):
+        if m.start() > pos:
+            yield text[pos:m.start()], False
+        if m.group().strip("\ufe0f\u200d"):
+            yield m.group(), True
+        pos = m.end()
+    if pos < len(text):
+        yield text[pos:], False
+
+
+def _emoji(chunk, size):
+    """The chunk drawn in color, scaled so one emoji is `size` px tall."""
+    global _emoji_font
+    if _emoji_font is None:
+        _emoji_font = ImageFont.truetype(EMOJI_FONT, EMOJI_PX)
+    w = int(ImageDraw.Draw(Image.new("RGBA", (1, 1))).textlength(chunk, font=_emoji_font))
+    img = Image.new("RGBA", (max(w, 1), EMOJI_PX), (0, 0, 0, 0))
+    ImageDraw.Draw(img).text((0, 0), chunk, font=_emoji_font, embedded_color=True)
+    return img.resize((max(1, round(img.width * size / EMOJI_PX)), size), Image.LANCZOS)
+
+
+def text_width(draw, text, font):
+    return sum(_emoji(c, font.size).width if e else draw.textlength(c, font=font) for c, e in _runs(text))
+
+
+def draw_line(img, x, y, text, font, anchor="ma", emoji=True, **kw):
+    """draw.text for one line centered on x ("ma": y is the top, "mm": y is the middle), with color emoji."""
+    draw = ImageDraw.Draw(img)
+    ascent, descent = font.getmetrics()
+    base = y + ascent if anchor == "ma" else y + (ascent - descent) / 2
+    cx = x - text_width(draw, text, font) / 2
+    for chunk, is_emoji in _runs(text):
+        if is_emoji:
+            glyph = _emoji(chunk, font.size)
+            if emoji:
+                img.alpha_composite(glyph, (round(cx), round(base - font.size * 0.88)))
+            cx += glyph.width
+        else:
+            draw.text((cx, base), chunk, font=font, anchor="ls", **kw)
+            cx += draw.textlength(chunk, font=font)
+
+
 def wrap(draw, text, font, max_w):
     lines, line = [], ""
     for word in text.split():
         trial = f"{line} {word}".strip()
-        if line and draw.textlength(trial, font=font) > max_w:
+        if line and text_width(draw, trial, font) > max_w:
             lines.append(line)
             line = word
         else:
@@ -185,19 +237,21 @@ def caption_png(cfg, meme, fg_y, dest):
             for font_size in range(size, min(size, 36) - 1, -4):
                 font = ImageFont.truetype(mc["font"], font_size)
                 lines = wrap(draw, meme["caption"], font, int(W * 0.8))
-                text = "\n".join(lines)
                 spacing = max(4, font_size // 5)
-                bounds = draw.multiline_textbbox((W / 2, y), text, font=font, anchor="ma", align="center", spacing=spacing)
+                ascent, descent = font.getmetrics()
+                line_h = ascent + descent + spacing
+                text_w = max(text_width(draw, line, font) for line in lines)
+                bounds = (W / 2 - text_w / 2, y, W / 2 + text_w / 2, y + line_h * len(lines) - spacing)
                 if bounds[2] - bounds[0] <= W * 0.84 and bounds[3] <= gameplay_end - 24:
                     break
             if style == "badge":
                 x0, y0, x1, y1 = bounds
                 draw.rounded_rectangle((x0 - 26, y0 - 15, x1 + 26, y1 + 15), radius=20, fill="white")
-            else:
-                draw.multiline_text((W / 2, y + 2), text, font=font, anchor="ma", align="center",
-                                    spacing=spacing, fill=(0, 0, 0, 140), stroke_width=2)
-            draw.multiline_text((W / 2, y), text, font=font, anchor="ma", align="center",
-                                spacing=spacing, fill="white" if style == "white" else "black")
+            for i, line in enumerate(lines):
+                if style == "white":
+                    draw_line(img, W / 2, y + 2 + i * line_h, line, font, emoji=False,
+                              fill=(0, 0, 0, 140), stroke_width=2)
+                draw_line(img, W / 2, y + i * line_h, line, font, fill="white" if style == "white" else "black")
         elif meme["layout"] == "half":
             # drawn straight over the gameplay, no box: white text with a black stroke like beat text
             font = ImageFont.truetype(mc["font"], size)
@@ -205,7 +259,7 @@ def caption_png(cfg, meme, fg_y, dest):
             line_h = int(size * 1.22)
             y = 60
             for line in lines:
-                draw.text((W / 2, y), line, font=font, fill="white", anchor="ma",
+                draw_line(img, W / 2, y, line, font, fill="white",
                           stroke_width=max(4, size // 14), stroke_fill="black")
                 y += line_h
         else:
@@ -224,7 +278,7 @@ def caption_png(cfg, meme, fg_y, dest):
                 draw.rounded_rectangle((PAD // 2, top, W - PAD // 2, top + box_h), radius=28, fill="white")
             y = top + PAD
             for line in lines:
-                draw.text((W / 2, y), line, font=font, fill="black", anchor="ma")
+                draw_line(img, W / 2, y, line, font, fill="black")
                 y += line_h
     img.save(dest)
 
@@ -235,10 +289,10 @@ def beat_png(cfg, text, y, dest):
     draw = ImageDraw.Draw(img)
     size = mc["beat_size"]
     font = ImageFont.truetype(mc["beat_font"], size)
-    while draw.textlength(text.upper(), font=font) > W - 2 * PAD and size > 48:
+    while text_width(draw, text.upper(), font) > W - 2 * PAD and size > 48:
         size -= 8
         font = ImageFont.truetype(mc["beat_font"], size)
-    draw.text((W / 2, y), text.upper(), font=font, fill="white", anchor="mm",
+    draw_line(img, W / 2, y, text.upper(), font, anchor="mm", fill="white",
               stroke_width=max(6, size // 12), stroke_fill="black")
     img.save(dest)
 
