@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestServerBoardAndFiles(t *testing.T) {
@@ -461,5 +462,24 @@ func TestInstantToolsWorkWhileRecordingHasAJob(t *testing.T) {
 	_, err := s.act(action{Do: "meme-make", Key: "videos/gta6/test.mp4", Text: `{"t":20,"end":28}`})
 	if err != nil {
 		t.Fatalf("meme-make blocked by the recording's automemes job: %v", err)
+	}
+}
+
+func TestJobWithHugeOutputLineStillFinishes(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, ".venv", "bin"), 0o755)
+	script := "#!/bin/sh\nhead -c 2000000 /dev/zero | tr '\\\\0' x\necho\necho done\n"
+	os.WriteFile(filepath.Join(root, ".venv", "bin", "python"), []byte(script), 0o755)
+	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
+	j := s.storypipe("huge", "k", "batch")
+	deadline := time.Now().Add(10 * time.Second)
+	for s.keyBusy("k") {
+		if time.Now().After(deadline) {
+			t.Fatal("job with a >1MB output line never finished")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !j.OK {
+		t.Fatalf("job failed: %v", j.Lines)
 	}
 }

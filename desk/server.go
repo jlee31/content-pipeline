@@ -24,6 +24,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -111,6 +112,11 @@ func (s *server) storypipe(title, key, kind string, args ...string) *Job {
 		cmd := exec.CommandContext(ctx, filepath.Join(s.root, ".venv/bin/python"), append([]string{"-m", "storypipe"}, args...)...)
 		cmd.Dir = s.root
 		cmd.Env = append(os.Environ(), "PYTHONUNBUFFERED=1")
+		// own process group, so the timeout kill also takes down ffmpeg / claude / codex children, which would
+		// otherwise hold the output pipe open and keep Wait blocked; WaitDelay is the backstop.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		cmd.WaitDelay = 10 * time.Second
 		pr, pw := io.Pipe()
 		cmd.Stdout, cmd.Stderr = pw, pw
 		if err := cmd.Start(); err != nil {
@@ -126,6 +132,10 @@ func (s *server) storypipe(title, key, kind string, args ...string) *Job {
 			if line := strings.TrimSpace(sc.Text()); line != "" {
 				s.log(j, line)
 			}
+		}
+		if err := sc.Err(); err != nil { // e.g. a line over 1MB: keep draining or the child blocks on write forever
+			s.log(j, "storypipe: output: "+err.Error())
+			io.Copy(io.Discard, pr)
 		}
 		s.finish(j, <-done == nil)
 	}()
