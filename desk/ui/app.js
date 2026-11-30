@@ -783,6 +783,11 @@ function memePanel(id) {
         <div class="block" id="ov-log"></div>
       </div>
       <div>
+        ${m.status !== "posted" ? `<div class="block">
+          <label class="sec" for="meme-revision-notes">AI revision notes</label>
+          <textarea id="meme-revision-notes" rows="3" maxlength="4000" style="width:100%" placeholder="e.g. Start two seconds later and add son.png when she falls."></textarea>
+          <button class="btn" data-revise-meme>✦ SEND TO AGENT</button>
+        </div>` : ""}
         ${m.status === "new" || m.status === "stale" ? `
           <div class="block">
             <label class="sec" for="meme-draft">DRAFT · caption, trim, layout, and timed effects</label>
@@ -816,15 +821,16 @@ function renderOverlayLive() {
   const playing = $("#overlay video");
   // don't yank a playing video: rebuild on a later poll, but still refresh the actions, status and log below
   if (sig !== S.open.sig && !(playing && !playing.paused)) { // e.g. a draft wrote the script, or a render finished: rebuild, keep typed text
-    const typed = [...$("#overlay").querySelectorAll("textarea, #fnote")].map((t) => [t.id, t.value, t === document.activeElement]);
+    const typed = [...$("#overlay").querySelectorAll("textarea, #fnote")].map((t) => [t.id, t.value, t === document.activeElement, t.defaultValue]);
     const vid = playing;
     S.open.sig = sig;
     const at = vid ? [vid.currentTime, vid.getAttribute("src")] : null;
     $("#overlay").innerHTML = PANELS[type](key);
     const nv = $("#overlay video");
     if (at && nv && nv.getAttribute("src") === at[1]) nv.addEventListener("loadedmetadata", () => (nv.currentTime = at[0]), { once: true });
-    for (const [id, v, focused] of typed) {
+    for (const [id, v, focused, previous] of typed) {
       const t = document.getElementById(id);
+      if (id === "meme-draft" && t && t.defaultValue !== previous && (v === previous || v === S.open.revisionInput)) continue;
       if (t) (t.value = v), focused && t.focus();
     }
   }
@@ -861,6 +867,8 @@ function renderOverlayLive() {
     const m = S.data.memes.find((x) => x.id === key);
     if (!m) return;
     status = m.status;
+    const revise = $("[data-revise-meme]");
+    if (revise) revise.disabled = live;
     actions = [
       m.status !== "posted" && `<button class="btn ${m.status === "new" || m.status === "stale" ? "primary" : ""}" data-do="meme-render" ${live ? "disabled" : ""}>▶ ${m.video ? "RE-RENDER" : "RENDER"}</button>`,
       m.status === "rendered" && armBtn("meme-upload", "▶ PUBLISH · YOUTUBE + TIKTOK", "publish"),
@@ -993,6 +1001,18 @@ document.addEventListener("click", async (e) => {
   }
   if (e.target.closest("[data-save-meme]")) {
     return void act({ do: "meme-save", key: S.open.key, text: $("#meme-draft").value });
+  }
+  const revise = e.target.closest("[data-revise-meme]");
+  if (revise) {
+    const notes = $("#meme-revision-notes");
+    if (!notes.value.trim()) return notes.focus();
+    const open = S.open;
+    const meme = S.data.memes.find((m) => m.id === open.key);
+    const draft = $("#meme-draft")?.value ?? meme.draft;
+    open.revisionInput = draft;
+    revise.disabled = true;
+    if (!await act({ do: "meme-revise", key: open.key, text: draft, notes: notes.value })) revise.disabled = false;
+    return;
   }
   const external = e.target.closest("[data-meme-tool]");
   if (external) {

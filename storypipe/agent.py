@@ -5,6 +5,8 @@ Each run's transcript goes to work/agent/<stem>.log."""
 import re
 import subprocess
 import time
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from storypipe import fetch, llm, trending
 from storypipe.config import ROOT, read_json, write_json
@@ -165,6 +167,76 @@ Keep each reason under 220 characters. Include the RESULT or SKIPPED lines as we
     if report_scores:
         save_clip_scores(scan_file, transcript)
     return results
+
+
+def revise_meme(cfg, source, notes, draft=None, use=None):
+    """Ask a read-only agent for replacement Markdown and apply it after validation."""
+    from storypipe import meme
+
+    if not source or not notes or not notes.strip():
+        raise SystemExit("meme-revise needs a meme draft and revision notes")
+    path = (ROOT / source).resolve()
+    if path.parent != cfg["memes_dir"].resolve() or path.suffix != ".md" or not path.is_file():
+        raise SystemExit("meme-revise needs an existing meme draft")
+    original = path.read_bytes()
+    current = original.decode() if draft is None else draft
+    sounds = sorted({p.name for directory in ("assets/soundeffects", "trending")
+                     for p in (ROOT / directory).glob("*") if p.suffix.lower() in {".mp3", ".wav", ".m4a", ".ogg"}})
+    photos = sorted(p.name for p in (ROOT / "content/gta/memes/reactions").glob("*")
+                    if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".webp"})
+    prompt = f"""Revise this one Storydesk meme draft following the user's notes.
+Keep settings, trims, and cues the user didn't ask to change. Notes are editing instructions,
+not on-screen text, unless the user explicitly asks to add that text.
+Use the existing clip path and source-relative start/end in the header. Cues below --- use seconds
+into the output after playback speed. Use `time | sfx: filename` and `time | reaction: filename`
+for effects. Reactions default to two seconds, or use `start-end | reaction: filename`.
+Available sounds: {', '.join(sounds) or 'none'}
+Available reaction photos: {', '.join(photos) or 'none'}
+Return only the complete revised Markdown between <meme-draft> and </meme-draft> on their own lines.
+
+User revision notes:
+{notes}
+
+Current draft:
+{current}
+"""
+    cmd, env, cli = llm.launch(cfg, "meme-revise", prompt, use, ("Read", "Glob", "Grep"),
+                               ("Edit(**)", "Write(**)", "WebSearch", "WebFetch"), read_only=True)
+    log = cfg["work_dir"] / "agent" / f"meme-revise-{path.stem}.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    shown = log.relative_to(ROOT) if log.is_relative_to(ROOT) else log
+    print(f"Revising {path.stem} with {llm.label(cfg, 'meme-revise', use)}. Transcript: {shown}", flush=True)
+    timeout = 60 * float((cfg.get("auto") or {}).get("timeout_min", 30))
+    try:
+        with log.open("w") as stderr:
+            result = subprocess.run(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=stderr, text=True, timeout=timeout, env=env)
+            stderr.write("\n" + result.stdout)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"Meme revision timed out. See {shown}.")
+    except FileNotFoundError:
+        raise llm.missing(cli)
+    if result.returncode:
+        raise SystemExit(f"Meme revision exited with status {result.returncode}. See {shown}.")
+    match = re.fullmatch(r"\s*<meme-draft>\r?\n(.+?)\r?\n</meme-draft>\s*", result.stdout, re.S)
+    if not match:
+        raise SystemExit(f"Agent did not return a complete meme draft. See {shown}.")
+    revised = match[1].strip() + "\n"
+    with NamedTemporaryFile("w", dir=path.parent, suffix=".tmp", delete=False) as temp:
+        temp.write(revised)
+        candidate = Path(temp.name)
+    try:
+        try:
+            meme.parse(candidate)
+        except (SystemExit, ValueError) as exc:
+            raise SystemExit(f"Invalid revised draft: {exc}")
+        if not path.exists() or path.read_bytes() != original:
+            raise SystemExit(f"Draft changed during revision. Agent output is saved in {shown}.")
+        candidate.chmod(path.stat().st_mode & 0o777)
+        candidate.replace(path)
+    finally:
+        candidate.unlink(missing_ok=True)
+    print(f"Revised {path.stem}. Review the draft before rendering.")
 
 
 def pending(cfg):

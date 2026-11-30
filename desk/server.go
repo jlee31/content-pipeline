@@ -790,6 +790,22 @@ func (s *server) act(a action) (string, error) {
 		}
 		s.storypipe("render "+meme.ID, meme.ID, "memes", "meme", meme.File)
 		return "rendering " + meme.ID, nil
+	case "meme-revise":
+		if err := needMeme(); err != nil {
+			return "", err
+		}
+		if meme.Status == "posted" || s.safe(meme.File) == "" {
+			return "", fmt.Errorf("this draft cannot be revised")
+		}
+		notes := strings.TrimSpace(a.Notes)
+		if notes == "" {
+			return "", fmt.Errorf("type revision notes for the agent")
+		}
+		if len(notes) > 16000 || len(a.Text) > 32000 || strings.ContainsRune(notes+a.Text, 0) {
+			return "", fmt.Errorf("revision notes or draft are too large or contain invalid text")
+		}
+		s.storypipe("revise "+meme.ID, meme.ID, "meme-revise", "meme-revise", "--notes="+notes, "--draft="+a.Text, "--", meme.File)
+		return "sent revision notes to the agent", nil
 	case "meme-upload":
 		if err := needMeme(); err != nil {
 			return "", err

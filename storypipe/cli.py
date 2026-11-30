@@ -57,14 +57,15 @@ def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
-                                       "fetch", "auto", "automemes", "upload", "schedule", "tiktok-auth", "youtube-auth", "status", "leet", "llm-env", "llm"])
+                                       "fetch", "auto", "automemes", "meme-revise", "upload", "schedule", "tiktok-auth", "youtube-auth", "status", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
     p.add_argument("--force", action="store_true", help="scan: rescan files already scanned")
     p.add_argument("--yt", action="store_true", help="upload: YouTube only")
     p.add_argument("--tt", action="store_true", help="upload: TikTok only")
-    p.add_argument("--notes", help="leet: extra tips / tricks / features the video must cover")
+    p.add_argument("--notes", help="leet or meme-revise: instructions for the agent")
+    p.add_argument("--draft", help="meme-revise: current draft text, including unsaved edits")
     p.add_argument("--stage", action="store_true", help="leet: just stage an existing render for upload")
     p.add_argument("--at", help="upload: YouTube scheduled publish time, ISO 8601 UTC (e.g. 2026-11-20T18:00:00Z)")
     p.add_argument("--drafts-only", action="store_true", help="automemes: save editable clip drafts")
@@ -89,6 +90,8 @@ def main():
         if not args.source:
             p.error("automemes <recording> [--flags] [--drafts-only]")
         return agent.memes(cfg, args.source, args.llm, args.flags, drafts_only=args.drafts_only)
+    if args.command == "meme-revise":
+        return agent.revise_meme(cfg, args.source, args.notes, args.draft, args.llm)
     if args.command == "leet":
         return leet.run(cfg, " ".join([args.source or "", *args.times]).strip(), args.notes, args.stage, args.llm)
     if args.command == "llm":  # show / flip the app-wide switch

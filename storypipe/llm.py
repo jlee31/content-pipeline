@@ -116,14 +116,15 @@ def guard(deny):
     return ("\n\nHard limits (never break these):\n" + "\n".join(lines)) if lines else ""
 
 
-def launch(cfg, task, prompt, override=None, allow=(), deny=(), extra_deny=()):
+def launch(cfg, task, prompt, override=None, allow=(), deny=(), extra_deny=(), *, read_only=False):
     """-> (command, environment, cli name) for one headless agent run in the project root.
     Claude: `claude -p` with the allow/deny tool lists. Codex: `codex exec` in the workspace-write sandbox
     (network only when the task needs WebFetch), deny list given as instructions."""
     provider, model = choice(cfg, task, override)
     deny = [*deny, *extra_deny]
     if provider == "codex":
-        cmd = ["codex", "exec", "--color", "never", "--sandbox", "workspace-write", "-C", str(ROOT)]
+        sandbox = "read-only" if read_only else "workspace-write"
+        cmd = ["codex", "exec", "--color", "never", "--sandbox", sandbox, "-C", str(ROOT)]
         if any(a.startswith("WebFetch") for a in allow):
             cmd += ["-c", "sandbox_workspace_write.network_access=true"]
         if model:
@@ -132,6 +133,8 @@ def launch(cfg, task, prompt, override=None, allow=(), deny=(), extra_deny=()):
     extra, env = env_for(cfg, task, override)
     cmd = ["claude", "-p", prompt, "--output-format", "text", "--permission-mode", "acceptEdits",
            "--allowedTools", *allow, "--disallowedTools", *deny, *extra]
+    if read_only:
+        cmd += ["--tools", ",".join(allow)]
     return cmd, env, "claude"
 
 

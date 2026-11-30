@@ -10,6 +10,34 @@ def test_automemes_needs_a_scan(tmp_path):
         agent.memes(cfg, tmp_path / "rec.mov")
 
 
+def test_meme_revision_applies_valid_output_and_preserves_concurrent_edit(tmp_path, monkeypatch):
+    monkeypatch.setattr(agent, "ROOT", tmp_path)
+    drafts = tmp_path / "memes"
+    drafts.mkdir()
+    path = drafts / "test.md"
+    original = "clip: test.mov\nstart: 0\nend: 10\n"
+    path.write_text(original)
+    cfg = {"memes_dir": drafts, "work_dir": tmp_path / "work"}
+    current = original + "caption: unsaved wording\n"
+    revised = original + "caption: new wording\n"
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        assert "read-only" in cmd
+        assert "Duplicate the joke in the caption" in cmd[-1] and current in cmd[-1]
+        if seen:
+            path.write_text(original + "caption: edited during revision\n")
+        seen["called"] = True
+        return CompletedProcess(cmd, 0, "<meme-draft>\n" + revised + "</meme-draft>\n")
+
+    monkeypatch.setattr(agent.subprocess, "run", fake_run)
+    agent.revise_meme(cfg, "memes/test.md", "Duplicate the joke in the caption", current, "codex")
+    assert path.read_text() == revised
+    with pytest.raises(SystemExit, match="Draft changed during revision"):
+        agent.revise_meme(cfg, "memes/test.md", "Duplicate the joke in the caption", current, "codex")
+    assert path.read_text().endswith("caption: edited during revision\n")
+
+
 def test_automemes_runs_claude_with_the_meme_prompt(tmp_path, monkeypatch):
     (tmp_path / "scan").mkdir()
     (tmp_path / "scan" / "rec.json").write_text('{"moments":[{"peak":10,"score":3.5}]}')
