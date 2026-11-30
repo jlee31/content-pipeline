@@ -44,3 +44,24 @@ def test_build_cmd_omits_filter_when_no_cc(tmp_path):
     graph = cmd[cmd.index("-filter_complex") + 1]
     for filt in meme.CC_PRESETS.values():
         assert filt not in graph
+
+
+@pytest.mark.parametrize("layout", ["fit", "crop", "half"])
+def test_crisp_sharpens_after_the_final_scale(tmp_path, layout):
+    from PIL import Image
+    img = tmp_path / "r.png"
+    Image.new("RGB", (8, 8)).save(img)
+    m = {
+        "clip": tmp_path / "clip.mp4", "start": 0, "end": 5, "caption": "", "layout": layout, "zoom": 1,
+        "speed": 1, "audio": "game", "title": "", "cc": "crisp", "beats": [], "sfx": [], "duration": 5,
+        "image": img,
+    }
+    cfg = {"video": {"width": 1080, "height": 1920, "fps": 30, "crf": 23},
+           "memes": {"font": "x", "size": 64, "beat_font": "x", "beat_size": 120, "loudness": -14}}
+    cmd = meme.build_cmd(cfg, m, tmp_path, tmp_path / "out.mp4")
+    graph = cmd[cmd.index("-filter_complex") + 1]
+    crisp = meme.CC_PRESETS["crisp"]
+    assert graph.count(crisp) == 1
+    # the sharpen chain follows the scale/crop to output size, never precedes it
+    chain = next(c for c in graph.split(";") if crisp in c)
+    assert chain.index(crisp) > chain.rindex("scale=")

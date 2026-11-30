@@ -22,6 +22,8 @@ LOOKS = {
     "punchy": {"contrast": 1.15, "saturation": 1.3, "vibrance": 0.25, "shadows": 0.12, "blacks": -0.03},
     "warm": {"contrast": 1.1, "saturation": 1.15, "temperature": 7300, "highsHue": 40, "highsAmount": 0.12,
              "shadows": 0.08},
+    "crisp": {"contrast": 1.12, "saturation": 1.2, "blacks": -0.03, "temperature": 6800, "highsHue": 40,
+              "highsAmount": 0.08},
 }
 # Free "4K look": Palmier's own denoise + clarity/dehaze + sharpen, then a 4K export. (Its AI upscale_media is
 # paid and needs a Palmier subscription, so it isn't used.)

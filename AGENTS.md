@@ -161,7 +161,8 @@ do only the flags; a flagged recording doesn't need a scan.
 flag or scan moment as a draft. **AI: Find Clips** scouts the recording and saves its picks as drafts
 using `automemes --drafts-only`. Use Memes to adjust the clip, add captions and timed sound effects,
 preview color correction, or send the selected range to Palmier Pro or CapCut. Set color with
-`cc: natural`, `cc: punchy`, or `cc: warm`. The Sound Effects picker adds cues from `assets/soundeffects/` in
+`cc: natural`, `cc: punchy`, `cc: warm`, or `cc: crisp` (denoise + sharpen + grade, the "4K edit" look;
+sharpened after the final resize). The Sound Effects picker adds cues from `assets/soundeffects/` in
 seconds relative to the output clip. Render from Memes, then watch and publish the video from Review.
 Old flag presets and sound cues still carry over when their range is added to Memes.
 

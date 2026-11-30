@@ -1025,7 +1025,7 @@ document.addEventListener("click", async (e) => {
     }) };
     if (params.do !== "cc-preview") return void act(params);
     const preview = $("#meme-color-preview");
-    if (!values.cc) return toast("Set cc: natural, punchy, or warm in the draft first", true);
+    if (!values.cc) return toast("Set cc: natural, punchy, warm, or crisp in the draft first", true);
     preview.textContent = "Preparing color preview…";
     try {
       const response = await fetch("/api/act", {

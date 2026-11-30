@@ -44,7 +44,12 @@ CC_PRESETS = {
     "natural": "eq=contrast=1.08:brightness=0.02:saturation=1.05",
     "punchy": "eq=contrast=1.2:saturation=1.3:gamma=0.95",
     "warm": "eq=contrast=1.1:saturation=1.15,colorbalance=rs=0.08:gs=0.02:bs=-0.08",
+    # "4K edit" look: denoise first (so compression noise isn't sharpened), a wide luma-only unsharp for
+    # clarity, a tight one for edges, then contrast, slightly crushed blacks, warm highs and a vignette.
+    "crisp": "hqdn3d=4:6:6:6,unsharp=7:7:0.7:3:3:0,unsharp=3:3:1.0:3:3:0,eq=contrast=1.12:saturation=1.2,curves=all='0/0 0.06/0.035 0.5/0.53 1/1',colorbalance=rm=0.03:bm=-0.03:rh=0.03:bh=-0.04,vignette=PI/6",
 }
+# Presets that sharpen run on the gameplay *after* it's scaled to its final size, so the resize can't soften them.
+AFTER_SCALE = {"crisp"}
 
 
 def seconds(text):
@@ -240,19 +245,20 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
               "-loop", "1", "-i", str(d / "caption.png")]
     next_in = 2
     pre = f"[0:v]setpts=(PTS-STARTPTS)/{sp},fps={v['fps']},setsar=1"
-    if meme["cc"]:
+    late = f",{CC_PRESETS[meme['cc']]}" if meme["cc"] in AFTER_SCALE else ""
+    if meme["cc"] and not late:
         pre += f",{CC_PRESETS[meme['cc']]}"
     zw = round(W * meme["zoom"] / 2) * 2
     zh = round(fg_h * meme["zoom"] / 2) * 2
     if meme["layout"] == "crop":
-        graph = [f"{pre},crop=ih*{W}/{H}:ih,scale={W}:{H}:flags=lanczos[base]"]
+        graph = [f"{pre},crop=ih*{W}/{H}:ih,scale={W}:{H}:flags=lanczos{late}[base]"]
     elif meme["layout"] == "half":
         img_idx = next_in
         next_in += 1
         # the looped image is overlay's main input, so it sets the output rate (25fps unless told otherwise)
         inputs += ["-loop", "1", "-framerate", str(v["fps"]), "-i", str(meme["image"])]
         graph = [
-            f"{pre},scale={zw}:{zh}:force_original_aspect_ratio=increase,crop={W}:{fg_h}[fg]",
+            f"{pre},scale={zw}:{zh}:force_original_aspect_ratio=increase,crop={W}:{fg_h}{late}[fg]",
             f"[{img_idx}:v]scale={W}:{H - fg_h}:force_original_aspect_ratio=increase,"
             f"crop={W}:{H - fg_h},pad={W}:{H}:0:{fg_h}:color=black[imgpad]",
             "[imgpad][fg]overlay=0:0[base]",
@@ -264,7 +270,7 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
             # blur a small copy then scale up: same look, far cheaper than blurring at full size
             f"[a]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},"
             f"boxblur=12:2,eq=brightness=-0.12,scale={W}:{H}[bgv]",
-            f"[b]scale={zw}:{zh}:force_original_aspect_ratio=increase,crop={W}:{fg_h}[fg]",
+            f"[b]scale={zw}:{zh}:force_original_aspect_ratio=increase,crop={W}:{fg_h}{late}[fg]",
             f"[bgv][fg]overlay=0:{fg_y}[base]",
         ]
     graph.append("[base][1:v]overlay=0:0[v0]")

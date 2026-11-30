@@ -37,6 +37,7 @@ var CCPresets = map[string]string{
 	"natural": "eq=contrast=1.08:brightness=0.02:saturation=1.05",
 	"punchy":  "eq=contrast=1.2:saturation=1.3:gamma=0.95",
 	"warm":    "eq=contrast=1.1:saturation=1.15,colorbalance=rs=0.08:gs=0.02:bs=-0.08",
+	"crisp":   "hqdn3d=4:6:6:6,unsharp=7:7:0.7:3:3:0,unsharp=3:3:1.0:3:3:0,eq=contrast=1.12:saturation=1.2,curves=all='0/0 0.06/0.035 0.5/0.53 1/1',colorbalance=rm=0.03:bm=-0.03:rh=0.03:bh=-0.04,vignette=PI/6",
 }
 
 // Flag is a moment the person marked in the player: work/flags/<stem>.json (storypipe/flags.py reads it).
@@ -44,7 +45,7 @@ type Flag struct {
 	T      float64  `json:"t"`
 	End    *float64 `json:"end"`
 	Note   string   `json:"note"`
-	Preset string   `json:"preset,omitempty"` // "", "natural", "punchy", "warm": bake this color correction in at render
+	Preset string   `json:"preset,omitempty"` // "", "natural", "punchy", "warm", "crisp": bake this color correction in at render
 }
 
 // UnmarshalJSON reads the old `"cc": true/false` field (pre-preset flags) as the "natural" preset, so

@@ -13,7 +13,7 @@
                                                 flagged recording (--flags: only your Storydesk flags)
   cuts [file|folder]                         -> raw 16:9 clip of every scanned moment -> output/cuts/ (to edit yourself)
   drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> output/cuts/<stem>/drives/
-  palmier <file> <start> <end> [--look punchy|natural|warm|none] [--name x]
+  palmier <file> <start> <end> [--look punchy|natural|warm|crisp|none] [--name x]
                                              -> grade + sharpen that stretch in Palmier Pro (must be open), 4K export to output/cuts/palmier/
   posted <id ...> | posted all               -> mark uploaded: delete from output/review/, never re-render
   schedule                                   -> give every rendered story a spaced YouTube publishAt slot,
