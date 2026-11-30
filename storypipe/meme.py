@@ -240,7 +240,8 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
     elif meme["layout"] == "half":
         img_idx = next_in
         next_in += 1
-        inputs += ["-loop", "1", "-i", str(meme["image"])]
+        # the looped image is overlay's main input, so it sets the output rate (25fps unless told otherwise)
+        inputs += ["-loop", "1", "-framerate", str(v["fps"]), "-i", str(meme["image"])]
         graph = [
             f"{pre},scale={zw}:{zh}:force_original_aspect_ratio=increase,crop={W}:{fg_h}[fg]",
             f"[{img_idx}:v]scale={W}:{H - fg_h}:force_original_aspect_ratio=increase,"
