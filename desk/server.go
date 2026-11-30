@@ -318,6 +318,22 @@ func (s *server) setLLM(v string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// ffmpegTo runs ffmpeg with args, writing to a temp file next to dest and renaming it into place, so a failed or
+// concurrent encode never leaves a truncated mp4 at dest for the "already cut" cache check to serve forever.
+func ffmpegTo(dest string, args ...string) error {
+	tmp, err := os.CreateTemp(filepath.Dir(dest), ".cut-*"+filepath.Ext(dest))
+	if err != nil {
+		return err
+	}
+	tmp.Close()
+	defer os.Remove(tmp.Name())
+	if out, err := exec.Command("ffmpeg", append(args, tmp.Name())...).CombinedOutput(); err != nil {
+		return fmt.Errorf("cut failed: %v: %s", err, out)
+	}
+	os.Chmod(tmp.Name(), 0o644)
+	return os.Rename(tmp.Name(), dest)
+}
+
 // keyBusy reports whether a job for this card is still running.
 func (s *server) keyBusy(key string) bool {
 	s.mu.Lock()
@@ -618,20 +634,10 @@ func (s *server) act(a action) (string, error) {
 		base := fmt.Sprintf("%s-%d-%.2f-%.2f.mp4", slugify(f), mtime(source), in.T, in.End)
 		dest := filepath.Join(dir, base)
 		if mtime(dest) == 0 {
-			tmp, err := os.CreateTemp(dir, "preview-*.mp4")
-			if err != nil {
-				return "", err
-			}
-			tmp.Close()
-			defer os.Remove(tmp.Name())
-			args := []string{"-v", "error", "-y", "-ss", fmt.Sprintf("%.2f", in.T), "-i", source,
+			if err := ffmpegTo(dest, "-v", "error", "-y", "-ss", fmt.Sprintf("%.2f", in.T), "-i", source,
 				"-t", fmt.Sprintf("%.2f", in.End-in.T), "-vf", "scale=960:-2",
 				"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-				"-c:a", "aac", "-movflags", "+faststart", tmp.Name()}
-			if out, err := exec.Command("ffmpeg", args...).CombinedOutput(); err != nil {
-				return "", fmt.Errorf("preview failed: %v: %s", err, out)
-			}
-			if err := os.Rename(tmp.Name(), dest); err != nil {
+				"-c:a", "aac", "-movflags", "+faststart"); err != nil {
 				return "", err
 			}
 		}
@@ -655,6 +661,7 @@ func (s *server) act(a action) (string, error) {
 		if in.End <= in.T {
 			in.End = in.T + 8
 		}
+		in.End = min(in.End, in.T+90) // encoded twice inside the request: keep it bounded like meme-preview
 		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
 		dir := filepath.Join(s.root, "work", "cc-preview")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -675,11 +682,8 @@ func (s *server) act(a action) (string, error) {
 				args = append(args, "-vf", vf)
 			}
 			args = append(args, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
-				"-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", dest)
-			if out, err := exec.Command("ffmpeg", args...).CombinedOutput(); err != nil {
-				return fmt.Errorf("cut failed: %v: %s", err, out)
-			}
-			return nil
+				"-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart")
+			return ffmpegTo(dest, args...)
 		}
 		if err := cut(orig, ""); err != nil {
 			return "", err
@@ -731,11 +735,10 @@ func (s *server) act(a action) (string, error) {
 			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 				return "", err
 			}
-			cmd := exec.Command("ffmpeg", "-v", "error", "-y", "-ss", fmt.Sprintf("%.2f", in.T), "-i", filepath.Join(s.root, f),
+			if err := ffmpegTo(dest, "-v", "error", "-y", "-ss", fmt.Sprintf("%.2f", in.T), "-i", filepath.Join(s.root, f),
 				"-t", fmt.Sprintf("%.2f", in.End-in.T), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-				"-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", dest)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				return "", fmt.Errorf("cut failed: %v: %s", err, out)
+				"-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"); err != nil {
+				return "", err
 			}
 		}
 		if err := exec.Command("open", "-a", "CapCut", dest).Start(); err != nil {
