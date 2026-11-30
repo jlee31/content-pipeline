@@ -64,6 +64,7 @@ def main():
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
     p.add_argument("--force", action="store_true", help="scan: rescan files already scanned")
     p.add_argument("--yt", action="store_true", help="upload: YouTube only")
+    p.add_argument("--keep-review-until-both", action="store_true", help="upload: keep the review files until both platforms succeed")
     p.add_argument("--tt", action="store_true", help="upload: TikTok only")
     p.add_argument("--notes", help="leet or meme-revise: instructions for the agent")
     p.add_argument("--draft", help="meme-revise: current draft text, including unsaved edits")
@@ -110,7 +111,8 @@ def main():
     if args.command == "upload":
         ids = [args.source, *args.times] if args.source else []
         both = args.yt == args.tt  # neither or both flags -> both platforms
-        return publish.run(cfg, ids, yt=both or args.yt, tt=both or args.tt, publish_at=args.at)
+        return publish.run(cfg, ids, yt=both or args.yt, tt=both or args.tt, publish_at=args.at,
+                           keep_review_until_both=args.keep_review_until_both)
     if args.command == "youtube-auth":
         if args.source not in publish.ACCOUNTS:
             raise SystemExit(f"youtube-auth <{'|'.join(publish.ACCOUNTS)}>")

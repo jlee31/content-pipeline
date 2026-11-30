@@ -213,13 +213,15 @@ def upload_tiktok(cfg, item_id):
 
 # ---- command ---------------------------------------------------------------------------------------------
 
-def run(cfg, ids, yt=True, tt=True, publish_at=None):
+def run(cfg, ids, yt=True, tt=True, publish_at=None, *, keep_review_until_both=False):
     if ids == ["all"]:
         ids = sorted(f.stem for f in cfg["review_dir"].glob("*.mp4"))
     if not ids:
         raise SystemExit("upload <id ...> | upload all   (ids are the output/review/ file names)")
     log_path = cfg["work_dir"] / "published.json"
     log = read_json(log_path) if log_path.exists() else {}
+    required = {name for name, selected in (("youtube", yt), ("tiktok", tt))
+                if selected or keep_review_until_both}
     summary = []
     for item_id in ids:
         if not (cfg["review_dir"] / f"{item_id}.mp4").exists():
@@ -240,7 +242,7 @@ def run(cfg, ids, yt=True, tt=True, publish_at=None):
                 ok = False
                 summary.append(f"  FAIL     {item_id} -> {name}: {e}")
             write_json(log_path, log)
-        if ok and (not yt or "youtube" in entry) and (not tt or "tiktok" in entry):
+        if ok and required.issubset(entry):
             mark_posted(cfg, [item_id])
             summary.append(f"  posted   {item_id}")
     print("\nupload done:\n" + "\n".join(summary))

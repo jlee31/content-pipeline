@@ -64,3 +64,31 @@ def test_run_keeps_review_when_a_platform_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(publish, "upload_tiktok", lambda c, i: {"publish_id": "t1", "status": "PUBLISH_COMPLETE"})
     publish.run(cfg, ["vid"])
     assert "vid" in cfg["posted_file"].read_text()
+
+
+def test_separate_posts_keep_review_until_both_platforms_succeed(tmp_path, monkeypatch):
+    cfg = review(tmp_path, "vid", "Title\n")
+    cfg["work_dir"].mkdir()
+    calls = []
+
+    def youtube(cfg, item_id, publish_at=None):
+        calls.append("youtube")
+        return {"id": "y1"}
+
+    def tiktok(cfg, item_id):
+        calls.append("tiktok")
+        return {"publish_id": "t1"}
+
+    monkeypatch.setattr(publish, "upload_youtube", youtube)
+    monkeypatch.setattr(publish, "upload_tiktok", tiktok)
+
+    publish.run(cfg, ["vid"], yt=False, keep_review_until_both=True)
+    publish.run(cfg, ["vid"], yt=False, keep_review_until_both=True)
+    assert calls == ["tiktok"]
+    assert (cfg["review_dir"] / "vid.mp4").exists()
+    assert not cfg["posted_file"].exists()
+
+    publish.run(cfg, ["vid"], tt=False, keep_review_until_both=True)
+    assert calls == ["tiktok", "youtube"]
+    assert not (cfg["review_dir"] / "vid.mp4").exists()
+    assert "vid" in cfg["posted_file"].read_text()

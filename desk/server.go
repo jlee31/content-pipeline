@@ -371,10 +371,11 @@ func (s *server) board() map[string]any {
 }
 
 type action struct {
-	Do    string `json:"do"`
-	Key   string `json:"key"`   // story key or leet slug
-	Text  string `json:"text"`  // revise instruction / leet question
-	Notes string `json:"notes"` // leet notes
+	Platform string `json:"platform"`
+	Do       string `json:"do"`
+	Key      string `json:"key"`   // story key or leet slug
+	Text     string `json:"text"`  // revise instruction / leet question
+	Notes    string `json:"notes"` // leet notes
 }
 
 var leetNumRe = regexp.MustCompile(`(?i)^\s*(leetcode\s*)?#?\d+\s*[.:)-]?\s*`)
@@ -451,6 +452,21 @@ func (s *server) act(a action) (string, error) {
 	if a.Do == "leet" && s.keyBusy(leetSlug(a.Text)) {
 		return "", fmt.Errorf("%s is already being made", leetSlug(a.Text))
 	}
+	upload := func(id, key string) (string, error) {
+		args := []string{"upload", id}
+		switch a.Platform {
+		case "youtube":
+			args = append(args, "--yt", "--keep-review-until-both")
+		case "tiktok":
+			args = append(args, "--tt", "--keep-review-until-both")
+		case "":
+		default:
+			return "", fmt.Errorf("unknown upload platform %q", a.Platform)
+		}
+		s.storypipe("upload "+id, key, "upload", args...)
+		return "uploading " + id, nil
+	}
+
 	var row *Row
 	if a.Key != "" {
 		for _, r := range scan(s.root) {
@@ -586,8 +602,7 @@ func (s *server) act(a action) (string, error) {
 		if err := plainID(row.ID); err != nil {
 			return "", err
 		}
-		s.storypipe("upload "+row.ID, a.Key, "upload", "upload", row.ID)
-		return "uploading " + row.ID, nil
+		return upload(row.ID, a.Key)
 	case "posted":
 		if err := needRow(); err != nil {
 			return "", err
@@ -644,8 +659,7 @@ func (s *server) act(a action) (string, error) {
 		if leet.Posted || !leet.Staged {
 			return "", fmt.Errorf("%s isn't staged (or is already posted)", leet.ID())
 		}
-		s.storypipe("upload "+leet.ID(), leet.Slug, "upload", "upload", leet.ID())
-		return "uploading " + leet.ID(), nil
+		return upload(leet.ID(), leet.Slug)
 	case "leet-folder":
 		if err := needLeet(); err != nil {
 			return "", err
@@ -940,8 +954,7 @@ func (s *server) act(a action) (string, error) {
 		if err := plainID(meme.ID); err != nil {
 			return "", err
 		}
-		s.storypipe("upload "+meme.ID, meme.ID, "upload", "upload", meme.ID)
-		return "uploading " + meme.ID, nil
+		return upload(meme.ID, meme.ID)
 	case "meme-posted":
 		if err := needMeme(); err != nil {
 			return "", err

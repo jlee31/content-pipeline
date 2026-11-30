@@ -14,7 +14,7 @@ const S = {
   tab: store.get("tab", "stories"),
   q: "",
   open: null, // {type: "story"|"leet"|"new", key}
-  armed: null, // "upload:<key>" waiting for a second click
+  armed: null, // destructive action waiting for a second click
   dock: store.get("dock", "0") === "1",
   jobOpen: new Set(),
   showAllPosted: false,
@@ -117,7 +117,7 @@ const LEET_COLS = [
 ];
 const CLIP_COLS = [
   { id: "footage", title: "FOOTAGE", sub: "recordings", c: "var(--info)", has: (x) => x._t === "f" },
-  { id: "memes", title: "MEMES", sub: "edit and render", c: "var(--ac)", has: (x) => x._t === "m" && (x.status === "new" || x.status === "stale") },
+  { id: "memes", title: "CLIP TO EDIT", sub: "edit and render", c: "var(--ac)", has: (x) => x._t === "m" && (x.status === "new" || x.status === "stale") },
   { id: "rendered", title: "REVIEW", sub: "rendered", c: "var(--ok)", has: (x) => x._t === "m" && x.status === "rendered" },
   { id: "posted", title: "POSTED", sub: "", c: "var(--muted)", has: (x) => x._t === "m" && x.status === "posted" },
 ];
@@ -481,7 +481,7 @@ function momentCards(moments) {
   return sorted.map((m) => `<div class="moment" data-seek="${m.start}" data-seek-end="${m.end}">
       <img src="${file(m.sheet)}" loading="lazy" alt="">
       <div class="moment-meta"><b>${hms(m.start)} - ${hms(m.end)}</b><button class="btn tiny" title="Play this moment" aria-label="Play this moment">▶</button>
-        ${m.kind ? `<span class="chip bad">${esc(m.kind)}</span>` : ""}${m.clip_score != null ? `<span class="chip">AI ${m.clip_score}/100</span>` : ""}<button class="btn tiny" data-moment-start="${m.start}" data-moment-end="${m.end}">ADD TO MEMES</button></div>
+        ${m.kind ? `<span class="chip bad">${esc(m.kind)}</span>` : ""}${m.clip_score != null ? `<span class="chip">AI ${m.clip_score}/100</span>` : ""}<button class="btn tiny" data-moment-start="${m.start}" data-moment-end="${m.end}">ADD CLIP TO EDIT</button></div>
       ${m.clip_reason ? `<p class="moment-score-reason">${esc(m.clip_reason)}</p>` : ""}
       <p class="moment-score-reason moment-signals">Signal ${(+m.score).toFixed(1)}${m.score_reason ? ` · ${esc(m.score_reason)}` : ""}</p></div>`).join("");
 }
@@ -600,7 +600,7 @@ function renderFlags() {
          <div class="flag-row">
            <button class="btn tiny" data-seek="${f.t}" data-seek-end="${f.end ?? ""}" data-sel="${i}">⚑ F${i + 1} · ${hms(f.t)}${f.end != null ? ` → ${hms(f.end)}` : ""}</button>
            <input class="flag-note" data-note="${i}" value="${esc(f.note || "")}" placeholder="note for the agent" maxlength="300">
-           <button class="btn tiny primary" data-makememe="${i}">ADD TO MEMES</button>
+           <button class="btn tiny primary" data-makememe="${i}">ADD CLIP TO EDIT</button>
            <button class="btn tiny danger" data-unflag="${i}" title="delete flag">✕</button>
          </div>
          </div>`).join("")}</div>`
@@ -814,9 +814,15 @@ function memePanel(id) {
     </div></div>`;
 }
 
+function postButtons(action, live) {
+  return [["tiktok", "TikTok"], ["youtube", "YouTube"]].map(([platform, label]) =>
+    `<button class="btn publish" data-do="${action}" data-platform="${platform}" ${live ? "disabled" : ""}>▶ Post on ${label}</button>`
+  ).join("");
+}
+
 function armBtn(id, label, cls = "") {
   const armed = S.armed === id;
-  return `<button class="btn ${cls}${armed ? " armed" : ""}" data-arm="${esc(id)}">${armed ? "● CLICK AGAIN TO GO LIVE" : label}</button>`;
+  return `<button class="btn ${cls}${armed ? " armed" : ""}" data-arm="${esc(id)}">${armed ? "● CLICK AGAIN TO CONFIRM" : label}</button>`;
 }
 
 // the parts of an open panel that change while it's open (inputs and the video are left alone)
@@ -857,7 +863,7 @@ function renderOverlayLive() {
       `<button class="btn" data-do="edit">✎ EDIT FILE</button>`,
       (s.status === "stale" || s.status === "scripted") && `<button class="btn ${s.status === "stale" ? "primary" : ""}" data-do="rerender" ${live ? "disabled" : ""} title="render the script as it is now and put it in review">↻ ${s.status === "stale" ? "RE-RENDER EDITS" : "RENDER"}</button>`,
       s.video && `<button class="btn" data-reveal="${esc(s.video)}">⌕ REVEAL</button>`,
-      (s.status === "rendered" || s.status === "stale") && armBtn("upload", "▶ PUBLISH · YOUTUBE + TIKTOK", "publish"),
+      (s.status === "rendered" || s.status === "stale") && postButtons("upload", live),
       (s.status === "rendered" || s.status === "stale") && armBtn("posted", "✓ MARK POSTED", "danger"),
     ];
   } else if (type === "footage") {
@@ -877,8 +883,8 @@ function renderOverlayLive() {
     const revise = $("[data-revise-meme]");
     if (revise) revise.disabled = live;
     actions = [
-      m.status !== "posted" && `<button class="btn ${m.status === "new" || m.status === "stale" ? "primary" : ""}" data-do="meme-render" ${live ? "disabled" : ""}>▶ ${m.video ? "RE-RENDER" : "RENDER"}</button>`,
-      m.status === "rendered" && armBtn("meme-upload", "▶ PUBLISH · YOUTUBE + TIKTOK", "publish"),
+      m.status !== "posted" && `<button class="btn ${m.status === "new" || m.status === "stale" ? "primary" : ""}" data-do="meme-render" ${live ? "disabled" : ""}>▶ ${m.status === "rendered" ? "RE-RENDER" : "MOVE TO REVIEW"}</button>`,
+      m.status === "rendered" && postButtons("meme-upload", live),
       m.status === "rendered" && armBtn("meme-posted", "✓ MARK POSTED", "danger"),
       (m.status === "new" || m.status === "stale") && `<button class="btn" data-meme-tool="palmier">PALMIER PRO</button>`,
       (m.status === "new" || m.status === "stale") && `<button class="btn" data-meme-tool="open-capcut">CAPCUT</button>`,
@@ -892,7 +898,7 @@ function renderOverlayLive() {
     status = l.status;
     actions = [
       l.video && l.status !== "posted" && `<button class="btn" data-do="leet-stage" ${live ? "disabled" : ""}>⇢ ${l.status === "staged" ? "RE-STAGE" : "STAGE"}</button>`,
-      l.status === "staged" && armBtn("leet-upload", "▶ PUBLISH · YOUTUBE + TIKTOK", "publish"),
+      l.status === "staged" && postButtons("leet-upload", live),
       `<button class="btn" data-do="leet-folder">▤ FOLDER</button>`,
       l.video && `<button class="btn" data-reveal="${esc(l.video)}">⌕ REVEAL</button>`,
     ];
@@ -1160,6 +1166,7 @@ document.addEventListener("click", async (e) => {
     const saved = S.data.memes.find((m) => m.id === key)?.draft;
     if (draft.value !== saved && !await act({ do: "meme-save", key, text: draft.value })) return;
   }
+  if (t.dataset.platform) return act({ do: t.dataset.do, key, platform: t.dataset.platform });
   if (t.dataset.do) return act({ do: t.dataset.do, key: t.dataset.do === "memes" ? "" : key });
   if (t.dataset.arm) {
     if (S.armed !== t.dataset.arm) {
