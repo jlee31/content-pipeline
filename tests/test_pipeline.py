@@ -275,3 +275,14 @@ def test_human_drops_em_and_en_dashes():
     assert human("steps 2\u20135") == "steps 2-5"
     assert human("wait\u2014what?") == "wait, what?"
     assert human("\u2014 hey") == "hey"
+
+
+def test_meme_batch_skips_caption_less_drafts(tmp_path, monkeypatch):
+    from storypipe import meme
+    (tmp_path / "draft.md").write_text("clip: a.mkv\nstart: 1\nend: 9\ncaption: \n---\n")
+    (tmp_path / "done.md").write_text("clip: a.mkv\nstart: 1\nend: 9\ncaption: me when\n---\n")
+    ran = []
+    monkeypatch.setattr(meme, "done", lambda cfg, stem: False)
+    monkeypatch.setattr(meme, "run", lambda cfg, f: ran.append(f.name) or 8.0)
+    meme.batch({**CFG, "memes_dir": tmp_path})
+    assert ran == ["done.md"]

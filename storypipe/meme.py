@@ -335,10 +335,23 @@ def run(cfg, path):
     return meme["duration"]
 
 
+def is_draft(path):
+    """A meme file with no caption yet is an unfinished draft, not something to render in a batch."""
+    head = Path(path).read_text().split("\n---", 1)[0]
+    for line in head.splitlines():
+        key, _, value = line.partition(":")
+        if key.strip().lower() == "caption":
+            return not value.split("  #")[0].strip()
+    return True
+
+
 def batch(cfg):
     files = sorted(f for f in cfg["memes_dir"].glob("*.md"))
     todo = [f for f in files if not done(cfg, f.stem)]
-    print(f"memes: {len(todo)} new of {len(files)} in {cfg['memes_dir']}")
+    drafts = [f for f in todo if is_draft(f)]  # Storydesk / automemes --drafts-only: no caption written yet
+    todo = [f for f in todo if f not in drafts]
+    print(f"memes: {len(todo)} new of {len(files)} in {cfg['memes_dir']}"
+          + (f" ({len(drafts)} caption-less drafts skipped: finish them in Storydesk Memes)" if drafts else ""))
     results = []
     for i, f in enumerate(todo, 1):
         print(f"\n[{i}/{len(todo)}] {f.name}")
