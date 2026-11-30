@@ -188,7 +188,7 @@ type leetJSON struct {
 
 // duration ffprobes a video once per file version.
 func (s *server) duration(path string) float64 {
-		key := fmt.Sprintf("%s@%d", path, mtime(path))
+	key := fmt.Sprintf("%s@%d", path, mtime(path))
 	s.mu.Lock()
 	d, ok := s.durs[key]
 	s.mu.Unlock()
