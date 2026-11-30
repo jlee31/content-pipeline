@@ -28,6 +28,7 @@
 """
 import argparse
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -57,7 +58,7 @@ def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
-                                       "fetch", "auto", "automemes", "meme-revise", "upload", "schedule", "tiktok-auth", "youtube-auth", "status", "leet", "llm-env", "llm"])
+                                       "fetch", "auto", "automemes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "status", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
@@ -92,6 +93,8 @@ def main():
         return agent.memes(cfg, args.source, args.llm, args.flags, drafts_only=args.drafts_only)
     if args.command == "meme-revise":
         return agent.revise_meme(cfg, args.source, args.notes, args.draft, args.llm)
+    if args.command == "meme-caption-preview":
+        return print(meme.preview_caption(cfg, sys.stdin.read()))
     if args.command == "leet":
         return leet.run(cfg, " ".join([args.source or "", *args.times]).strip(), args.notes, args.stage, args.llm)
     if args.command == "llm":  # show / flip the app-wide switch

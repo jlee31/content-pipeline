@@ -4,6 +4,7 @@
     start: 12:31.5
     end: 12:44
     caption: when the cop says pull over but you just stole a jet
+    caption_style: white  # auto (layout default) | white (text overlay) | badge (rounded white label)
     layout: fit        # fit (default): gameplay fills frame below the caption | crop: full-screen center crop |
                        #   half: gameplay fills the top half, a reaction image fills the bottom half
     zoom: 1.2          # fit/half only: >1 crops the sides so the gameplay is bigger
@@ -16,17 +17,19 @@
     8-10 | BRO WHAT            # ...or from 8s to 10s
     6.2 | sfx:vine-boom.mp3    # mixes in a sound effect at 6.2s
     8-10 | reaction:son.png    # shows a reaction photo from content/gta/memes/reactions/
-    cc: punchy         # optional: bakes a color-correction preset (natural | punchy | warm) into the render
+    cc: punchy         # optional: bakes a color-correction preset (natural | punchy | warm | crisp) into the render
 
 The caption is drawn black-on-white above the gameplay (classic meme layout). Storydesk's Memes
 timeline inserts timed sound and reaction cues in the draft.
 cc comes from Storydesk's per-flag color-correction preset picker, which also lets you preview it instantly
 before committing (desk/server.go's cc-preview action) -- CapCut by hand is still available as a fallback."""
+import base64
 import shutil
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from storypipe import db, trending
 from storypipe.background import pick_music, probe_duration
@@ -34,7 +37,7 @@ from storypipe.clean import human
 from storypipe.config import ROOT, done
 from storypipe.render import thumbnail
 
-KEYS = {"clip", "start", "end", "caption", "layout", "zoom", "image", "speed", "audio", "title", "cc"}
+KEYS = {"clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "title", "cc"}
 BEAT_HOLD = 2.0
 PAD = 44
 
@@ -78,6 +81,7 @@ def parse(path):
         "start": seconds(f["start"]),
         "end": seconds(f["end"]),
         "caption": human(f.get("caption", "")),
+        "caption_style": f.get("caption_style", "auto").lower(),
         "layout": f.get("layout", "fit").lower(),
         "zoom": float(f.get("zoom", 1)),
         "image": (ROOT / "assets" / "images" / f["image"]) if f.get("image") else None,
@@ -89,6 +93,8 @@ def parse(path):
         "sfx": [],
         "reactions": [],
     }
+    if meme["caption_style"] not in {"auto", "white", "badge"}:
+        raise SystemExit(f"{path}: caption_style must be auto, white, or badge")
     if meme["cc"] and meme["cc"] not in CC_PRESETS:
         raise SystemExit(f"{path}: unknown cc preset {meme['cc']!r}; one of {', '.join(CC_PRESETS)}")
     if meme["layout"] == "half":
@@ -166,13 +172,33 @@ def geometry(cfg, meme, src_w, src_h):
 
 
 def caption_png(cfg, meme, fg_y, dest):
-    """Full-frame transparent overlay: white caption box sitting on top of the gameplay."""
+    """Draw the selected caption treatment on a transparent output-sized canvas."""
     W, H, mc = cfg["video"]["width"], cfg["video"]["height"], cfg["memes"]
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     if meme["caption"]:
         draw = ImageDraw.Draw(img)
         size = mc["size"]
-        if meme["layout"] == "half":
+        style = meme.get("caption_style", "auto")
+        if style in {"white", "badge"}:
+            gameplay_end = H // 2 if meme["layout"] == "half" else H
+            y = max(int(H * 0.12), fg_y + int((gameplay_end - fg_y) * (0.24 if style == "white" else 0.03)))
+            for font_size in range(size, min(size, 36) - 1, -4):
+                font = ImageFont.truetype(mc["font"], font_size)
+                lines = wrap(draw, meme["caption"], font, int(W * 0.8))
+                text = "\n".join(lines)
+                spacing = max(4, font_size // 5)
+                bounds = draw.multiline_textbbox((W / 2, y), text, font=font, anchor="ma", align="center", spacing=spacing)
+                if bounds[2] - bounds[0] <= W * 0.84 and bounds[3] <= gameplay_end - 24:
+                    break
+            if style == "badge":
+                x0, y0, x1, y1 = bounds
+                draw.rounded_rectangle((x0 - 26, y0 - 15, x1 + 26, y1 + 15), radius=20, fill="white")
+            else:
+                draw.multiline_text((W / 2, y + 2), text, font=font, anchor="ma", align="center",
+                                    spacing=spacing, fill=(0, 0, 0, 140), stroke_width=2)
+            draw.multiline_text((W / 2, y), text, font=font, anchor="ma", align="center",
+                                spacing=spacing, fill="white" if style == "white" else "black")
+        elif meme["layout"] == "half":
             # drawn straight over the gameplay, no box: white text with a black stroke like beat text
             font = ImageFont.truetype(mc["font"], size)
             lines = wrap(draw, meme["caption"], font, W - 2 * PAD)
@@ -283,12 +309,26 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         next_in += 1
     for i, (a, b, path) in enumerate(meme.get("reactions", []), 1):
         # Use the first frame of an animated image as a timed reaction photo.
+        still = d / f"reaction{i}.png"
+        settle_scale = 0.92
         with Image.open(path) as image:
-            still = d / f"reaction{i}.png"
-            image.convert("RGBA").save(still)
-        inputs += ["-i", str(still)]
-        graph.append(f"[{next_in}:v]scale={W * 3 // 4}:{H // 3}:force_original_aspect_ratio=decrease[reaction{i}]")
-        graph.append(f"[{last}][reaction{i}]overlay=(W-w)/2:(H-h)/2:enable='gte(t,{a:.3f})*lt(t,{b:.3f})'[rv{i}]")
+            photo = ImageOps.contain(ImageOps.exif_transpose(image).convert("RGBA"),
+                                     (int(W * settle_scale), int(H * settle_scale)), Image.Resampling.LANCZOS)
+            frame = Image.new("RGB", (W, H))
+            frame.paste(photo, ((W - photo.width) // 2, (H - photo.height) // 2), photo.getchannel("A"))
+            frame.save(still)
+        length = b - a
+        ease = min(0.5, length / 2)
+        fade_out = min(0.2, length / 2)
+        fps = v["fps"]
+        inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{length:.3f}", "-i", str(still)]
+        graph.append(
+            f"[{next_in}:v]zoompan=z='1+{1/settle_scale-1:.6f}*max(0,1-on/{ease*fps:.4f})':"
+            f"x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s={W}x{H}:fps={fps},"
+            f"fade=t=out:st={length-fade_out:.3f}:d={fade_out:.3f}:color=black,"
+            f"format=yuva420p,fade=t=in:d={ease:.3f}:alpha=1,setpts=PTS+{a:.6f}/TB[reaction{i}]"
+        )
+        graph.append(f"[{last}][reaction{i}]overlay=0:0:enable='gte(t,{a:.3f})*lt(t,{b:.3f})'[rv{i}]")
         last = f"rv{i}"
         next_in += 1
     game = f"[0:a]asetpts=PTS-STARTPTS,{atempo(sp)}loudnorm=I={mc['loudness']}:TP=-1.5:LRA=11[game]"
@@ -324,6 +364,32 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
         "-t", f"{dur:.3f}", "-movflags", "+faststart", str(out),
     ]
+
+
+def preview_caption(cfg, draft):
+    """Render a still with the same caption and gameplay layout as the exported meme."""
+    cfg["work_dir"].mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=cfg["work_dir"], prefix="caption-preview-") as temp:
+        directory = Path(temp)
+        path = directory / "preview.md"
+        path.write_text(draft.partition("\n---")[0])
+        parsed = parse(path)
+        for asset in (parsed["clip"], parsed["image"] if parsed["layout"] == "half" else None):
+            if asset is not None and (not asset.resolve().is_relative_to(ROOT) or not asset.is_file()):
+                raise SystemExit("Caption preview needs media inside the project")
+        if not parsed["caption"]:
+            raise SystemExit("Add a caption before previewing it")
+        out = directory / "preview.mp4"
+        cmd = build_cmd(cfg, parsed, directory, out, src_size(parsed["clip"]), game_audio=False)
+        try:
+            subprocess.run([*cmd[:-1], "-frames:v", "1", str(out)], check=True, capture_output=True)
+            still = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(out), "-frames:v", "1",
+                                             "-vf", "scale=360:-2", "-f", "image2pipe", "-vcodec", "mjpeg", "-"])
+        except subprocess.CalledProcessError as exc:
+            raise SystemExit((exc.stderr or b"Could not render the caption preview").decode(errors="replace"))
+        if not still:
+            raise SystemExit("No video frame at the start of the clip")
+        return base64.b64encode(still).decode("ascii")
 
 
 def post_text(cfg, meme, music):

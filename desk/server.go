@@ -384,7 +384,7 @@ var errBusy = fmt.Errorf("a batch / auto run is already going")
 // quietActs open or write something instead of starting a job, so they still work while the card's
 // recording has a scan / automemes / cuts job running.
 var quietActs = map[string]bool{"edit": true, "meme-edit": true, "leet-folder": true, "reveal": true, "flags": true, "llm": true,
-	"meme-make": true, "meme-save": true, "meme-preview": true, "cc-preview": true, "open-capcut": true}
+	"meme-make": true, "meme-save": true, "meme-preview": true, "meme-caption-preview": true, "cc-preview": true, "open-capcut": true}
 
 // llmSwitch is the app-wide LLM choice (work/llm.txt, storypipe/llm.py); "" = config.yaml decides (Claude).
 func (s *server) llmSwitch() string {
@@ -724,6 +724,31 @@ func (s *server) act(a action) (string, error) {
 			return "", err
 		}
 		return "made " + id + " in Memes", nil
+	case "meme-caption-preview":
+		if err := needMeme(); err != nil {
+			return "", err
+		}
+		if len(a.Text) > 32000 {
+			return "", fmt.Errorf("draft is too large to preview")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, filepath.Join(s.root, ".venv/bin/python"), "-m", "storypipe", "meme-caption-preview")
+		cmd.Dir = s.root
+		cmd.Stdin = strings.NewReader(a.Text)
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("caption preview timed out")
+		}
+		if err != nil {
+			if message := strings.TrimSpace(stderr.String()); message != "" {
+				return "", fmt.Errorf("%s", message)
+			}
+			return "", err
+		}
+		return strings.TrimSpace(string(out)), nil
 	case "meme-preview":
 		f, err := footage()
 		if err != nil {

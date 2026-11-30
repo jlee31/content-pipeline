@@ -330,6 +330,9 @@ textarea:focus, .field input:focus { border-color: var(--ac); box-shadow: var(--
 .panel.meme-panel { width: min(1500px, 96vw); }
 @media (min-width: 801px) { .meme-panel-body { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); } }
 .meme-panel .player { aspect-ratio: 16 / 9; }
+.meme-caption-control { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+#meme-caption-preview:not(:empty) { margin-bottom: 12px; }
+#meme-caption-preview img { display: block; width: auto; max-width: 100%; max-height: 48vh; border-radius: var(--r); }
 #meme-preview-status { padding-top: 8px; color: var(--muted); }
 
 /* footage moments */

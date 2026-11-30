@@ -788,19 +788,25 @@ function memePanel(id) {
           <textarea id="meme-revision-notes" rows="3" maxlength="4000" style="width:100%" placeholder="e.g. Start two seconds later and add son.png when she falls."></textarea>
           <button class="btn" data-revise-meme>✦ SEND TO AGENT</button>
         </div>` : ""}
-        ${m.status === "new" || m.status === "stale" ? `
+        ${m.status !== "posted" ? `
           <div class="block">
+            <div class="meme-caption-control"><label for="meme-caption-style">Caption style</label>
+            <select id="meme-caption-style" class="cc-select">
+              ${[["auto", "Default"], ["white", "White text"], ["badge", "White label"]].map(([value, label]) =>
+                `<option value="${value}"${value === (memeDraftFields(m.draft).caption_style || "auto").toLowerCase() ? " selected" : ""}>${label}</option>`).join("")}
+            </select><button class="btn" data-caption-preview>Preview caption</button></div>
+            <div id="meme-caption-preview" aria-live="polite"></div>
             <label class="sec" for="meme-draft">DRAFT · caption, trim, layout, and timed effects</label>
             <textarea id="meme-draft" rows="12" style="width:100%">${esc(m.draft)}</textarea>
             <button class="btn primary" data-save-meme>SAVE DRAFT</button>
             <button class="btn" data-meme-tool="cc-preview">PREVIEW COLOR</button>
             <div id="meme-color-preview"></div>
           </div>
-          <div class="block">
+          ${m.status !== "rendered" ? `<div class="block">
             <label for="sound-time">Cue time (seconds into the clip)</label>
             <input id="sound-time" type="number" min="0" step="0.1" value="0">
             ${trendingSidebar()}
-          </div>${reactionSidebar()}` : `
+          </div>${reactionSidebar()}` : ""}` : `
           <div class="block"><div class="sec">CAPTION</div><div class="script"><p class="hookp">${esc(m.caption)}</p></div></div>
           ${m.beats.length ? `<div class="block"><div class="sec">BEATS</div><pre class="pre">${esc(m.beats.join("\n"))}</pre></div>` : ""}`}
         <div class="block"><div class="sec">CLIP</div><pre class="pre">${esc(m.clip)}\n${esc(m.start)} → ${esc(m.end)} · ${secs(m.seconds)}</pre></div>
@@ -953,9 +959,25 @@ document.addEventListener("drop", (e) => {
 });
 
 document.addEventListener("input", (e) => {
-  if (e.target.id === "meme-draft") renderMemeTimeline();
+  if (e.target.id === "meme-draft") {
+    const style = (memeDraftFields(e.target.value).caption_style || "auto").toLowerCase();
+    $("#meme-caption-style").value = style;
+    $("#meme-caption-preview").replaceChildren();
+    renderMemeTimeline();
+  }
 });
 document.addEventListener("change", (e) => {
+  if (e.target.id === "meme-caption-style") {
+    const draft = $("#meme-draft");
+    const separator = draft.value.search(/^---[ \t]*$/m);
+    const head = separator === -1 ? draft.value : draft.value.slice(0, separator);
+    const body = separator === -1 ? "" : draft.value.slice(separator);
+    const field = /^[ \t]*caption_style:[^\r\n]*/im;
+    const line = `caption_style: ${e.target.value}`;
+    draft.value = (field.test(head) ? head.replace(field, () => line) : `${head.trimEnd()}\n${line}\n`) + body;
+    $("#meme-caption-preview").replaceChildren();
+    return;
+  }
   if (e.target.id !== "moment-sort" || S.open?.type !== "footage") return;
   const f = S.data.footage.find((x) => x.file === S.open.key);
   if (!f) return;
@@ -997,6 +1019,30 @@ document.addEventListener("click", async (e) => {
       const cue = timing.duration * memeTimelineFraction(ruler, e.clientX);
       video.currentTime = Math.max(0, Math.min(video.duration, timing.start - Number(video.dataset.start) + cue * timing.rate));
       $("#sound-time").value = cue.toFixed(2);
+    }
+    return;
+  }
+  const previewCaption = e.target.closest("[data-caption-preview]");
+  if (previewCaption) {
+    const draft = $("#meme-draft");
+    const text = draft.value;
+    const preview = $("#meme-caption-preview");
+    previewCaption.disabled = true;
+    preview.textContent = "Preparing caption preview…";
+    try {
+      const response = await fetch("/api/act", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ do: "meme-caption-preview", key: S.open.key, text }) });
+      const result = await response.json();
+      if (draft.value !== text || !preview.isConnected) return;
+      if (!response.ok) throw new Error(result.error || response.statusText);
+      const image = document.createElement("img");
+      image.alt = "Caption preview over the first frame of your clip";
+      image.src = `data:image/jpeg;base64,${result.message}`;
+      preview.replaceChildren(image);
+    } catch (error) {
+      if (draft.value === text) preview.textContent = error.message;
+    } finally {
+      previewCaption.disabled = false;
     }
     return;
   }
