@@ -86,6 +86,8 @@ def main():
     if args.command == "auto":
         return agent.run(cfg, args.source, args.llm)
     if args.command == "automemes":
+        if not args.source:
+            p.error("automemes <recording> [--flags] [--drafts-only]")
         return agent.memes(cfg, args.source, args.llm, args.flags, drafts_only=args.drafts_only)
     if args.command == "leet":
         return leet.run(cfg, " ".join([args.source or "", *args.times]).strip(), args.notes, args.stage, args.llm)
