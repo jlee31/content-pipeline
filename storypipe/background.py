@@ -51,7 +51,9 @@ def run(cfg, d):
     f, dur = random.choice(candidates)
     # scanned recordings: avoid pause menus / loading screens, and prefer livelier (higher-motion) stretches
     data = scan.load(cfg, f)
-    start = (data and scan.best_window(cfg, f, data, need, random)) or round(random.uniform(5, dur - need - 5), 2)
+    start = scan.best_window(cfg, f, data, need, random) if data else None
+    if start is None:  # not `or`: a best window starting at 0.0 is a real answer
+        start = round(random.uniform(5, dur - need - 5), 2)
     music = pick_music(cfg)
     write_json(d / "bg.json", {"file": str(f), "start": start, "duration": need, "music": music})
     print(f"background: {f.name} @ {start:.1f}s for {need:.1f}s")
