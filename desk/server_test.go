@@ -483,3 +483,79 @@ func TestJobWithHugeOutputLineStillFinishes(t *testing.T) {
 		t.Fatalf("job failed: %v", j.Lines)
 	}
 }
+
+// fakePipeline makes a project whose .venv/bin/python fakes `llm-env` (pointing at a fake claude that prints
+// claudeOut) and `make --text <script>` (rendering <secs> seconds into output/review/<id>.mp4).
+func fakePipeline(t *testing.T, script, claudeOut string, secs ...string) (string, *server) {
+	root := t.TempDir()
+	for _, d := range []string{".venv/bin", storiesDir, scriptsDir, reviewDir, "work"} {
+		os.MkdirAll(filepath.Join(root, d), 0o755)
+	}
+	os.WriteFile(filepath.Join(root, storiesDir, "s.md"), []byte("Title\nA story body.\n"), 0o644)
+	os.WriteFile(filepath.Join(root, scriptsDir, "s.md"), []byte(script), 0o644)
+	os.WriteFile(filepath.Join(root, "claude-out.txt"), []byte(claudeOut), 0o644)
+	os.WriteFile(filepath.Join(root, "fakeclaude"), []byte("#!/bin/sh\ncat \"$(dirname \"$0\")/claude-out.txt\"\n"), 0o755)
+	os.WriteFile(filepath.Join(root, "secs.txt"), []byte(strings.Join(secs, "\n")+"\n"), 0o644)
+	py := `#!/bin/sh
+cd "$(dirname "$0")/../.."
+[ "$3" = llm-env ] && { printf '{"cli":"%s/fakeclaude","args":[],"set":{},"unset":[]}' "$PWD"; exit 0; }
+[ "$3" = make ] || exit 1
+id=$(sed -n 's/^id: *//p' "$5"); secs=$(head -1 secs.txt); sed -i '' 1d secs.txt
+mkdir -p "work/$id"; echo "{\"duration\": $secs}" > "work/$id/words.json"; echo v > "output/review/$id.mp4"
+echo "rendered $id"
+`
+	os.WriteFile(filepath.Join(root, ".venv/bin/python"), []byte(py), 0o755)
+	os.WriteFile(filepath.Join(root, reviewDir, "t1.mp4"), []byte("old"), 0o644)
+	os.Chtimes(filepath.Join(root, reviewDir, "t1.mp4"), time.Now().Add(time.Hour), time.Now().Add(time.Hour))
+	return root, &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
+}
+
+func waitJob(t *testing.T, s *server, key string) *Job {
+	deadline := time.Now().Add(20 * time.Second)
+	for s.keyBusy(key) {
+		if time.Now().After(deadline) {
+			t.Fatal("job never finished")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return s.jobs[len(s.jobs)-1]
+}
+
+func TestReviseARenderedStoryRendersItBackIntoReview(t *testing.T) {
+	words := strings.Repeat("word ", 260)
+	old := "title: T\nhook: Old hook here.\nid: t1\nsource: " + storiesDir + "/s.md\n---\n" + words + "\n\nWould you?\n"
+	revised := "title: T\nhook: New punchier hook.\nid: t1\nsource: " + storiesDir + "/s.md\n---\n" + words + "\n\nWould you?"
+	root, s := fakePipeline(t, old, revised, "90", "58") // first render too long, second in range
+	msg, err := s.act(action{Do: "revise", Key: "s", Text: "punchier hook"})
+	if err != nil || !strings.Contains(msg, "re-render") {
+		t.Fatalf("revise on a rendered story: %q %v", msg, err)
+	}
+	j := waitJob(t, s, "s")
+	if !j.OK {
+		t.Fatalf("job failed: %v", j.Lines)
+	}
+	b, _ := os.ReadFile(filepath.Join(root, scriptsDir, "s.md"))
+	if !strings.Contains(string(b), "New punchier hook") {
+		t.Errorf("script not revised:\n%s", b)
+	}
+	if v, _ := os.ReadFile(filepath.Join(root, reviewDir, "t1.mp4")); string(v) != "v\n" {
+		t.Errorf("review video not replaced: %q", v)
+	}
+	if last := j.Lines[len(j.Lines)-1]; !strings.Contains(last, "58.0s, back in review") {
+		t.Errorf("last line = %q, lines %v", last, j.Lines)
+	}
+}
+
+func TestRerenderAHandEditNeverRewritesIt(t *testing.T) {
+	script := "title: T\nhook: My own words.\nid: t1\n---\nshort\n"
+	root, s := fakePipeline(t, script, "title: SHOULD NOT BE USED", "20")
+	os.Chtimes(filepath.Join(root, scriptsDir, "s.md"), time.Now().Add(2*time.Hour), time.Now().Add(2*time.Hour)) // stale
+	if _, err := s.act(action{Do: "rerender", Key: "s"}); err != nil {
+		t.Fatal(err)
+	}
+	j := waitJob(t, s, "s")
+	b, _ := os.ReadFile(filepath.Join(root, scriptsDir, "s.md"))
+	if !j.OK || string(b) != script {
+		t.Fatalf("ok=%v script=%q lines=%v", j.OK, b, j.Lines)
+	}
+}

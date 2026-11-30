@@ -165,6 +165,89 @@ func (s *server) draft(r Row, prompt string) *Job {
 	return j
 }
 
+// rerenderTries caps how many times a revision re-renders to land inside the length range.
+const rerenderTries = 2
+
+// reviseRender is REVISE on a story that's already in review: rewrite its script from the note, re-render it,
+// check the real length (re-writing and re-rendering if it's outside the range), and leave the new video in
+// review in place of the old one. text != "" is the instruction; "" just re-renders the script as it is.
+func (s *server) reviseRender(r Row, instruction string) *Job {
+	title := r.Key() + ": revising + re-rendering"
+	if instruction == "" {
+		title = r.Key() + ": re-rendering"
+	}
+	j := s.start(title, r.Key(), "draft")
+	go func() {
+		s.slots <- struct{}{}
+		defer func() { <-s.slots }()
+		s.finish(j, s.reviseRenderSteps(j, r, instruction))
+	}()
+	return j
+}
+
+func (s *server) reviseRenderSteps(j *Job, r Row, instruction string) bool {
+	log := func(l string) { s.log(j, l) }
+	file, prompt := r.Script, ""
+	if instruction != "" {
+		prompt = revisePrompt(s.root, r, instruction)
+	}
+	for try := 1; try <= rerenderTries+1; try++ {
+		if prompt != "" {
+			var skip string
+			var err error
+			if file, skip, err = draft(s.root, r.Stem, r.Script, prompt, log); err != nil || skip != "" || file == "" {
+				log(fmt.Sprintf("FAILED rewriting the script: %v %s", err, skip))
+				return false
+			}
+			log("wrote " + scriptsDir + "/" + file)
+		}
+		log("rendering " + file + " (about a minute)")
+		if !s.runStorypipe(j, "make", "--text", filepath.Join(scriptsDir, file)) {
+			log("FAILED rendering " + file + "; the previous video is still in review")
+			return false
+		}
+		var now *Row
+		for _, x := range scan(s.root) {
+			if x.Script == file {
+				now = &x
+				break
+			}
+		}
+		if now == nil {
+			log("FAILED: can't find " + file + " after rendering")
+			return false
+		}
+		if r.ID != "" && now.ID != r.ID { // the revision changed its id (title / id: header): drop the old video
+			for _, ext := range []string{".mp4", ".jpg", ".txt"} {
+				os.Remove(filepath.Join(s.root, reviewDir, r.ID+ext))
+			}
+		}
+		if now.Rendered >= float64(now.Lo) && now.Rendered <= float64(now.Hi) {
+			log(fmt.Sprintf("done: %s is %.1fs, back in review", now.ID, now.Rendered))
+			return true
+		}
+		if instruction == "" { // a hand edit: report the length, never rewrite the user's own text
+			log(fmt.Sprintf("%s is %.1fs, outside %d-%ds; it's in review, edit the script or REVISE it", now.ID, now.Rendered, now.Lo, now.Hi))
+			return true
+		}
+		if try > rerenderTries {
+			log(fmt.Sprintf("still %.1fs after %d renders (target %d-%ds); it's in review, revise again or edit by hand",
+				now.Rendered, try, now.Lo, now.Hi))
+			return false
+		}
+		text, _ := os.ReadFile(filepath.Join(s.root, scriptsDir, file))
+		dir := "shorter: cut filler"
+		if now.Rendered < float64(now.Lo) {
+			dir = "longer: restore story detail you cut (never invent events)"
+		}
+		log(fmt.Sprintf("rendered %.1fs, outside %d-%ds: rewriting it %s", now.Rendered, now.Lo, now.Hi, dir))
+		prompt = fmt.Sprintf("This storypipe script rendered at %.1fs; it must be %d-%ds. Rewrite it %s. Keep the user's requested change: %s\nKeep the rules in AGENTS.md.\n\n%s\n\nScript:\n%s",
+			now.Rendered, now.Lo, now.Hi, dir, instruction, outputRules, text)
+		r = *now
+	}
+	return false
+}
+
 type storyJSON struct {
 	Key      string   `json:"key"`
 	Stem     string   `json:"stem"`
@@ -478,8 +561,21 @@ func (s *server) act(a action) (string, error) {
 		if row.Script == "" || strings.TrimSpace(a.Text) == "" {
 			return "", fmt.Errorf("revise needs a script and an instruction")
 		}
+		if row.Status == "rendered" || row.Status == "stale" { // seen in review: change it and put it back
+			s.reviseRender(*row, strings.TrimSpace(a.Text))
+			return "revising " + a.Key + ", then re-rendering it back into review", nil
+		}
 		s.draft(*row, revisePrompt(s.root, *row, a.Text))
 		return "revising " + a.Key, nil
+	case "rerender": // the script was edited by hand: render it again, back into review
+		if err := needRow(); err != nil {
+			return "", err
+		}
+		if row.Script == "" || row.Status == "posted" {
+			return "", fmt.Errorf("%s has nothing to re-render", a.Key)
+		}
+		s.reviseRender(*row, "")
+		return "re-rendering " + a.Key, nil
 	case "upload":
 		if err := needRow(); err != nil {
 			return "", err
