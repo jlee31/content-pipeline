@@ -120,7 +120,7 @@ def parse(path):
             beats.append((t, seconds(b) if b else None, human(text)))
     meme["duration"] = (meme["end"] - meme["start"]) / meme["speed"]
     # a beat lasts until its end, the next beat, or BEAT_HOLD seconds
-    beats = sorted(beats)
+    beats = sorted(beats, key=lambda x: x[0])  # by start only: a ranged and an unranged beat can share one
     meme["beats"] = [(a, min(b or a + BEAT_HOLD, beats[i + 1][0] if i + 1 < len(beats) else 1e9,
                              meme["duration"]), t) for i, (a, b, t) in enumerate(beats)]
     return meme

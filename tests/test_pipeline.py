@@ -209,6 +209,8 @@ def test_meme_parse(tmp_path):
     # first beat is cut off by the second; second is capped at the video end
     assert m["beats"] == [(2.0, 3.0, "WAIT FOR IT"), (3.0, 7.0, "BRO")]
     assert meme.seconds("1:02:03") == 3723
+    f.write_text("clip: a.mkv\nstart: 0\nend: 10\n---\n2 | BRO\n2-4 | NAH\n")
+    assert [b[0] for b in meme.parse(f)["beats"]] == [2.0, 2.0]  # same start, one ranged: no TypeError
 
 
 def test_meme_parse_blank_keys_use_defaults_and_bad_values_fail(tmp_path):
