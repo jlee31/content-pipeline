@@ -155,7 +155,7 @@ func (s *server) draft(r Row, prompt string) *Job {
 		case skip != "":
 			s.log(j, "SKIPPED "+skip)
 		default:
-			s.log(j, "wrote scripts/"+file)
+			s.log(j, "wrote "+scriptsDir+"/"+file)
 		}
 		s.finish(j, err == nil && skip == "")
 	}()
@@ -227,7 +227,7 @@ func (s *server) board() map[string]any {
 			Estimate: r.Estimate, Rendered: r.Rendered, Lo: r.Lo, Hi: r.Hi, Worst: r.Worst(), Checks: r.Checks,
 			Hook: r.Hook, Body: r.Body}
 		if r.Hook == "" { // a new story: its Reddit title
-			if b, err := os.ReadFile(filepath.Join(s.root, "stories", r.Stem+".md")); err == nil {
+			if b, err := os.ReadFile(filepath.Join(s.root, storiesDir, r.Stem+".md")); err == nil {
 				out.Hook = strings.TrimSpace(strings.SplitN(string(b), "\n", 2)[0])
 			}
 		}
@@ -235,15 +235,15 @@ func (s *server) board() map[string]any {
 			out.Checks = []Check{}
 		}
 		if r.Script != "" {
-			out.Modified = mtime(filepath.Join(s.root, "scripts", r.Script))
+			out.Modified = mtime(filepath.Join(s.root, scriptsDir, r.Script))
 		} else {
-			out.Modified = mtime(filepath.Join(s.root, "stories", r.Stem+".md"))
+			out.Modified = mtime(filepath.Join(s.root, storiesDir, r.Stem+".md"))
 		}
-		if r.ID != "" && mtime(filepath.Join(s.root, "review", r.ID+".mp4")) != 0 {
-			out.Video = "review/" + r.ID + ".mp4"
-			out.Modified = max(out.Modified, mtime(filepath.Join(s.root, "review", r.ID+".mp4")))
-			if mtime(filepath.Join(s.root, "review", r.ID+".jpg")) != 0 {
-				out.Thumb = "review/" + r.ID + ".jpg"
+		if r.ID != "" && mtime(filepath.Join(s.root, reviewDir, r.ID+".mp4")) != 0 {
+			out.Video = reviewDir + "/" + r.ID + ".mp4"
+			out.Modified = max(out.Modified, mtime(filepath.Join(s.root, reviewDir, r.ID+".mp4")))
+			if mtime(filepath.Join(s.root, reviewDir, r.ID+".jpg")) != 0 {
+				out.Thumb = reviewDir + "/" + r.ID + ".jpg"
 			}
 		}
 		stories = append(stories, out)
@@ -260,7 +260,7 @@ func (s *server) board() map[string]any {
 			}
 		}
 		if l.Staged {
-			out.Thumb = "review/" + l.ID() + ".jpg"
+			out.Thumb = reviewDir + "/" + l.ID() + ".jpg"
 		}
 		if b, err := os.ReadFile(filepath.Join(s.root, "animations", l.Slug, "caption.txt")); err == nil {
 			out.Caption = strings.TrimSpace(string(b))
@@ -388,10 +388,10 @@ func (s *server) act(a action) (string, error) {
 			break
 		}
 	}
-	footage := func() (string, error) { // a recording under videos/<game>/
+	footage := func() (string, error) { // a recording under content/gta/recordings/ (or legacy videos/<game>/)
 		p := s.safe(a.Key)
 		rel := s.rel(p)
-		if p == "" || !strings.HasPrefix(rel, "videos"+string(os.PathSeparator)) || !videoExtRe.MatchString(p) || mtime(p) == 0 {
+		if p == "" || !(strings.HasPrefix(rel, recordingsDir+string(os.PathSeparator)) || strings.HasPrefix(rel, legacyVideos+string(os.PathSeparator))) || !videoExtRe.MatchString(p) || mtime(p) == 0 {
 			return "", fmt.Errorf("no recording %q", a.Key)
 		}
 		return rel, nil
@@ -431,7 +431,7 @@ func (s *server) act(a action) (string, error) {
 			for _, r := range scan(s.root) {
 				if r.Status == "stale" {
 					for _, ext := range []string{".mp4", ".jpg", ".txt"} {
-						os.Remove(filepath.Join(s.root, "review", r.ID+ext))
+						os.Remove(filepath.Join(s.root, reviewDir, r.ID+ext))
 					}
 				}
 			}
@@ -505,9 +505,9 @@ func (s *server) act(a action) (string, error) {
 		if err := needRow(); err != nil {
 			return "", err
 		}
-		path := filepath.Join(s.root, "stories", row.Stem+".md")
+		path := filepath.Join(s.root, storiesDir, row.Stem+".md")
 		if row.Script != "" {
-			path = filepath.Join(s.root, "scripts", row.Script)
+			path = filepath.Join(s.root, scriptsDir, row.Script)
 		}
 		return "opened " + s.rel(path), openEditor(path)
 
@@ -617,7 +617,7 @@ func (s *server) act(a action) (string, error) {
 			}
 		}
 		id := uniqueMemeID(s.root, fmt.Sprintf("%s-%d", slugify(stem), int(anchor)))
-		path := filepath.Join(s.root, "memes", id+".md")
+		path := filepath.Join(s.root, memesDir, id+".md")
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return "", err
 		}
@@ -726,7 +726,7 @@ func (s *server) act(a action) (string, error) {
 		name := fmt.Sprintf("%s-%d", slugify(stem), int(in.T))
 		s.storypipe("palmier: "+name+" ("+look+")", a.Key, "palmier", "palmier", f,
 			fmt.Sprintf("%.2f", in.T), fmt.Sprintf("%.2f", in.End), "--look", look, "--name", name)
-		return "sending " + name + " to Palmier Pro (" + look + "); the export lands in cuts/palmier/", nil
+		return "sending " + name + " to Palmier Pro (" + look + "); the export lands in " + cutsDir + "/palmier/", nil
 	case "open-capcut": // cut [t, end) out for the user to grade in CapCut by hand (optional, manual touch-up)
 		f, err := footage()
 		if err != nil {
@@ -740,7 +740,7 @@ func (s *server) act(a action) (string, error) {
 			in.End = in.T + 8
 		}
 		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
-		dest := filepath.Join(s.root, "cuts", stem, fmt.Sprintf("cc_%d-%d.mp4", int(in.T*100), int(in.End*100)))
+		dest := filepath.Join(s.root, cutsDir, stem, fmt.Sprintf("cc_%d-%d.mp4", int(in.T*100), int(in.End*100)))
 		if mtime(dest) == 0 {
 			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 				return "", err
@@ -776,8 +776,8 @@ func (s *server) act(a action) (string, error) {
 			"cuts-flags": "cut flags: ", "automemes-flags": "agent memes from flags: "}[a.Do] + filepath.Base(f)
 		s.storypipe(title, a.Key, kind, args...)
 		return map[string]string{"scan": "scanning " + filepath.Base(f) + " for moments (~3 min per hour)",
-			"cuts": "cutting raw clips into cuts/", "automemes": "the agent is picking the funny moments",
-			"cuts-flags": "cutting your flagged moments into cuts/", "automemes-flags": "the agent is clipping your flags"}[a.Do], nil
+			"cuts": "cutting raw clips into " + cutsDir + "/", "automemes": "the agent is picking the funny moments",
+			"cuts-flags": "cutting your flagged moments into " + cutsDir + "/", "automemes-flags": "the agent is clipping your flags"}[a.Do], nil
 	case "memes":
 		if s.busy("memes") {
 			return "", fmt.Errorf("already rendering memes")
@@ -859,9 +859,9 @@ func (s *server) act(a action) (string, error) {
 		}
 		for _, p := range []string{
 			filepath.Join(s.root, meme.File),
-			filepath.Join(s.root, "review", meme.ID+".mp4"),
-			filepath.Join(s.root, "review", meme.ID+".jpg"),
-			filepath.Join(s.root, "review", meme.ID+".txt"),
+			filepath.Join(s.root, reviewDir, meme.ID+".mp4"),
+			filepath.Join(s.root, reviewDir, meme.ID+".jpg"),
+			filepath.Join(s.root, reviewDir, meme.ID+".txt"),
 		} {
 			if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 				return "", err
@@ -1026,10 +1026,10 @@ func (s *server) handler() http.Handler {
 	// project files the board shows: thumbnails, videos (range requests work, so <video> can seek)
 	mux.HandleFunc("/file/", func(w http.ResponseWriter, r *http.Request) {
 		rel := strings.TrimPrefix(r.URL.Path, "/file/")
-		ok := strings.HasPrefix(rel, "review/") || strings.HasPrefix(rel, "work/scan/") || strings.HasPrefix(rel, "cuts/") ||
+		ok := strings.HasPrefix(rel, reviewDir+"/") || strings.HasPrefix(rel, "work/scan/") || strings.HasPrefix(rel, cutsDir+"/") ||
 			strings.HasPrefix(rel, "work/cc-preview/") || strings.HasPrefix(rel, "work/meme-preview/") ||
-			(strings.HasPrefix(rel, "videos/") && videoExtRe.MatchString(rel)) || // the clips player
-			((strings.HasPrefix(rel, "assets/soundeffects/") || strings.HasPrefix(rel, "trending/")) && soundExtRe.MatchString(rel)) ||
+			((strings.HasPrefix(rel, recordingsDir+"/") || strings.HasPrefix(rel, legacyVideos+"/")) && videoExtRe.MatchString(rel)) || // the clips player
+			((strings.HasPrefix(rel, soundsDir+"/") || strings.HasPrefix(rel, trendingDir+"/")) && soundExtRe.MatchString(rel)) ||
 			(strings.HasPrefix(rel, reactionDir+"/") && reactionExtRe.MatchString(rel)) ||
 			(strings.HasPrefix(rel, "animations/") && strings.Contains(rel, "/output/"))
 		p := s.safe(rel)

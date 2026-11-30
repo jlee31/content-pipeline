@@ -12,8 +12,8 @@ import (
 	"strings"
 )
 
-// Gameplay recordings (videos/<game>/ and videos/<game>/clips/; the loose files in videos/ are story
-// backgrounds) and the captioned memes made from them (memes/*.md -> review/<id>.mp4).
+// Gameplay recordings (content/gta/recordings/ and its clips/, plus legacy videos/<game>/) and the captioned
+// memes made from them (content/gta/memes/*.md -> output/review/<id>.mp4).
 
 type Footage struct {
 	File     string           `json:"file"` // root-relative
@@ -88,7 +88,7 @@ func scanMomentEnd(root, stem string, t float64) (float64, bool) {
 func uniqueMemeID(root, base string) string {
 	id := base
 	for i := 2; ; i++ {
-		if _, err := os.Stat(filepath.Join(root, "memes", id+".md")); err != nil {
+		if _, err := os.Stat(filepath.Join(root, memesDir, id+".md")); err != nil {
 			return id
 		}
 		id = fmt.Sprintf("%s-%d", base, i)
@@ -154,7 +154,7 @@ func writeFlags(root, stem string, flags []Flag) error {
 // footage timeline to mark "put this sound here" for the meme they write next.
 type TrendingSound struct {
 	Name string `json:"name"` // display name, e.g. "vine boom"
-	File string `json:"file"` // root-relative path, e.g. "trending/vine-boom.mp3"
+	File string `json:"file"` // root-relative path, e.g. "assets/soundeffects/vine-boom.mp3"
 }
 
 var soundExtRe = regexp.MustCompile(`(?i)\.(mp3|wav|m4a|ogg)$`)
@@ -176,7 +176,7 @@ func scanReactions(root string) []TrendingSound {
 func scanTrending(root string) []TrendingSound {
 	out := []TrendingSound{}
 	seen := map[string]bool{}
-	for _, dir := range []string{"assets/soundeffects", "trending"} {
+	for _, dir := range []string{soundsDir, trendingDir} {
 		for _, n := range names(filepath.Join(root, dir)) {
 			if !soundExtRe.MatchString(n) || seen[n] {
 				continue
@@ -224,14 +224,14 @@ func scanMemes(root string) []Meme {
 		}
 	}
 	var out []Meme
-	for _, n := range names(filepath.Join(root, "memes")) {
+	for _, n := range names(filepath.Join(root, memesDir)) {
 		if !strings.HasSuffix(n, ".md") {
 			continue
 		}
-		path := filepath.Join(root, "memes", n)
+		path := filepath.Join(root, memesDir, n)
 		b, _ := os.ReadFile(path)
 		head, body, _ := strings.Cut(string(b), "\n---")
-		m := Meme{ID: strings.TrimSuffix(n, ".md"), File: "memes/" + n, Beats: []string{}, Draft: string(b), Modified: mtime(path)}
+		m := Meme{ID: strings.TrimSuffix(n, ".md"), File: memesDir + "/" + n, Beats: []string{}, Draft: string(b), Modified: mtime(path)}
 		speed := 1.0
 		for _, line := range strings.Split(head, "\n") {
 			k, v, ok := strings.Cut(line, ":")
@@ -261,7 +261,7 @@ func scanMemes(root string) []Meme {
 			}
 		}
 		m.Seconds = (clockSecs(m.End) - clockSecs(m.Start)) / speed
-		video := filepath.Join(root, "review", m.ID+".mp4")
+		video := filepath.Join(root, reviewDir, m.ID+".mp4")
 		switch {
 		case posted[m.ID]:
 			m.Status = "posted"
@@ -273,10 +273,10 @@ func scanMemes(root string) []Meme {
 			m.Status = "rendered"
 		}
 		if mtime(video) != 0 {
-			m.Video = "review/" + m.ID + ".mp4"
+			m.Video = reviewDir + "/" + m.ID + ".mp4"
 			m.Modified = max(m.Modified, mtime(video))
-			if mtime(filepath.Join(root, "review", m.ID+".jpg")) != 0 {
-				m.Thumb = "review/" + m.ID + ".jpg"
+			if mtime(filepath.Join(root, reviewDir, m.ID+".jpg")) != 0 {
+				m.Thumb = reviewDir + "/" + m.ID + ".jpg"
 			}
 		}
 		out = append(out, m)
@@ -285,26 +285,39 @@ func scanMemes(root string) []Meme {
 }
 
 func scanFootage(root string, memes []Meme) []Footage {
-	var files []string
-	vids := filepath.Join(root, "videos")
-	for _, game := range names(vids) {
-		dir := filepath.Join(vids, game)
-		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-			continue
-		}
+	type rec struct{ path, game string }
+	var files []rec
+	seen := map[string]bool{} // videos/gta6 may be a symlink to the recordings folder: list each file once
+	add := func(dir, game string) {
 		for _, sub := range []string{dir, filepath.Join(dir, "clips")} {
 			for _, n := range names(sub) {
-				if videoExtRe.MatchString(n) {
-					files = append(files, filepath.Join(sub, n))
+				if !videoExtRe.MatchString(n) {
+					continue
+				}
+				p := filepath.Join(sub, n)
+				real, err := filepath.EvalSymlinks(p)
+				if err != nil {
+					real = p
+				}
+				if !seen[real] {
+					seen[real] = true
+					files = append(files, rec{p, game})
 				}
 			}
 		}
 	}
+	add(filepath.Join(root, recordingsDir), "gta6")
+	vids := filepath.Join(root, legacyVideos)
+	for _, game := range names(vids) {
+		if st, err := os.Stat(filepath.Join(vids, game)); err == nil && st.IsDir() {
+			add(filepath.Join(vids, game), game)
+		}
+	}
 	out := []Footage{}
-	for _, f := range files {
+	for _, r := range files {
+		f, game := r.path, r.game
 		rel, _ := filepath.Rel(root, f)
 		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
-		game := strings.Split(rel, string(os.PathSeparator))[1]
 		ft := Footage{File: rel, Name: filepath.Base(f), Game: game, Stem: stem, Moments: []map[string]any{},
 			Flags: readFlags(root, stem), Modified: mtime(f)}
 		var sc struct {
@@ -331,7 +344,7 @@ func scanFootage(root string, memes []Meme) []Footage {
 				ft.Memes++
 			}
 		}
-		filepath.WalkDir(filepath.Join(root, "cuts", stem), func(p string, d fs.DirEntry, err error) error {
+		filepath.WalkDir(filepath.Join(root, cutsDir, stem), func(p string, d fs.DirEntry, err error) error {
 			if err == nil && !d.IsDir() && strings.HasSuffix(p, ".mp4") {
 				ft.Cuts++
 			}

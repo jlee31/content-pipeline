@@ -135,7 +135,7 @@ func (m *model) startDraft(r Row, prompt string) {
 		case skip != "":
 			m.jobs <- logMsg(fmt.Sprintf("%s: SKIPPED %s", key, skip))
 		default:
-			m.jobs <- logMsg(fmt.Sprintf("%s: wrote scripts/%s", key, file))
+			m.jobs <- logMsg(fmt.Sprintf("%s: wrote %s/%s", key, scriptsDir, file))
 		}
 		m.jobs <- doneMsg(key)
 	}()
@@ -240,7 +240,7 @@ func (m model) leetKey(k string) (tea.Model, tea.Cmd) {
 		}
 	case "s":
 		if l.Video != "" && !l.Building {
-			m.say("staging " + l.ID() + " in review/ (video, thumbnail, caption)")
+			m.say("staging " + l.ID() + " in " + reviewDir + "/ (video, thumbnail, caption)")
 			m.stream(doneMsg(""), "leet", l.Slug, "--stage")
 		}
 	case "u":
@@ -298,9 +298,9 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 		m.leetView = true
 		m.rescan()
 	case "e":
-		path := filepath.Join(m.root, "stories", r.Stem+".md")
+		path := filepath.Join(m.root, storiesDir, r.Stem+".md")
 		if r.Script != "" {
-			path = filepath.Join(m.root, "scripts", r.Script)
+			path = filepath.Join(m.root, scriptsDir, r.Script)
 		}
 		editor := os.Getenv("EDITOR")
 		if editor == "" {
@@ -308,7 +308,7 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.ExecProcess(exec.Command(editor, path), func(error) tea.Msg { return refreshMsg{} })
 	case "o":
-		if v := filepath.Join(m.root, "review", r.ID+".mp4"); r.ID != "" && mtime(v) != 0 {
+		if v := filepath.Join(m.root, reviewDir, r.ID+".mp4"); r.ID != "" && mtime(v) != 0 {
 			exec.Command("open", v).Start()
 		}
 	case "b":
@@ -319,7 +319,7 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 		for _, row := range m.rows {
 			if row.Status == "stale" {
 				for _, ext := range []string{".mp4", ".jpg", ".txt"} {
-					os.Remove(filepath.Join(m.root, "review", row.ID+ext))
+					os.Remove(filepath.Join(m.root, reviewDir, row.ID+ext))
 				}
 				m.say("re-rendering " + row.ID)
 			}
@@ -415,7 +415,7 @@ func (m model) View() string {
 		list = append(list, line)
 	}
 	if len(m.rows) == 0 {
-		list = append(list, dim.Render(" no stories in stories/"))
+		list = append(list, dim.Render(" no stories in "+storiesDir+"/"))
 	}
 
 	detailW := max(20, m.w-listW-3)
@@ -482,8 +482,8 @@ func (m model) leetViewString(bodyH, listW int) string {
 			parts = append(parts, dim.Render(strings.TrimPrefix(l.Video, m.root+"/")))
 		}
 		if l.Staged {
-			cap, _ := os.ReadFile(filepath.Join(m.root, "review", l.ID()+".txt"))
-			parts = append(parts, dim.Render("review/"+l.ID()+".mp4 · caption:"), wrap.Render(strings.TrimSpace(string(cap))))
+			cap, _ := os.ReadFile(filepath.Join(m.root, reviewDir, l.ID()+".txt"))
+			parts = append(parts, dim.Render(reviewDir+"/"+l.ID()+".mp4 · caption:"), wrap.Render(strings.TrimSpace(string(cap))))
 		}
 		if l.Error != "" {
 			parts = append(parts, lipgloss.NewStyle().Foreground(levelColor[bad]).Render("✗ last run: "+l.Error))
@@ -508,10 +508,10 @@ func (m model) detail(w int) string {
 	r := m.rows[m.cur]
 	wrap := lipgloss.NewStyle().Width(w)
 	if r.Script == "" {
-		story, _ := os.ReadFile(filepath.Join(m.root, "stories", r.Stem+".md"))
-		return bold.Render("stories/"+r.Stem+".md") + dim.Render("  no script yet: w to write") + "\n\n" + wrap.Render(string(story))
+		story, _ := os.ReadFile(filepath.Join(m.root, storiesDir, r.Stem+".md"))
+		return bold.Render(storiesDir+"/"+r.Stem+".md") + dim.Render("  no script yet: w to write") + "\n\n" + wrap.Render(string(story))
 	}
-	out := []string{bold.Render("scripts/" + r.Script)}
+	out := []string{bold.Render(scriptsDir + "/" + r.Script)}
 	for _, c := range r.Checks {
 		out = append(out, lipgloss.NewStyle().Foreground(levelColor[c.Level]).Render(icons[c.Level]+" "+c.Label))
 	}

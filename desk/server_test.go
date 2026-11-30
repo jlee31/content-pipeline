@@ -15,12 +15,12 @@ import (
 
 func TestServerBoardAndFiles(t *testing.T) {
 	root := t.TempDir()
-	for _, d := range []string{"stories", "scripts", "review", "animations/two-sum/output"} {
+	for _, d := range []string{storiesDir, scriptsDir, reviewDir, "animations/two-sum/output"} {
 		os.MkdirAll(filepath.Join(root, d), 0o755)
 	}
-	os.WriteFile(filepath.Join(root, "stories", "a.md"), []byte("My title\nbody"), 0o644)
+	os.WriteFile(filepath.Join(root, storiesDir, "a.md"), []byte("My title\nbody"), 0o644)
 	os.WriteFile(filepath.Join(root, "animations/two-sum/request.md"), []byte("# 1. Two Sum\n"), 0o644)
-	os.WriteFile(filepath.Join(root, "review", "x.jpg"), []byte("jpg"), 0o644)
+	os.WriteFile(filepath.Join(root, reviewDir, "x.jpg"), []byte("jpg"), 0o644)
 	os.WriteFile(filepath.Join(root, "secret.yaml"), []byte("no"), 0o644)
 	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
 	h := asApp(s.handler())
@@ -41,7 +41,7 @@ func TestServerBoardAndFiles(t *testing.T) {
 		t.Fatalf("leets: %+v", b.Leets)
 	}
 
-	for path, want := range map[string]int{"/file/review/x.jpg": 200, "/file/secret.yaml": 404, "/": 200} {
+	for path, want := range map[string]int{"/file/output/review/x.jpg": 200, "/file/secret.yaml": 404, "/": 200} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest("GET", "http://127.0.0.1:7790"+path, nil))
 		if rec.Code != want {
@@ -68,17 +68,17 @@ func TestLeetSlugMatchesPython(t *testing.T) {
 
 func TestScanClips(t *testing.T) {
 	root := t.TempDir()
-	for _, d := range []string{"videos/gta6/clips", "memes", "review", "work/scan/rec"} {
+	for _, d := range []string{recordingsDir + "/clips", memesDir, reviewDir, "work/scan/rec"} {
 		os.MkdirAll(filepath.Join(root, d), 0o755)
 	}
 	os.WriteFile(filepath.Join(root, "videos", "background.mp4"), nil, 0o644) // a story background, not footage
-	os.WriteFile(filepath.Join(root, "videos/gta6", "rec.mov"), nil, 0o644)
+	os.WriteFile(filepath.Join(root, recordingsDir, "rec.mov"), nil, 0o644)
 	os.WriteFile(filepath.Join(root, "work/scan", "rec.json"), []byte(`{"duration": 600, "moments": [
 		{"start": 10, "end": 20, "score": 2, "sheet": "`+filepath.Join(root, "work/scan/rec/m01.jpg")+`"},
 		{"start": 50, "end": 60, "score": 5, "kind": "death", "sheet": "`+filepath.Join(root, "work/scan/rec/m02.jpg")+`"}]}`), 0o644)
-	os.WriteFile(filepath.Join(root, "memes", "a.md"), []byte("clip: videos/gta6/rec.mov\nstart: 0:50\nend: 1:00\nspeed: 0.5\ncaption: me when\n---\n2 | BRO\n"), 0o644)
-	os.WriteFile(filepath.Join(root, "memes", "b.md"), []byte("clip: videos/gta6/rec.mov\nstart: 10\nend: 20\n"), 0o644)
-	os.WriteFile(filepath.Join(root, "review", "b.mp4"), nil, 0o644)
+	os.WriteFile(filepath.Join(root, memesDir, "a.md"), []byte("clip: content/gta/recordings/rec.mov\nstart: 0:50\nend: 1:00\nspeed: 0.5\ncaption: me when\n---\n2 | BRO\n"), 0o644)
+	os.WriteFile(filepath.Join(root, memesDir, "b.md"), []byte("clip: content/gta/recordings/rec.mov\nstart: 10\nend: 20\n"), 0o644)
+	os.WriteFile(filepath.Join(root, reviewDir, "b.mp4"), nil, 0o644)
 
 	memes := scanMemes(root)
 	if len(memes) != 2 || memes[0].Seconds != 20 || memes[0].Status != "new" || len(memes[0].Beats) != 1 || memes[1].Status != "rendered" {
@@ -140,15 +140,15 @@ func TestActRefusesSecondJobForSameCard(t *testing.T) {
 
 func TestBugFixes(t *testing.T) {
 	root := t.TempDir()
-	for _, d := range []string{"stories", "scripts", "review", "videos/gta6"} {
+	for _, d := range []string{storiesDir, scriptsDir, reviewDir, recordingsDir} {
 		os.MkdirAll(filepath.Join(root, d), 0o755)
 	}
 	write := func(p, s string) { os.WriteFile(filepath.Join(root, p), []byte(s), 0o644) }
-	write("stories/foo.md", "Foo\nbody")
-	write("stories/foo-bar.md", "Foo bar\nbody")
-	write("scripts/foo.md", "title: Why I hate C# so much\nhook: Issue #5 is bad\nvoice: male   # comment\n---\nbody")
-	write("scripts/foo-bar.md", "title: Other\nsource: stories/foo-bar.md\n---\nbody")
-	write("scripts/foo-bar-p2.md", "title: Other two\n---\nbody")
+	write("content/reddit/stories/foo.md", "Foo\nbody")
+	write("content/reddit/stories/foo-bar.md", "Foo bar\nbody")
+	write("content/reddit/scripts/foo.md", "title: Why I hate C# so much\nhook: Issue #5 is bad\nvoice: male   # comment\n---\nbody")
+	write("content/reddit/scripts/foo-bar.md", "title: Other\nsource: stories/foo-bar.md\n---\nbody")
+	write("content/reddit/scripts/foo-bar-p2.md", "title: Other two\n---\nbody")
 
 	rows := scan(root)
 	byScript := map[string]Row{}
@@ -173,8 +173,8 @@ func TestBugFixes(t *testing.T) {
 	// a symlink out of the project isn't served; videos/.. isn't footage
 	outside := filepath.Join(t.TempDir(), "secret.txt")
 	os.WriteFile(outside, []byte("no"), 0o644)
-	os.Symlink(outside, filepath.Join(root, "review", "leak.mp4"))
-	if s.safe("review/leak.mp4") != "" {
+	os.Symlink(outside, filepath.Join(root, reviewDir, "leak.mp4"))
+	if s.safe("output/review/leak.mp4") != "" {
 		t.Error("symlink escaped the project")
 	}
 	write("x.mp4", "")
@@ -195,8 +195,8 @@ func asApp(h http.Handler) http.Handler {
 
 func TestAppOnly(t *testing.T) {
 	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, "review"), 0o755)
-	os.WriteFile(filepath.Join(root, "review", "x.jpg"), []byte("jpg"), 0o644)
+	os.MkdirAll(filepath.Join(root, reviewDir), 0o755)
+	os.WriteFile(filepath.Join(root, reviewDir, "x.jpg"), []byte("jpg"), 0o644)
 	h := (&server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}).handler()
 	get := func(url string, set func(*http.Request)) int {
 		r := httptest.NewRequest("GET", url, nil)
@@ -207,7 +207,7 @@ func TestAppOnly(t *testing.T) {
 		h.ServeHTTP(rec, r)
 		return rec.Code
 	}
-	for _, path := range []string{"/", "/api/board", "/file/review/x.jpg"} {
+	for _, path := range []string{"/", "/api/board", "/file/output/review/x.jpg"} {
 		if c := get("http://127.0.0.1:7790"+path, nil); c != 403 { // a browser
 			t.Errorf("browser %s: %d, want 403", path, c)
 		}
@@ -215,7 +215,7 @@ func TestAppOnly(t *testing.T) {
 	if c := get("http://127.0.0.1:7790/api/board", func(r *http.Request) { r.AddCookie(&http.Cookie{Name: "storydesk", Value: testToken}) }); c != 200 {
 		t.Errorf("app cookie: %d", c)
 	}
-	if c := get("http://127.0.0.1:7790/file/review/x.jpg?t="+testToken, nil); c != 200 {
+	if c := get("http://127.0.0.1:7790/file/output/review/x.jpg?t="+testToken, nil); c != 200 {
 		t.Errorf("media ?t=: %d", c)
 	}
 	if c := get("http://127.0.0.1:7790/api/board?t=wrong", nil); c != 403 {
@@ -225,20 +225,20 @@ func TestAppOnly(t *testing.T) {
 
 func TestMemeDelete(t *testing.T) {
 	root := t.TempDir()
-	for _, d := range []string{"memes", "review", "videos/gta6"} {
+	for _, d := range []string{memesDir, reviewDir, recordingsDir} {
 		os.MkdirAll(filepath.Join(root, d), 0o755)
 	}
-	os.WriteFile(filepath.Join(root, "memes", "bad-clip.md"), []byte("clip: videos/gta6/x.mp4\nstart: 0\nend: 8\n---\n"), 0o644)
-	os.WriteFile(filepath.Join(root, "review", "bad-clip.mp4"), []byte("x"), 0o644)
-	os.WriteFile(filepath.Join(root, "review", "bad-clip.jpg"), []byte("x"), 0o644)
-	os.WriteFile(filepath.Join(root, "review", "bad-clip.txt"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(root, memesDir, "bad-clip.md"), []byte("clip: content/gta/recordings/x.mp4\nstart: 0\nend: 8\n---\n"), 0o644)
+	os.WriteFile(filepath.Join(root, reviewDir, "bad-clip.mp4"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(root, reviewDir, "bad-clip.jpg"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(root, reviewDir, "bad-clip.txt"), []byte("x"), 0o644)
 	os.WriteFile(filepath.Join(root, "posted.txt"), []byte("bad-clip\nother-clip\n"), 0o644)
 
 	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
 	if _, err := s.act(action{Do: "meme-delete", Key: "bad-clip"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"memes/bad-clip.md", "review/bad-clip.mp4", "review/bad-clip.jpg", "review/bad-clip.txt"} {
+	for _, p := range []string{"content/gta/memes/bad-clip.md", "output/review/bad-clip.mp4", "output/review/bad-clip.jpg", "output/review/bad-clip.txt"} {
 		if _, err := os.Stat(filepath.Join(root, p)); !os.IsNotExist(err) {
 			t.Errorf("%s should be gone, err=%v", p, err)
 		}
@@ -266,7 +266,7 @@ func TestWriteFlagsCleansAndSorts(t *testing.T) {
 
 func TestMemeMakePadsSelectedMoment(t *testing.T) {
 	root := t.TempDir()
-	clip := "videos/gta6/test.mp4"
+	clip := "content/gta/recordings/test.mp4"
 	path := filepath.Join(root, clip)
 	os.MkdirAll(filepath.Dir(path), 0o755)
 	os.WriteFile(path, []byte("recording"), 0o644)
@@ -282,15 +282,15 @@ func TestMemeMakePadsSelectedMoment(t *testing.T) {
 
 func TestMemeMakeFromFlag(t *testing.T) {
 	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, "videos", "gta6"), 0o755)
-	os.MkdirAll(filepath.Join(root, "memes"), 0o755)
-	os.WriteFile(filepath.Join(root, "videos", "gta6", "test.mp4"), []byte("x"), 0o644)
+	os.MkdirAll(filepath.Join(root, recordingsDir), 0o755)
+	os.MkdirAll(filepath.Join(root, memesDir), 0o755)
+	os.WriteFile(filepath.Join(root, recordingsDir, "test.mp4"), []byte("x"), 0o644)
 	// an sfx flag inside the chosen range (should fold into a beat line, offset from the clip's start)
 	// and the triggering flag itself, at 20-28, with a "punchy" preset.
 	writeFlags(root, "test", []Flag{{T: 22, Note: "sfx: vine-boom.mp3"}, {T: 20, End: f64(28), Note: "nice crash", Preset: "punchy"}})
 
 	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
-	msg, err := s.act(action{Do: "meme-make", Key: "videos/gta6/test.mp4",
+	msg, err := s.act(action{Do: "meme-make", Key: "content/gta/recordings/test.mp4",
 		Text: `{"t":20,"end":28,"note":"nice crash","preset":"punchy"}`})
 	if err != nil {
 		t.Fatal(err)
@@ -298,13 +298,13 @@ func TestMemeMakeFromFlag(t *testing.T) {
 	if !strings.Contains(msg, "made ") {
 		t.Fatalf("message = %q", msg)
 	}
-	matches, _ := filepath.Glob(filepath.Join(root, "memes", "*.md"))
+	matches, _ := filepath.Glob(filepath.Join(root, memesDir, "*.md"))
 	if len(matches) != 1 {
 		t.Fatalf("expected one meme file, got %v", matches)
 	}
 	b, _ := os.ReadFile(matches[0])
 	body := string(b)
-	for _, want := range []string{"cc: punchy", "clip: videos/gta6/test.mp4", "start: 20.00", "end: 28.00",
+	for _, want := range []string{"cc: punchy", "clip: content/gta/recordings/test.mp4", "start: 20.00", "end: 28.00",
 		"caption: nice crash", "2.00 | sfx: vine-boom.mp3"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in:\n%s", want, body)
@@ -328,22 +328,22 @@ func f64(v float64) *float64 { return &v }
 
 func TestMemeMakeNoEndUsesScanMoment(t *testing.T) {
 	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, "videos", "gta6"), 0o755)
-	os.MkdirAll(filepath.Join(root, "memes"), 0o755)
+	os.MkdirAll(filepath.Join(root, recordingsDir), 0o755)
+	os.MkdirAll(filepath.Join(root, memesDir), 0o755)
 	os.MkdirAll(filepath.Join(root, "work", "scan"), 0o755)
-	os.WriteFile(filepath.Join(root, "videos", "gta6", "test.mp4"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(root, recordingsDir, "test.mp4"), []byte("x"), 0o644)
 	os.WriteFile(filepath.Join(root, "work", "scan", "test.json"), []byte(`{"moments":[{"start":37,"end":52}]}`), 0o644)
 
 	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
 	// a point flag at 40s, inside the 37-52 moment: end should come from the moment, not a flat +8/+15
-	if _, err := s.act(action{Do: "meme-make", Key: "videos/gta6/test.mp4", Text: `{"t":40,"note":"crash"}`}); err != nil {
+	if _, err := s.act(action{Do: "meme-make", Key: "content/gta/recordings/test.mp4", Text: `{"t":40,"note":"crash"}`}); err != nil {
 		t.Fatal(err)
 	}
 	// a point flag with no overlapping moment: falls back to a mid-range single-payoff length, not 8s flat
-	if _, err := s.act(action{Do: "meme-make", Key: "videos/gta6/test.mp4", Text: `{"t":200,"note":"crash2"}`}); err != nil {
+	if _, err := s.act(action{Do: "meme-make", Key: "content/gta/recordings/test.mp4", Text: `{"t":200,"note":"crash2"}`}); err != nil {
 		t.Fatal(err)
 	}
-	matches, _ := filepath.Glob(filepath.Join(root, "memes", "*.md"))
+	matches, _ := filepath.Glob(filepath.Join(root, memesDir, "*.md"))
 	if len(matches) != 2 {
 		t.Fatalf("expected two meme files, got %v", matches)
 	}
@@ -426,8 +426,8 @@ func TestCCPreview(t *testing.T) {
 		t.Skip("ffmpeg not installed")
 	}
 	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, "videos", "gta6"), 0o755)
-	src := filepath.Join(root, "videos", "gta6", "test.mp4")
+	os.MkdirAll(filepath.Join(root, recordingsDir), 0o755)
+	src := filepath.Join(root, recordingsDir, "test.mp4")
 	gen := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=3:size=320x240:rate=10",
 		"-pix_fmt", "yuv420p", src)
 	if out, err := gen.CombinedOutput(); err != nil {
@@ -435,7 +435,7 @@ func TestCCPreview(t *testing.T) {
 	}
 
 	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
-	msg, err := s.act(action{Do: "cc-preview", Key: "videos/gta6/test.mp4", Text: `{"t":0,"end":1,"preset":"punchy"}`})
+	msg, err := s.act(action{Do: "cc-preview", Key: "content/gta/recordings/test.mp4", Text: `{"t":0,"end":1,"preset":"punchy"}`})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -448,18 +448,18 @@ func TestCCPreview(t *testing.T) {
 			t.Errorf("missing preview file %q", p)
 		}
 	}
-	if _, err := s.act(action{Do: "cc-preview", Key: "videos/gta6/test.mp4", Text: `{"t":0,"end":1,"preset":"nope"}`}); err == nil {
+	if _, err := s.act(action{Do: "cc-preview", Key: "content/gta/recordings/test.mp4", Text: `{"t":0,"end":1,"preset":"nope"}`}); err == nil {
 		t.Error("unknown preset should error")
 	}
 }
 
 func TestInstantToolsWorkWhileRecordingHasAJob(t *testing.T) {
 	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, "videos", "gta6"), 0o755)
-	os.WriteFile(filepath.Join(root, "videos", "gta6", "test.mp4"), []byte("x"), 0o644)
+	os.MkdirAll(filepath.Join(root, recordingsDir), 0o755)
+	os.WriteFile(filepath.Join(root, recordingsDir, "test.mp4"), []byte("x"), 0o644)
 	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
-	s.start("agent memes: test.mp4", "videos/gta6/test.mp4", "automemes")
-	_, err := s.act(action{Do: "meme-make", Key: "videos/gta6/test.mp4", Text: `{"t":20,"end":28}`})
+	s.start("agent memes: test.mp4", "content/gta/recordings/test.mp4", "automemes")
+	_, err := s.act(action{Do: "meme-make", Key: "content/gta/recordings/test.mp4", Text: `{"t":20,"end":28}`})
 	if err != nil {
 		t.Fatalf("meme-make blocked by the recording's automemes job: %v", err)
 	}

@@ -83,7 +83,7 @@ func scanLeet(root string) []Leet {
 			}
 		}
 		l.Posted = posted[l.ID()]
-		l.Staged = mtime(filepath.Join(root, "review", l.ID()+".mp4")) != 0
+		l.Staged = mtime(filepath.Join(root, reviewDir, l.ID()+".mp4")) != 0
 		out = append(out, l)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Slug < out[j].Slug })

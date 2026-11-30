@@ -200,7 +200,7 @@ func checkScript(r *Row, text, story string, hasGTA bool) {
 		add(male, "male voice", "poster reads male, no voice: male", warn)
 	}
 	if hasGTA {
-		add(f["bg"] == "gta6", "bg gta6", "videos/gta6 has recordings, set bg: gta6", warn)
+		add(f["bg"] == "gta6", "bg gta6", recordingsDir+" has recordings, set bg: gta6", warn)
 	}
 
 	r.TTS = f["tts"]
@@ -233,7 +233,7 @@ func mtime(path string) int64 {
 
 func scan(root string) []Row {
 	j := func(p ...string) string { return filepath.Join(append([]string{root}, p...)...) }
-	scripts := names(j("scripts"))
+	scripts := names(j(scriptsDir))
 	posted := map[string]bool{}
 	if b, err := os.ReadFile(j("posted.txt")); err == nil {
 		for _, id := range strings.Fields(string(b)) {
@@ -241,14 +241,14 @@ func scan(root string) []Row {
 		}
 	}
 	hasGTA := false
-	for _, n := range names(j("videos", "gta6")) {
+	for _, n := range names(j(recordingsDir)) {
 		hasGTA = hasGTA || videoExtRe.MatchString(n)
 	}
 
 	// owner: each script belongs to exactly one story: the one its `source:` header names, else the longest
 	// story stem it is named after (so story `foo` doesn't also claim `foo-bar`'s scripts)
 	stems := map[string]bool{}
-	for _, s := range names(j("stories")) {
+	for _, s := range names(j(storiesDir)) {
 		if strings.HasSuffix(s, ".md") {
 			stems[strings.TrimSuffix(s, ".md")] = true
 		}
@@ -258,7 +258,7 @@ func scan(root string) []Row {
 		if !strings.HasSuffix(f, ".md") {
 			continue
 		}
-		text, _ := os.ReadFile(j("scripts", f))
+		text, _ := os.ReadFile(j(scriptsDir, f))
 		fields, _ := parseScript(string(text))
 		if src := strings.TrimSuffix(filepath.Base(fields["source"]), ".md"); stems[src] {
 			owner[f] = src
@@ -273,12 +273,12 @@ func scan(root string) []Row {
 
 	build := func() []Row {
 		var rows []Row
-		for _, s := range names(j("stories")) {
+		for _, s := range names(j(storiesDir)) {
 			if !strings.HasSuffix(s, ".md") {
 				continue
 			}
 			stem := strings.TrimSuffix(s, ".md")
-			story, _ := os.ReadFile(j("stories", s))
+			story, _ := os.ReadFile(j(storiesDir, s))
 			found := false
 			for _, f := range scripts {
 				if owner[f] != stem {
@@ -286,15 +286,15 @@ func scan(root string) []Row {
 				}
 				found = true
 				r := Row{Stem: stem, Script: f}
-				text, _ := os.ReadFile(j("scripts", f))
+				text, _ := os.ReadFile(j(scriptsDir, f))
 				checkScript(&r, string(text), string(story), hasGTA)
-				video := j("review", r.ID+".mp4")
+				video := j(reviewDir, r.ID+".mp4")
 				switch {
 				case posted[r.ID]:
 					r.Status = "posted"
 				case mtime(video) == 0:
 					r.Status = "scripted"
-				case mtime(j("scripts", f)) > mtime(video):
+				case mtime(j(scriptsDir, f)) > mtime(video):
 					r.Status = "stale"
 				default:
 					r.Status = "rendered"
