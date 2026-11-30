@@ -428,7 +428,7 @@ function storyPanel(key) {
   if (!s) return `<div class="panel narrow">${head(key)}<div class="panel-body one">gone</div></div>`;
   const media = s.video
     ? `<video class="tall" src="${file(s.video, s.modified)}" controls preload="metadata" ${s.thumb ? `poster="${file(s.thumb, s.modified)}"` : ""}></video>`
-    : `<video class="player" src="${file(m.clip)}#t=${clockSeconds(m.start)},${clockSeconds(m.end)}" controls preload="metadata"></video>`;
+    : `<div class="empty" style="padding:60px 0">no render yet</div>`;
   const body = [s.hook && `<p class="hookp">${esc(s.hook)}</p>`, ...(s.body || []).map((p) => `<p>${esc(p)}</p>`)].filter(Boolean).join("");
   return `<div class="panel">${head(s.key, s.status)}
     <div class="panel-body">
