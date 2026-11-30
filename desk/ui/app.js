@@ -435,8 +435,8 @@ function storyPanel(key) {
       <div>
         <div class="block">${media}</div>
         <div class="block"><div class="sec">ACTIONS</div><div class="actions" id="ov-actions"></div></div>
-        ${s.script ? `<div class="block"><div class="sec">REVISE WITH THE AGENT</div>
-          <div class="row"><textarea id="rv" rows="2" placeholder="e.g. punchier hook, cut the gym backstory"></textarea><button class="btn primary" data-revise>✎ REVISE</button></div></div>` : ""}
+        ${s.script ? `<div class="block"><div class="sec">${s.video ? "CHANGE IT · THE AGENT REWRITES, RE-RENDERS, PUTS IT BACK IN REVIEW" : "REVISE WITH THE AGENT"}</div>
+          <div class="row"><textarea id="rv" rows="2" placeholder="${s.video ? "e.g. the ending drags, cut the last two paragraphs" : "e.g. punchier hook, cut the gym backstory"}"></textarea><button class="btn primary" data-revise>${s.video ? "✎ REVISE + RE-RENDER" : "✎ REVISE"}</button></div></div>` : ""}
         <div class="block" id="ov-log"></div>
       </div>
       <div>
@@ -849,6 +849,7 @@ function renderOverlayLive() {
       s.status === "new" && `<button class="btn primary" data-do="write" ${live ? "disabled" : ""}>✎ WRITE SCRIPT</button>`,
       s.script && probs.length && s.status !== "posted" && `<button class="btn" data-do="fix" ${live ? "disabled" : ""}>⚒ FIX ${probs.length} PROBLEM${probs.length > 1 ? "S" : ""}</button>`,
       `<button class="btn" data-do="edit">✎ EDIT FILE</button>`,
+      (s.status === "stale" || s.status === "scripted") && `<button class="btn ${s.status === "stale" ? "primary" : ""}" data-do="rerender" ${live ? "disabled" : ""} title="render the script as it is now and put it in review">↻ ${s.status === "stale" ? "RE-RENDER EDITS" : "RENDER"}</button>`,
       s.video && `<button class="btn" data-reveal="${esc(s.video)}">⌕ REVEAL</button>`,
       (s.status === "rendered" || s.status === "stale") && armBtn("upload", "▶ PUBLISH · YOUTUBE + TIKTOK", "publish"),
       (s.status === "rendered" || s.status === "stale") && armBtn("posted", "✓ MARK POSTED", "danger"),
