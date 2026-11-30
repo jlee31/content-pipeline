@@ -35,7 +35,7 @@ def window(f, duration=None):
 
 
 def clock(t):
-    t = max(0.0, t)
+    t = round(max(0.0, t), 1)  # round first, or 119.97 prints as "1:60.0"
     h, rem = divmod(t, 3600)
     m, s = divmod(rem, 60)
     return f"{int(h)}:{int(m):02d}:{s:04.1f}" if h else f"{int(m)}:{s:04.1f}"

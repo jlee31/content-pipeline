@@ -50,3 +50,8 @@ def test_cuts_flags_only(tmp_path, monkeypatch):
     monkeypatch.setattr(scan, "scan", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no scan")))
     scan.cuts(cfg, video, only_flags=True)
     assert made == [(92.0, 104.0, "flag-01_1m32s.mp4"), (200.0, 215.0, "flag-02_3m20s.mp4")]
+
+
+def test_clock_never_shows_sixty_seconds():
+    from storypipe import flags
+    assert flags.clock(119.97) == "2:00.0" and flags.clock(3599.96) == "1:00:00.0"
