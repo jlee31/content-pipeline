@@ -1,0 +1,7 @@
+# extra deps for notebooks/clip_ranker_cl.ipynb (on top of ../requirements.txt; torch + transformers already in .venv)
+faster-whisper
+opencv-python-headless
+scipy
+matplotlib
+pandas
+ipykernel
