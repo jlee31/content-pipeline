@@ -67,6 +67,7 @@ def main():
     p.add_argument("--notes", help="leet: extra tips / tricks / features the video must cover")
     p.add_argument("--stage", action="store_true", help="leet: just stage an existing render for upload")
     p.add_argument("--at", help="upload: YouTube scheduled publish time, ISO 8601 UTC (e.g. 2026-11-20T18:00:00Z)")
+    p.add_argument("--drafts-only", action="store_true", help="automemes: save editable clip drafts")
     p.add_argument("--flags", action="store_true", help="automemes/cuts: only the moments flagged in Storydesk")
     p.add_argument("--look", help="grade: comma-separated looks or .cube LUTs (default: all presets) | palmier: one look or none")
     p.add_argument("--name", help="palmier: name for the timeline and export")
@@ -85,7 +86,7 @@ def main():
     if args.command == "auto":
         return agent.run(cfg, args.source, args.llm)
     if args.command == "automemes":
-        return agent.memes(cfg, args.source, args.llm, args.flags)
+        return agent.memes(cfg, args.source, args.llm, args.flags, drafts_only=args.drafts_only)
     if args.command == "leet":
         return leet.run(cfg, " ".join([args.source or "", *args.times]).strip(), args.notes, args.stage, args.llm)
     if args.command == "llm":  # show / flip the app-wide switch

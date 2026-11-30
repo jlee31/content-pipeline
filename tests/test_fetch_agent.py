@@ -1,6 +1,21 @@
 from storypipe import agent, config, fetch
+import pytest
 
 CFG = config.load()
+
+
+def test_save_clip_scores_requires_all_candidates_and_preserves_signals(tmp_path):
+    path = tmp_path / "scan.json"
+    original = {"moments": [{"peak": 4, "score": 9.0}, {"peak": 20, "score": 2.0}]}
+    config.write_json(path, original)
+    with pytest.raises(SystemExit, match="1 of 2"):
+        agent.save_clip_scores(path, "CLIP_SCORE: 4 8 Map transition.\nCLIP_SCORE: 20 101 Out of range.")
+    assert config.read_json(path) == original
+    agent.save_clip_scores(path, "CLIP_SCORE: 4 8 Map transition.\nCLIP_SCORE: 20 84 Car flips over a barrier.")
+    assert config.read_json(path)["moments"] == [
+        {"peak": 4, "score": 9.0, "clip_score": 8, "clip_reason": "Map transition."},
+        {"peak": 20, "score": 2.0, "clip_score": 84, "clip_reason": "Car flips over a barrier."},
+    ]
 
 
 def post(**kw):

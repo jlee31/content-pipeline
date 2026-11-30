@@ -7,7 +7,7 @@ import subprocess
 import time
 
 from storypipe import fetch, llm, trending
-from storypipe.config import ROOT
+from storypipe.config import ROOT, read_json, write_json
 
 # Headless runs can't answer permission prompts, so the agent gets exactly the tools the workflow needs.
 ALLOWED = [
@@ -62,7 +62,25 @@ inspiration for captions or which moments to prioritize, when they fit a payoff 
 {context}"""
 
 
-def memes(cfg, video, use=None, only_flags=False):
+def save_clip_scores(scan_file, transcript):
+    data = read_json(scan_file)
+    moments = {m["peak"]: m for m in data["moments"]}
+    scores = {}
+    for peak, score, reason in re.findall(r"^CLIP_SCORE: (\d+) (\d{1,3}) ([^\r\n]+)$", transcript, re.M):
+        peak, score = int(peak), int(score)
+        reason = reason.strip()
+        if peak in moments and 0 <= score <= 100 and 0 < len(reason) <= 240:
+            scores[peak] = (score, reason)
+    if scores.keys() != moments.keys():
+        raise SystemExit(f"Clip scout returned {len(scores)} of {len(moments)} scores. See the scout transcript.")
+    for peak, (score, reason) in scores.items():
+        moments[peak].update(clip_score=score, clip_reason=reason)
+    temp = scan_file.with_suffix(".scout.tmp")
+    write_json(temp, data)
+    temp.replace(scan_file)
+
+
+def memes(cfg, video, use=None, only_flags=False, *, drafts_only=False):
     """`automemes <recording> [--flags]`: a headless agent picks the funny moments of one recording (scanned
     and/or flagged by hand in Storydesk) and writes + renders memes for them. --flags: only the flagged ones.
     Transcript: work/agent/memes-<stem>.log."""
@@ -70,14 +88,15 @@ def memes(cfg, video, use=None, only_flags=False):
     from storypipe import flags as flagmod
     trending.remind_if_stale()
     video = Path(video)
-    scanned = (cfg["work_dir"] / "scan" / f"{video.stem}.json").exists()
+    scan_file = cfg["work_dir"] / "scan" / f"{video.stem}.json"
+    scanned = scan_file.exists()
     marked = flagmod.load(cfg, video)
     if only_flags and not marked:
         raise SystemExit(f"{video.name} has no flags: open it in Storydesk and press F at the good moments")
     if not scanned and not marked:
         raise SystemExit(f"{video.name} isn't scanned or flagged yet: run `scan` on it, or flag moments in Storydesk")
     parts = [SCANNED.format(stem=video.stem)] if scanned and not only_flags else []
-    context = trending.manual_context()
+    context = trending.manual_context() if not drafts_only else None
     if context:
         parts.append(TRENDING.format(context=context))
     if marked:
@@ -88,20 +107,59 @@ def memes(cfg, video, use=None, only_flags=False):
     log = cfg["work_dir"] / "agent" / f"memes-{video.stem}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     shown = log.relative_to(ROOT) if log.is_relative_to(ROOT) else log
-    cmd, env, cli = llm.launch(cfg, "automemes", MEMES_PROMPT.format(video=rel, source="\n".join(parts)), use,
-                               ALLOWED, DENIED, ["Edit(scripts/**)"])
+    source = "\n".join(parts)
+    prompt = MEMES_PROMPT.format(video=rel, source=source)
+    deny = ["Edit(scripts/**)"]
+    if drafts_only:
+        prompt = f"""Scout ONE recording: {rel}
+{source}
+Read the frame sheets and use storypipe peek to confirm and tighten plausible clips with an immediate payoff.
+Save the selected ranges as new memes/<name>.md drafts with clip, start, end, and an empty caption field.
+Leave captions, effects, and rendering for Storydesk. Never overwrite drafts or modify review/.
+Report RESULT: <name> <seconds>s for each draft or SKIPPED: <reason>."""
+        deny += ["Edit(review/**)", *(
+            f"Bash(.venv/bin/python -m storypipe {command}:*)"
+            for command in ("meme", "memes", "render", "batch", "make")
+        )]
+    guide = (ROOT / "docs/guides/SCORING.md").read_text()
+    prompt += f"""
+
+Use this SCORING.md rubric as the authority for selection and the final score out of 100.
+Use the scan's score, score_signals (weighted loudness, audio spike, and motion), and score_reason as evidence.
+Judge actual gameplay using the weighted
+rubric. Identify the specific payoff or explain what is missing. A signal spike alone earns no entertainment
+points. Penalize routine driving, maps and menu transitions. Surface confirmed must-flag events for review.
+
+{guide}
+"""
+    report_scores = scanned and not only_flags
+    if report_scores:
+        scan_rel = scan_file.relative_to(ROOT) if scan_file.is_relative_to(ROOT) else scan_file
+        prompt += f"""
+Inspect every candidate's sheet from {scan_rel}, including weak signals. Peek when details or boundaries are unclear.
+In your final reply include one line per scanned moment, including rejected candidates:
+CLIP_SCORE: <exact integer peak from scan JSON> <integer score out of 100> <short gameplay-specific reason>
+Keep each reason under 220 characters. Include the RESULT or SKIPPED lines as well.
+"""
+        deny.append(f"Edit({scan_rel})")
+    cmd, env, cli = llm.launch(cfg, "automemes", prompt, use, ALLOWED, DENIED, deny)
     print(f"automemes: {llm.label(cfg, 'automemes', use)} is reading the moments of {video.name} "
           f"(transcript {shown})", flush=True)
     timeout = 60 * float((cfg.get("auto") or {}).get("timeout_min", 30))
     try:
         with log.open("w") as f:
-            subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, text=True, timeout=timeout,
-                           env=env)
+            proc = subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, text=True, timeout=timeout,
+                                  env=env)
     except subprocess.TimeoutExpired:
         raise SystemExit(f"automemes: timed out after {timeout / 60:.0f} min")
     except FileNotFoundError:
         raise llm.missing(cli)
-    results = parse_results(log.read_text())
+    if proc.returncode:
+        raise SystemExit(f"Clip scout exited with status {proc.returncode}. See {shown}.")
+    transcript = log.read_text()
+    if report_scores:
+        save_clip_scores(scan_file, transcript)
+    results = parse_results(transcript)
     for kind, rest in results:
         print(f"  {kind}: {rest}", flush=True)
     if not results:
