@@ -532,6 +532,15 @@ function trendingSidebar() {
       : `<div class="empty" style="padding:14px 0">Add sounds to assets/soundeffects/ to see them here</div>`}
     </div>`;
 }
+
+function reactionSidebar() {
+  const images = S.data.reactions || [];
+  return images.length ? `<div class="block"><div class="sec">Reaction photos</div>
+    <div class="reaction-picker">${images.map((item) => `<button type="button" class="btn reaction-item" draggable="true"
+      data-reaction="${esc(item.file)}" title="Drag to the timeline or click to add at the cue time">
+      <img src="${file(item.file)}" alt="" draggable="false"><span>${esc(item.name)}</span>
+    </button>`).join("")}</div></div>` : "";
+}
 let trendAudio;
 function playSound(path) {
   try {
@@ -691,18 +700,54 @@ function memeDraftFields(draft) {
     }));
 }
 
-function insertSoundCue(sound, time) {
+function insertMemeCue(kind, asset, time) {
   const draft = $("#meme-draft");
   if (!draft) return;
   const cue = Math.max(0, time).toFixed(2);
   const separator = /^---[ \t]*$/m.test(draft.value) ? "" : "\n---";
-  draft.value = `${draft.value.trimEnd()}${separator}\n${cue} | sfx: ${sound.split("/").pop()}\n`;
+  draft.value = `${draft.value.trimEnd()}${separator}\n${cue} | ${kind}: ${asset.split("/").pop()}\n`;
+  renderMemeTimeline();
+}
+
+function memeTiming() {
+  const { start = "", end = "", speed = "1" } = memeDraftFields($("#meme-draft").value);
+  const rate = Number(speed);
+  const duration = (clockSeconds(end) - clockSeconds(start)) / rate;
+  if (start && end && rate >= 0.5 && rate <= 2 && Number.isFinite(duration) && duration > 0) {
+    return { start: clockSeconds(start), rate, duration };
+  }
+  return null;
+}
+
+function renderMemeTimeline() {
+  const ruler = $("#meme-ruler");
+  if (!ruler) return;
+  const timing = memeTiming();
+  $("#meme-ticks").innerHTML = timing ? [0, 0.25, 0.5, 0.75, 1]
+    .map((fraction) => `<span>${hms(timing.duration * fraction)}</span>`).join("") : "";
+  const cues = $("#meme-draft").value.split(/^---[ \t]*$/m)[1] || "";
+  $("#meme-cues").innerHTML = timing ? Array.from(cues.matchAll(/^\s*([\d:.]+)(?:-[\d:.]+)?\s*\|\s*(sfx|reaction):\s*(.+)$/gmi), ([, time, kind, name]) => {
+    const t = clockSeconds(time);
+    return t < timing.duration ? `<span class="meme-cue ${kind.toLowerCase()}" title="${esc(name)} · ${esc(time)}s" style="left:${100 * t / timing.duration}%"></span>` : "";
+  }).join("") : "";
+  updateMemePlayhead();
+}
+
+function updateMemePlayhead() {
+  const marker = $("#meme-playhead");
+  const video = $("#meme-preview-player");
+  if (!marker || !video) return;
+  const timing = memeTiming();
+  const seconds = timing ? (video.currentTime + Number(video.dataset.start) - timing.start) / timing.rate : 0;
+  marker.style.left = `${timing ? Math.max(0, Math.min(100, 100 * seconds / timing.duration)) : 0}%`;
 }
 
 async function loadMemePreview() {
   const video = $("#meme-preview-player");
   if (!video || video.dataset.requested) return;
   video.dataset.requested = "1";
+  video.addEventListener("timeupdate", updateMemePlayhead);
+  renderMemeTimeline();
   const status = $("#meme-preview-status");
   try {
     const r = await fetch("/api/act", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
@@ -728,7 +773,12 @@ function memePanel(id) {
   return `<div class="panel meme-panel">${head(m.id, m.status)}
     <div class="panel-body meme-panel-body">
       <div>
-        <div class="block">${media}</div>
+        <div class="block">${media}
+          ${m.status === "new" || m.status === "stale" ? `<div class="meme-timeline">
+            <div class="meme-timeline-heading"><span class="sec">Effects timeline</span><span>Drop sounds or photos · click to seek</span></div>
+            <div id="meme-ticks"></div>
+            <div id="meme-ruler" class="timeline"><div id="meme-cues"></div><b id="meme-playhead" class="playhead"></b></div>
+          </div>` : ""}</div>
         <div class="block"><div class="sec">ACTIONS</div><div class="actions" id="ov-actions"></div></div>
         <div class="block" id="ov-log"></div>
       </div>
@@ -742,11 +792,10 @@ function memePanel(id) {
             <div id="meme-color-preview"></div>
           </div>
           <div class="block">
-            <div class="timeline meme-sound-timeline" id="meme-sound-timeline">Drop a sound here to time it in the clip</div>
-            <label for="sound-time">Sound cue time (seconds into the clip)</label>
+            <label for="sound-time">Cue time (seconds into the clip)</label>
             <input id="sound-time" type="number" min="0" step="0.1" value="0">
             ${trendingSidebar()}
-          </div>` : `
+          </div>${reactionSidebar()}` : `
           <div class="block"><div class="sec">CAPTION</div><div class="script"><p class="hookp">${esc(m.caption)}</p></div></div>
           ${m.beats.length ? `<div class="block"><div class="sec">BEATS</div><pre class="pre">${esc(m.beats.join("\n"))}</pre></div>` : ""}`}
         <div class="block"><div class="sec">CLIP</div><pre class="pre">${esc(m.clip)}\n${esc(m.start)} → ${esc(m.end)} · ${secs(m.seconds)}</pre></div>
@@ -857,41 +906,46 @@ function renderOverlayLive() {
 
 // ---------- events ----------
 const SOUND_DRAG_TYPE = "text/trend-sound";
+const REACTION_DRAG_TYPE = "text/meme-reaction";
 document.addEventListener("dragstart", (e) => {
-  const sound = e.target.closest("[data-trend]");
-  if (!sound || S.open?.type !== "meme") return;
-  e.dataTransfer.setData(SOUND_DRAG_TYPE, sound.dataset.trend);
+  const item = e.target.closest("[data-trend], [data-reaction]");
+  if (!item || S.open?.type !== "meme") return;
+  e.dataTransfer.setData(item.dataset.reaction ? REACTION_DRAG_TYPE : SOUND_DRAG_TYPE, item.dataset.reaction || item.dataset.trend);
   e.dataTransfer.effectAllowed = "copy";
 });
 document.addEventListener("dragover", (e) => {
-  const timeline = e.target.closest("#meme-sound-timeline");
-  if (!timeline || !e.dataTransfer.types.includes(SOUND_DRAG_TYPE)) return;
+  const timeline = e.target.closest("#meme-ruler");
+  if (!timeline || !Array.from(e.dataTransfer.types).some((type) => type === SOUND_DRAG_TYPE || type === REACTION_DRAG_TYPE)) return;
   e.preventDefault();
   e.dataTransfer.dropEffect = "copy";
   timeline.classList.add("drop-ready");
 });
 document.addEventListener("dragleave", (e) => {
-  e.target.closest("#meme-sound-timeline")?.classList.remove("drop-ready");
+  e.target.closest("#meme-ruler")?.classList.remove("drop-ready");
 });
+function memeTimelineFraction(timeline, x) {
+  const bounds = timeline.getBoundingClientRect();
+  return Math.max(0, Math.min(1, (x - bounds.left) / bounds.width));
+}
 document.addEventListener("drop", (e) => {
-  const timeline = e.target.closest("#meme-sound-timeline");
+  const timeline = e.target.closest("#meme-ruler");
   if (!timeline || S.open?.type !== "meme") return;
   e.preventDefault();
   timeline.classList.remove("drop-ready");
-  const file = e.dataTransfer.getData(SOUND_DRAG_TYPE);
-  if (!S.data.trending.some((sound) => sound.file === file)) return;
-  const { start = "", end = "", speed = "1" } = memeDraftFields($("#meme-draft").value);
-  const duration = (clockSeconds(end) - clockSeconds(start)) / Number(speed);
-  const bounds = timeline.getBoundingClientRect();
-  if (!start || !end || !Number.isFinite(duration) || duration <= 0 || !bounds.width) {
-    return toast("Set a valid clip range and speed before dropping a sound", true);
-  }
-  const fraction = Math.max(0, Math.min(1, (e.clientX - bounds.left) / bounds.width));
-  const cue = Math.min(duration * fraction, Math.max(0, duration - 0.01));
+  const reaction = e.dataTransfer.getData(REACTION_DRAG_TYPE);
+  const asset = reaction || e.dataTransfer.getData(SOUND_DRAG_TYPE);
+  const library = reaction ? S.data.reactions : S.data.trending;
+  if (!library?.some((item) => item.file === asset)) return;
+  const timing = memeTiming();
+  if (!timing) return toast("Set a valid clip range and speed before dropping an effect", true);
+  const cue = Math.min(timing.duration * memeTimelineFraction(timeline, e.clientX), Math.max(0, timing.duration - 0.01));
   $("#sound-time").value = cue.toFixed(2);
-  insertSoundCue(file, cue);
+  insertMemeCue(reaction ? "reaction" : "sfx", asset, cue);
 });
 
+document.addEventListener("input", (e) => {
+  if (e.target.id === "meme-draft") renderMemeTimeline();
+});
 document.addEventListener("change", (e) => {
   if (e.target.id !== "moment-sort" || S.open?.type !== "footage") return;
   const f = S.data.footage.find((x) => x.file === S.open.key);
@@ -923,7 +977,20 @@ document.addEventListener("click", async (e) => {
     return;
   }
   const sound = e.target.closest("[data-insertsound]");
-  if (sound) return insertSoundCue(sound.dataset.insertsound, +$("#sound-time").value || 0);
+  if (sound) return insertMemeCue("sfx", sound.dataset.insertsound, +$("#sound-time").value || 0);
+  const reaction = e.target.closest("[data-reaction]");
+  if (reaction) return insertMemeCue("reaction", reaction.dataset.reaction, +$("#sound-time").value || 0);
+  const ruler = e.target.closest("#meme-ruler");
+  if (ruler) {
+    const timing = memeTiming();
+    const video = $("#meme-preview-player");
+    if (timing && video?.readyState) {
+      const cue = timing.duration * memeTimelineFraction(ruler, e.clientX);
+      video.currentTime = Math.max(0, Math.min(video.duration, timing.start - Number(video.dataset.start) + cue * timing.rate));
+      $("#sound-time").value = cue.toFixed(2);
+    }
+    return;
+  }
   if (e.target.closest("[data-save-meme]")) {
     return void act({ do: "meme-save", key: S.open.key, text: $("#meme-draft").value });
   }

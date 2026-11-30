@@ -14,12 +14,12 @@
     ---
     3.5 | WAIT FOR IT          # punchline text over the clip at 3.5s (output time) for 2s
     8-10 | BRO WHAT            # ...or from 8s to 10s
-    6.2 | sfx:vine-boom.mp3    # mixes trending/vine-boom.mp3 in at 6.2s instead of drawing text
+    6.2 | sfx:vine-boom.mp3    # mixes in a sound effect at 6.2s
+    8-10 | reaction:son.png    # shows a reaction photo from content/gta/memes/reactions/
     cc: punchy         # optional: bakes a color-correction preset (natural | punchy | warm) into the render
 
-The caption is drawn black-on-white above the gameplay (classic meme layout). sfx beats come from
-Storydesk's trending sidebar (desk/ui/app.js): dragging a sound onto a footage timeline there writes
-a hand flag noting which sound and when; copy that into an `sfx:<file>` beat line to actually mix it in.
+The caption is drawn black-on-white above the gameplay (classic meme layout). Storydesk's Memes
+timeline inserts timed sound and reaction cues in the draft.
 cc comes from Storydesk's per-flag color-correction preset picker, which also lets you preview it instantly
 before committing (desk/server.go's cc-preview action) -- CapCut by hand is still available as a fallback."""
 import shutil
@@ -82,6 +82,7 @@ def parse(path):
         "cc": f.get("cc", "").strip().lower(),
         "beats": [],
         "sfx": [],
+        "reactions": [],
     }
     if meme["cc"] and meme["cc"] not in CC_PRESETS:
         raise SystemExit(f"{path}: unknown cc preset {meme['cc']!r}; one of {', '.join(CC_PRESETS)}")
@@ -116,6 +117,14 @@ def parse(path):
             if not sound.exists():
                 raise SystemExit(f"{path}: sfx sound not found: {sound}")
             meme["sfx"].append((t, sound))
+        elif text.lower().startswith("reaction:"):
+            name = text[9:].strip()
+            reaction = ROOT / "content" / "gta" / "memes" / "reactions" / name
+            if Path(name).name != name or not reaction.is_file():
+                raise SystemExit(f"{path}: reaction image not found: {name}")
+            end = min(seconds(b) if b else t + 2, (meme["end"] - meme["start"]) / meme["speed"])
+            if t < end:
+                meme["reactions"].append((t, end, reaction))
         else:
             beats.append((t, seconds(b) if b else None, human(text)))
     meme["duration"] = (meme["end"] - meme["start"]) / meme["speed"]
@@ -265,6 +274,16 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         inputs += ["-loop", "1", "-i", str(d / f"beat{i}.png")]
         graph.append(f"[{last}][{next_in}:v]overlay=0:0:enable='between(t,{a:.3f},{b:.3f})'[v{i}]")
         last = f"v{i}"
+        next_in += 1
+    for i, (a, b, path) in enumerate(meme.get("reactions", []), 1):
+        # Use the first frame of an animated image as a timed reaction photo.
+        with Image.open(path) as image:
+            still = d / f"reaction{i}.png"
+            image.convert("RGBA").save(still)
+        inputs += ["-i", str(still)]
+        graph.append(f"[{next_in}:v]scale={W * 3 // 4}:{H // 3}:force_original_aspect_ratio=decrease[reaction{i}]")
+        graph.append(f"[{last}][reaction{i}]overlay=(W-w)/2:(H-h)/2:enable='gte(t,{a:.3f})*lt(t,{b:.3f})'[rv{i}]")
+        last = f"rv{i}"
         next_in += 1
     game = f"[0:a]asetpts=PTS-STARTPTS,{atempo(sp)}loudnorm=I={mc['loudness']}:TP=-1.5:LRA=11[game]"
     if music:

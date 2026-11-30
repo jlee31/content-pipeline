@@ -280,7 +280,7 @@ func (s *server) board() map[string]any {
 		memes = []Meme{}
 	}
 	return map[string]any{"root": s.root, "pid": os.Getpid(), "stories": stories, "leets": leets, "jobs": jobs,
-		"memes": memes, "footage": scanFootage(s.root, memes), "trending": scanTrending(s.root), "llm": s.llmSwitch(),
+		"memes": memes, "footage": scanFootage(s.root, memes), "trending": scanTrending(s.root), "reactions": scanReactions(s.root), "llm": s.llmSwitch(),
 		"now": time.Now()}
 }
 
@@ -1030,6 +1030,7 @@ func (s *server) handler() http.Handler {
 			strings.HasPrefix(rel, "work/cc-preview/") || strings.HasPrefix(rel, "work/meme-preview/") ||
 			(strings.HasPrefix(rel, "videos/") && videoExtRe.MatchString(rel)) || // the clips player
 			((strings.HasPrefix(rel, "assets/soundeffects/") || strings.HasPrefix(rel, "trending/")) && soundExtRe.MatchString(rel)) ||
+			(strings.HasPrefix(rel, reactionDir+"/") && reactionExtRe.MatchString(rel)) ||
 			(strings.HasPrefix(rel, "animations/") && strings.Contains(rel, "/output/"))
 		p := s.safe(rel)
 		if !ok || p == "" {

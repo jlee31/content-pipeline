@@ -158,6 +158,20 @@ type TrendingSound struct {
 }
 
 var soundExtRe = regexp.MustCompile(`(?i)\.(mp3|wav|m4a|ogg)$`)
+var reactionExtRe = regexp.MustCompile(`(?i)\.(png|jpe?g|gif|webp)$`)
+
+const reactionDir = "content/gta/memes/reactions"
+
+func scanReactions(root string) []TrendingSound {
+	out := []TrendingSound{}
+	for _, n := range names(filepath.Join(root, reactionDir)) {
+		if reactionExtRe.MatchString(n) {
+			stem := strings.TrimSuffix(n, filepath.Ext(n))
+			out = append(out, TrendingSound{Name: strings.ReplaceAll(stem, "-", " "), File: reactionDir + "/" + n})
+		}
+	}
+	return out
+}
 
 func scanTrending(root string) []TrendingSound {
 	out := []TrendingSound{}
