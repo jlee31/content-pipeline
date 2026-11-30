@@ -95,8 +95,12 @@ def run(cfg, n=None):
     cands = sorted((p for p in posts if p["id"] not in seen and usable(p, fc)), key=score, reverse=True)
 
     prefix = datetime.now().strftime("%m%d")
-    k = len(list(cfg["stories_dir"].glob(f"{prefix}-*.md")))
-    cfg["stories_dir"].mkdir(exist_ok=True)
+    # next free number after the highest one used today (a count would reuse a number after a delete and
+    # overwrite that day's later story)
+    used = [int(m.group(1)) for f in cfg["stories_dir"].glob(f"{prefix}-*.md")
+            if (m := re.fullmatch(rf"{prefix}-(\d+)", f.stem))]
+    k = max(used, default=0)
+    cfg["stories_dir"].mkdir(parents=True, exist_ok=True)
     written = []
     for p in cands[:n]:
         k += 1

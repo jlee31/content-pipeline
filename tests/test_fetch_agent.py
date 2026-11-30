@@ -51,9 +51,10 @@ def test_run_writes_stories_and_remembers_them(tmp_path, monkeypatch):
     assert first[0].startswith("My husband hid $40k")  # highest score first, title on line 1
     assert len(first) >= 2
 
-    # second run skips what was picked and keeps numbering going
+    # second run skips what was picked and keeps numbering going, past the highest number even after a delete
+    written[0].unlink()
     written2 = fetch.run(cfg)
-    assert [p.name[-5:] for p in written2] == ["03.md"]
+    assert [p.name[-5:] for p in written2] == ["03.md"] and written[1].exists()
     seen = config.read_json(cfg["work_dir"] / "seen.json")
     assert set(seen) == {"a", "b", "c"}
 
