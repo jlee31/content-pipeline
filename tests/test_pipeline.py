@@ -153,6 +153,8 @@ def test_scan_marks_dead_seconds_and_picks_loud_peaks():
     assert dead[:20].all() and not dead[20:].any()
     m = scan.pick_moments(s, top=3, pre=10, post=5, min_score=3)
     assert len(m) == 1 and m[0]["start"] <= 60 <= m[0]["end"]
+    scan.explain_moments(m, scan.score_components(motion, loud))
+    assert m[0]["score_reason"].startswith("Loud audio")
 
 
 def test_live_window_avoids_dead_stretch():

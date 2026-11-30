@@ -81,15 +81,39 @@ def robust_z(x):
     return (x - med) / mad
 
 
-def score(motion, bright, loud):
-    """Interest per second: loud, sudden-loud, and high-motion seconds score high; dead seconds 0."""
-    dead = (motion < DEAD_MOTION) | (bright < DEAD_BRIGHT)
+def score_components(motion, loud):
     prev = np.convolve(np.pad(loud, (3, 0), mode="edge"), np.ones(3) / 3, mode="valid")[: len(loud)]
     jump = loud - prev  # dB above the previous 3 seconds
-    s = np.clip(robust_z(loud), 0, None) + 0.5 * np.clip(jump / 3, 0, None) + 0.5 * np.clip(robust_z(motion), 0, None)
+    return {
+        "loud audio": np.clip(robust_z(loud), 0, None),
+        "sudden audio spike": 0.5 * np.clip(jump / 3, 0, None),
+        "high motion": 0.5 * np.clip(robust_z(motion), 0, None),
+    }
+
+
+def score(motion, bright, loud, *, components=None):
+    """Interest per second: loud, sudden-loud, and high-motion seconds score high; dead seconds 0."""
+    dead = (motion < DEAD_MOTION) | (bright < DEAD_BRIGHT)
+    if components is None:
+        components = score_components(motion, loud)
+    s = sum(components.values())
     s = np.convolve(s, np.ones(3) / 3, mode="same")
     s[dead] = 0
     return s, dead
+
+
+def explain_moments(moments, components):
+    """Describe the main contributors within the same three seconds used to smooth the score."""
+    smoothed = {label: np.convolve(values, np.ones(3) / 3, mode="same")
+                for label, values in components.items()}
+    for moment in moments:
+        peak = moment["peak"]
+        ranked = sorted(((values[peak], label) for label, values in smoothed.items()), reverse=True)
+        moment["score_signals"] = {label: round(float(value), 2) for value, label in ranked}
+        total = sum(value for value, _ in ranked)
+        if total:
+            drivers = [label for value, label in ranked if value >= total * 0.2]
+            moment["score_reason"] = ", ".join(drivers).capitalize() + " near the peak."
 
 
 def pick_moments(s, top, pre, post, min_score=1.0):
@@ -180,9 +204,11 @@ def scan(cfg, video, force=False):
     print(f"scan: {Path(video).name} ({duration / 60:.1f} min)...")
     motion, bright, loud = signals(video, duration)
     np.savez_compressed(signals_path(cfg, video), motion=motion, bright=bright, loud=loud)
-    s, dead = score(motion, bright, loud)
+    components = score_components(motion, loud)
+    s, dead = score(motion, bright, loud, components=components)
     top = int(round(sc["top"] * max(1.0, duration / 3600)))  # `top` is per hour of footage
     moments = pick_moments(s, top, sc["pre"], sc["post"])
+    explain_moments(moments, components)
     pts, red = keyframe_red(video)
     tag_deaths(moments, pts, red, duration)
     sheets = scan_path(cfg, video).with_suffix("")
