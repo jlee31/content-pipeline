@@ -21,7 +21,7 @@ scan:
   pre: 10               # seconds before the peak in each candidate window
   post: 5               # seconds after
 
-# Captioned gameplay clips: one file per clip in memes/ (format in AGENTS.md); `python -m storypipe memes`.
+# Captioned gameplay clips: one file per clip in content/gta/memes/ (format in AGENTS.md); `python -m storypipe memes`.
 memes:
   dir: content/gta/memes
   tags: "#gta6 #gta #gtavi #gaming #fyp"
@@ -37,8 +37,8 @@ memes:
 trending:
   max_tags: 8           # at most this many extra trending tags get appended, on top of memes.tags
 
-# Raw posts go in stories/. Rewritten 45-70s scripts go in scripts/ (format in AGENTS.md).
-# `python -m storypipe batch` renders every script in scripts_dir that isn't in review/ yet.
+# Raw posts go in content/reddit/stories/. Rewritten 45-70s scripts go in content/reddit/scripts/ (format in AGENTS.md).
+# `python -m storypipe batch` renders every script in scripts_dir that isn't in output/review/ yet.
 stories_dir: content/reddit/stories
 scripts_dir: content/reddit/scripts
 
@@ -125,7 +125,7 @@ flair:
   - Not enough info
   - TL;DR
 
-fetch:                      # `fetch [n]`: top Reddit self-posts -> stories/<MMDD>-NN.md; picks remembered in work/seen.json
+fetch:                      # `fetch [n]`: top Reddit self-posts -> content/reddit/stories/<MMDD>-NN.md; picks remembered in work/seen.json
   subreddits: [AITAH, AmItheAsshole, tifu, TrueOffMyChest, pettyrevenge, MaliciousCompliance]
   time: day                 # top of: hour | day | week | month
   per_subreddit: 50

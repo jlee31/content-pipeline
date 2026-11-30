@@ -17,12 +17,12 @@ Prefer many small, meaningful Git commits over a few large commits. Keep each co
 
 ## Workflow (do this every time the user adds stories)
 
-1. User drops raw posts into `stories/` (`.md`, title on line 1, post below). Never edit these.
-2. For each story without a matching script in `scripts/`, **you write the script** (rules below) to
-   `scripts/<story-file-stem>.md` (multi-part: `<stem>-p1.md`, `<stem>-p2.md`).
-3. Run `.venv/bin/python -m storypipe batch`. It renders every script not yet in `review/` and prints each
+1. User drops raw posts into `content/reddit/stories/` (`.md`, title on line 1, post below). Never edit these.
+2. For each story without a matching script in `content/reddit/scripts/`, **you write the script** (rules below) to
+   `content/reddit/scripts/<story-file-stem>.md` (multi-part: `<stem>-p1.md`, `<stem>-p2.md`).
+3. Run `.venv/bin/python -m storypipe batch`. It renders every script not yet in `output/review/` and prints each
    video's length.
-4. Any video marked LONG or SHORT: edit that script, delete its `review/<id>.*` files, and re-run `batch`.
+4. Any video marked LONG or SHORT: edit that script, delete its `output/review/<id>.*` files, and re-run `batch`.
    Repeat until every video is **45-70 seconds**. Don't report done until all are in range.
 5. Report back (short: did it work, what to open, errors one line each): what rendered, lengths, anything you cut that the user might
    care about, any story you skipped and why.
@@ -39,7 +39,7 @@ speed: 2                  # optional: override the default 1.5x narration speed-
 length: 60-180            # long version only: seconds range instead of 45-70
 id: <stem>-long-15x       # needed when two scripts share a title, or they overwrite each other
 tts: chatterbox           # optional: other TTS backend (default kokoro)
-source: stories/<file>.md
+source: content/reddit/stories/<file>.md
 ---
 <body paragraphs, blank line between them>
 
@@ -105,13 +105,13 @@ private person, or is sexual/graphic. Don't render it.
 **Long version** (when asked): keep most of the story, ~500-550 words (≈115s at 1.5x), `length: 60-180`,
 its own `id:`. Same hook/ending rules; trim only filler.
 
-**Background:** once `videos/gta6/` has recordings, set `bg: gta6` on every new story script.
+**Background:** once `content/gta/recordings/` has recordings, set `bg: gta6` on every new story script.
 
 ## GTA 6 clips (captioned memes)
 
-When the user adds OBS recordings to `videos/gta6/` (or Replay Buffer clips to `videos/gta6/clips/`):
+When the user adds OBS recordings to `content/gta/recordings/` (or Replay Buffer clips to `content/gta/recordings/clips/`):
 
-1. `.venv/bin/python -m storypipe scan videos/gta6` (and `videos/gta6/clips`). Each recording gets
+1. `.venv/bin/python -m storypipe scan content/gta/recordings` (and `content/gta/recordings/clips`). Each recording gets
    `work/scan/<stem>.json` + `work/scan/<stem>/mNN_<time>.jpg` frame sheets of its loudest/busiest moments.
    About 3 minutes per hour of 1080p footage. The scan also marks menus/loading screens so story
    backgrounds skip them.
@@ -131,10 +131,10 @@ When the user adds OBS recordings to `videos/gta6/` (or Replay Buffer clips to `
    (3) rolling into oncoming traffic and exploding is long-form: cutting to 20s keeps only one of those
    three stages. A single crash with no lead-up or aftermath worth showing is 8-20s even if more footage
    exists around it.
-4. Write `memes/<short-name>.md`:
+4. Write `content/gta/memes/<short-name>.md`:
 
 ```
-clip: videos/gta6/<file>.mkv
+clip: content/gta/recordings/<file>.mkv
 start: 12:31.5
 end: 12:44
 caption: <top caption, black on white>
@@ -146,11 +146,11 @@ title: <post text; defaults to the caption>
 ---
 1.5 | WAIT FOR IT         # optional punchline text at 1.5s (output time), shown 2s
 9-11 | NAILED IT          # or a start-end range
-6.2 | sfx:vine-boom.mp3   # mixes trending/vine-boom.mp3 in at 6.2s instead of drawing text
+6.2 | sfx:vine-boom.mp3   # mixes assets/soundeffects/vine-boom.mp3 in at 6.2s instead of drawing text
 ```
 
-5. `.venv/bin/python -m storypipe memes` renders every meme not in `review/` or `posted.txt` yet.
-6. Also run `cuts videos/gta6` so the user gets raw clips of every moment to edit themselves.
+5. `.venv/bin/python -m storypipe memes` renders every meme not in `output/review/` or `posted.txt` yet.
+6. Also run `cuts content/gta/recordings` so the user gets raw clips of every moment to edit themselves.
 
 **Hand flags:** the user can watch a recording in Storydesk's clips panel and flag moments (F = point at the payoff,
 E = end of a range, optional note). They live in `work/flags/<stem>.json` (`storypipe/flags.py`). Flags beat scan
@@ -161,7 +161,7 @@ do only the flags; a flagged recording doesn't need a scan.
 flag or scan moment as a draft. **AI: Find Clips** scouts the recording and saves its picks as drafts
 using `automemes --drafts-only`. Use Memes to adjust the clip, add captions and timed sound effects,
 preview color correction, or send the selected range to Palmier Pro or CapCut. Set color with
-`cc: natural`, `cc: punchy`, or `cc: warm`. The Sound Effects picker adds cues from `trending/` in
+`cc: natural`, `cc: punchy`, or `cc: warm`. The Sound Effects picker adds cues from `assets/soundeffects/` in
 seconds relative to the output clip. Render from Memes, then watch and publish the video from Review.
 Old flag presets and sound cues still carry over when their range is added to Memes.
 
@@ -175,7 +175,7 @@ No real people's names, no slurs, nothing about real tragedies.
 ## Commands
 
 - `fetch [n]`: pull top Reddit self-posts (subreddits in `config.yaml` → `fetch:`), score them, write the best
-  `n` into `stories/<MMDD>-NN.md`; picks are remembered in `work/seen.json`
+  `n` into `content/reddit/stories/<MMDD>-NN.md`; picks are remembered in `work/seen.json`
 - `auto [n]`: for each story without a script, run a headless agent (`claude -p` or `codex exec`, your login) to write,
   render and fix it per this file until it's 45-70s; transcripts in `work/agent/<stem>.log`
 - `--llm claude|codex|openrouter|<provider>:<model>` on `auto`/`automemes`/`leet`: Claude and Codex both use your CLI login
@@ -192,33 +192,34 @@ No real people's names, no slurs, nothing about real tragedies.
 - `leet "<question>" [--notes "..."]`: a headless agent makes a narrated LeetCode explainer (ManimGL + Kokoro) in
   `animations/<slug>/` per `animations/GUIDE.md`; `leet <slug> --notes "..."` revises one. Video in
   `animations/<slug>/output/`, result in `result.json`, transcript `work/agent/leet-<slug>.log`. A finished
-  video is staged as `review/leet-<slug>.*` (caption from `caption.txt`) so `upload leet-<slug>` posts it as a
+  video is staged as `output/review/leet-<slug>.*` (caption from `caption.txt`) so `upload leet-<slug>` posts it as a
   normal YouTube video (not a Short, category Education) + TikTok; `leet <slug> --stage` re-stages. In storydesk:
   `l` switches to the LeetCode view (`n` new question → notes, `i` add notes, `o` open, `s` stage, `u` upload)
 - `.venv/bin/python -m storypipe batch`: render all new scripts
-- `.venv/bin/python -m storypipe make --text scripts/<file>.md`: one script
+- `.venv/bin/python -m storypipe make --text content/reddit/scripts/<file>.md`: one script
 - Single stages: `script|voice|bg|captions|card|render <id>` (ids are in `work/`); `bg <id>` re-rolls footage/music
 - `scan [file|folder] [--force]`: find moments in recordings; `peek <file> <start> <end>`: one frame sheet
-- `memes`: render all new memes; `meme memes/<name>.md`: one
+- `memes`: render all new memes; `meme content/gta/memes/<name>.md`: one
 - `automemes <recording>`: a headless agent does steps 2-5 of "GTA 6 clips" for one scanned recording (reads the
-  sheets, peeks, writes `memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. Storydesk uses
+  sheets, peeks, writes `content/gta/memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. Storydesk uses
   `--drafts-only` to hand the selected clips to the Memes column for editing.
-- `cuts [file|folder]`: raw 16:9 clip (15s, source quality) of every scanned moment -> `cuts/<stem>/`,
+- `cuts [file|folder]`: raw 16:9 clip (15s, source quality) of every scanned moment -> `output/cuts/<stem>/`,
   for the user to edit in Palmier Pro
-- `posted <id ...>` | `posted all`: user uploaded these: deletes their `review/` files and adds the ids to
+- `posted <id ...>` | `posted all`: user uploaded these: deletes their `output/review/` files and adds the ids to
   `posted.txt` so `batch`/`memes` never re-render them. Tell the user to use this instead of deleting review files.
 - `schedule`: gives every `rendered` story (fetch-scored stories already filtered by `auto.min_score`) a
   spaced YouTube `publishAt` slot, capped at `publish.daily_cap`/day (default 10, window `publish.window`).
   Safe to re-run; never exceeds the cap or double-books a slot. TikTok stays fully manual
-  (`upload <id> --tt`) and `review/` files are never touched, so the video is still there to TikTok-upload
+  (`upload <id> --tt`) and `output/review/` files are never touched, so the video is still there to TikTok-upload
   by hand. Cron it roughly daily to keep pushing newly rendered stories into the queue.
 - Tests: `.venv/bin/python -m pytest -q tests`
 
 ## Layout
 
 - `animations/` narrated LeetCode videos: `common/` shared base/TTS/build (own ManimGL venv in `animations/.venv`), one folder per problem
-- `stories/` raw posts (user's) · `scripts/` rewritten scripts (yours) · `memes/` meme clips (yours) ·
-  `videos/` gameplay (`videos/gta6/` = OBS recordings) · `music/` tracks
-- `review/<id>.mp4|.jpg|.txt` finished video, thumbnail, post caption (includes required music credits) · `posted.txt` already uploaded · `cuts/` raw clips
+- `content/reddit/stories/` raw posts (user's) · `content/reddit/scripts/` rewritten scripts (yours) · `content/gta/memes/` meme clips (yours) ·
+  `content/gta/recordings/` OBS recordings · `assets/gameplay/` story backgrounds · `assets/music/` tracks ·
+  `assets/soundeffects/` meme sound cues · `assets/trending/manual.md` trending notes
+- `output/review/<id>.mp4|.jpg|.txt` finished video, thumbnail, post caption (includes required music credits) · `posted.txt` already uploaded · `output/cuts/` raw clips
 - `config.yaml` voice, speed, captions, music volume + credits, length target
 - Homebrew ffmpeg has no libass: captions are Pillow PNGs overlaid via the concat demuxer, not `.ass`.
