@@ -50,8 +50,11 @@ rm -rf "$dest/Storydesk.app" && mv "$dest/.Storydesk.app.new" "$dest/Storydesk.a
 echo "installed $dest/Storydesk.app"
 
 # A running server still has the old code; restart it unless it's in the middle of a job.
-if curl -s -m 1 http://127.0.0.1:7790/api/board -o "$work/board.json"; then
-	if grep -q '"running":true' "$work/board.json"; then
+# /api/board is app-only, so send the app's token; if the check fails for any other reason, play it safe.
+token="$HOME/Library/Application Support/Storydesk/token"
+if pgrep -f 'storydesk.*serve' >/dev/null; then
+	if ! curl -sf -m 1 -H "X-Storydesk-Token: $(cat "$token" 2>/dev/null)" http://127.0.0.1:7790/api/board -o "$work/board.json" ||
+		grep -q '"running":true' "$work/board.json"; then
 		echo "storydesk serve is running a job; restart it later (pkill -f 'storydesk.*serve') to pick up changes"
 	else
 		pkill -f 'storydesk.*serve' || true
