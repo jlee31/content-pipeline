@@ -317,16 +317,23 @@ textarea:focus, .field input:focus { border-color: var(--ac); box-shadow: var(--
 .trend-item:active { cursor: grabbing; }
 .trend-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline.drop-ready { outline: 2px dashed var(--ac); outline-offset: 2px; }
+.timeline.meme-sound-timeline { display: grid; place-items: center; height: 38px; color: var(--muted); font-size: 12px; cursor: copy; }
+.panel.meme-panel { width: min(1500px, 96vw); }
+@media (min-width: 801px) { .meme-panel-body { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); } }
+.meme-panel .player { aspect-ratio: 16 / 9; }
+#meme-preview-status { padding-top: 8px; color: var(--muted); }
 
 /* footage moments */
+.moments-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 9px; }
+.moments-header .sec { margin: 0; }
 .moments { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
-.moment { display: block; cursor: zoom-in; color: inherit; border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; background: var(--b0); transition: border-color 120ms var(--ease), transform 120ms var(--ease); }
+.moment { display: block; cursor: pointer; color: inherit; border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; background: var(--b0); transition: border-color 120ms var(--ease), transform 120ms var(--ease); }
 .moment:hover { border-color: var(--ac); transform: translateY(-2px); }
 .moment img { width: 100%; display: block; }
 .moment-meta { display: flex; gap: 6px; align-items: center; padding: 7px 9px; }
 .moment-meta b { font: 600 11px/1 var(--mono); color: var(--fg); margin-right: auto; }
-#lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.88); display: flex; align-items: center; justify-content: center; padding: 3vh 3vw; cursor: zoom-out; }
-#lightbox img { max-width: 100%; max-height: 100%; border-radius: var(--r); box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7); }
+.moment-score-reason { margin: 0; padding: 0 9px 8px; font-size: 12px; color: var(--fg); }
+.moment-signals { color: var(--muted); }
 
 /* clips player + hand flags */
 .player { width: 100%; max-height: 56vh; background: #000; border-radius: var(--r); display: block; }

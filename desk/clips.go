@@ -161,12 +161,16 @@ var soundExtRe = regexp.MustCompile(`(?i)\.(mp3|wav|m4a|ogg)$`)
 
 func scanTrending(root string) []TrendingSound {
 	out := []TrendingSound{}
-	for _, n := range names(filepath.Join(root, "trending")) {
-		if !soundExtRe.MatchString(n) {
-			continue
+	seen := map[string]bool{}
+	for _, dir := range []string{"assets/soundeffects", "trending"} {
+		for _, n := range names(filepath.Join(root, dir)) {
+			if !soundExtRe.MatchString(n) || seen[n] {
+				continue
+			}
+			seen[n] = true
+			stem := strings.TrimSuffix(n, filepath.Ext(n))
+			out = append(out, TrendingSound{Name: strings.ReplaceAll(stem, "-", " "), File: dir + "/" + n})
 		}
-		stem := strings.TrimSuffix(n, filepath.Ext(n))
-		out = append(out, TrendingSound{Name: strings.ReplaceAll(stem, "-", " "), File: "trending/" + n})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -179,6 +183,7 @@ type Meme struct {
 	Start    string   `json:"start"`
 	End      string   `json:"end"`
 	Caption  string   `json:"caption"`
+	Draft    string   `json:"draft"`
 	Beats    []string `json:"beats"`
 	Seconds  float64  `json:"seconds"`
 	Status   string   `json:"status"` // new | rendered | stale | posted
@@ -212,7 +217,7 @@ func scanMemes(root string) []Meme {
 		path := filepath.Join(root, "memes", n)
 		b, _ := os.ReadFile(path)
 		head, body, _ := strings.Cut(string(b), "\n---")
-		m := Meme{ID: strings.TrimSuffix(n, ".md"), File: "memes/" + n, Beats: []string{}, Modified: mtime(path)}
+		m := Meme{ID: strings.TrimSuffix(n, ".md"), File: "memes/" + n, Beats: []string{}, Draft: string(b), Modified: mtime(path)}
 		speed := 1.0
 		for _, line := range strings.Split(head, "\n") {
 			k, v, ok := strings.Cut(line, ":")

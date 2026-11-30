@@ -18,6 +18,7 @@ const S = {
   dock: store.get("dock", "0") === "1",
   jobOpen: new Set(),
   showAllPosted: false,
+  momentSort: store.get("momentSort", "time"),
 };
 
 // ---------- api ----------
@@ -49,7 +50,7 @@ async function poll() {
   render();
 }
 
-const QUIET = ["edit", "meme-edit", "leet-folder", "reveal", "flags", "llm", "open-capcut"]; // actions that don't start a job
+const QUIET = ["edit", "meme-edit", "leet-folder", "reveal", "flags", "llm", "open-capcut", "meme-save", "meme-make"]; // actions that don't start a job
 
 async function act(body) {
   try {
@@ -104,7 +105,7 @@ const matches = (...parts) => !S.q || parts.join(" ").toLowerCase().includes(S.q
 
 const STORY_COLS = [
   { id: "new", title: "STORY", sub: "from reddit", c: "var(--info)", has: (s) => s.status === "new" },
-  { id: "scripted", title: "SCRIPT", sub: "to render", c: "var(--ac)", has: (s) => s.status === "scripted" || s.status === "stale" },
+  { id: "scripted", title: "SCRIPT", sub: "edit and render", c: "var(--ac)", has: (s) => s.status === "scripted" || s.status === "stale" },
   { id: "rendered", title: "REVIEW", sub: "rendered", c: "var(--ok)", has: (s) => s.status === "rendered" },
   { id: "posted", title: "POSTED", sub: "", c: "var(--muted)", has: (s) => s.status === "posted" },
 ];
@@ -116,7 +117,7 @@ const LEET_COLS = [
 ];
 const CLIP_COLS = [
   { id: "footage", title: "FOOTAGE", sub: "recordings", c: "var(--info)", has: (x) => x._t === "f" },
-  { id: "memes", title: "MEMES", sub: "to render", c: "var(--ac)", has: (x) => x._t === "m" && (x.status === "new" || x.status === "stale") },
+  { id: "memes", title: "MEMES", sub: "edit and render", c: "var(--ac)", has: (x) => x._t === "m" && (x.status === "new" || x.status === "stale") },
   { id: "rendered", title: "REVIEW", sub: "rendered", c: "var(--ok)", has: (x) => x._t === "m" && x.status === "rendered" },
   { id: "posted", title: "POSTED", sub: "", c: "var(--muted)", has: (x) => x._t === "m" && x.status === "posted" },
 ];
@@ -390,8 +391,6 @@ function openOverlay(type, key) {
   if (type === "footage") {
     S.flags = (S.data?.footage.find((x) => x.file === key)?.flags || []).map((f) => ({ ...f }));
     S.zoom = null;
-    S.ccPreviewFor = null;
-    S.ccPreviewPair = null;
   }
   S.armed = null;
   const ov = $("#overlay");
@@ -429,7 +428,7 @@ function storyPanel(key) {
   if (!s) return `<div class="panel narrow">${head(key)}<div class="panel-body one">gone</div></div>`;
   const media = s.video
     ? `<video class="tall" src="${file(s.video, s.modified)}" controls preload="metadata" ${s.thumb ? `poster="${file(s.thumb, s.modified)}"` : ""}></video>`
-    : `<div class="empty" style="padding:60px 0">not rendered yet</div>`;
+    : `<video class="player" src="${file(m.clip)}#t=${clockSeconds(m.start)},${clockSeconds(m.end)}" controls preload="metadata"></video>`;
   const body = [s.hook && `<p class="hookp">${esc(s.hook)}</p>`, ...(s.body || []).map((p) => `<p>${esc(p)}</p>`)].filter(Boolean).join("");
   return `<div class="panel">${head(s.key, s.status)}
     <div class="panel-body">
@@ -471,15 +470,27 @@ function leetPanel(slug) {
     </div></div>`;
 }
 
+function momentCards(moments) {
+  const sorted = [...moments].sort((a, b) => {
+    if (S.momentSort !== "score") return a.start - b.start;
+    if (a.clip_score != null || b.clip_score != null) {
+      return (b.clip_score ?? -1) - (a.clip_score ?? -1) || a.start - b.start;
+    }
+    return b.score - a.score || a.start - b.start;
+  });
+  return sorted.map((m) => `<div class="moment" data-seek="${m.start}" data-seek-end="${m.end}">
+      <img src="${file(m.sheet)}" loading="lazy" alt="">
+      <div class="moment-meta"><b>${hms(m.start)} - ${hms(m.end)}</b><button class="btn tiny" title="Play this moment" aria-label="Play this moment">▶</button>
+        ${m.kind ? `<span class="chip bad">${esc(m.kind)}</span>` : ""}${m.clip_score != null ? `<span class="chip">AI ${m.clip_score}/100</span>` : ""}<button class="btn tiny" data-moment-start="${m.start}" data-moment-end="${m.end}">ADD TO MEMES</button></div>
+      ${m.clip_reason ? `<p class="moment-score-reason">${esc(m.clip_reason)}</p>` : ""}
+      <p class="moment-score-reason moment-signals">Signal ${(+m.score).toFixed(1)}${m.score_reason ? ` · ${esc(m.score_reason)}` : ""}</p></div>`).join("");
+}
+
 function footagePanel(key) {
   const f = S.data.footage.find((x) => x.file === key);
   if (!f) return `<div class="panel narrow">${head(key)}<div class="panel-body one">gone</div></div>`;
-  const moments = f.moments.map((m) => `<div class="moment" data-sheet="${esc(file(m.sheet))}" title="view the frame sheet">
-      <img src="${file(m.sheet)}" loading="lazy" alt="">
-      <div class="moment-meta"><b>${hms(m.start)} - ${hms(m.end)}</b><button class="btn tiny" data-seek="${m.start}" data-seek-end="${m.end}" title="preview just this moment">▶</button>
-        ${m.kind ? `<span class="chip bad">${esc(m.kind)}</span>` : ""}<span class="chip">score ${(+m.score).toFixed(1)}</span></div></div>`).join("");
   return `<div class="panel">${head(f.name, f.scanned ? "scanned" : "unscanned")}
-    <div class="panel-body split">
+    <div class="panel-body one">
       <div class="col-main">
         <div class="block player-block">
           <video id="player" class="player" src="${file(f.file)}" controls preload="metadata" playsinline></video>
@@ -487,17 +498,11 @@ function footagePanel(key) {
             <span class="tl-zoom-label" id="tl-zoom-label">full recording</span>
             <button class="btn tiny" id="tl-zoom-toggle" disabled>🔍 ZOOM TO FLAG</button>
           </div>
-          <div class="timeline" id="timeline" title="click to jump, or drag a trending sound here">
+          <div class="timeline" id="timeline" title="click to jump">
             <span id="tl-moments"></span>
             <span id="tl-flags"></span><b class="playhead" id="playhead"></b></div>
           <div class="flag-controls">
             <input id="fnote" placeholder="note for the agent (optional): what happens / caption idea" maxlength="300">
-            <select id="fpreset" title="color-correction preset to bake in when this flag becomes a meme">
-              <option value="">no color correction</option>
-              <option value="natural">natural</option>
-              <option value="punchy">punchy</option>
-              <option value="warm">warm</option>
-            </select>
             <button class="btn primary" data-flag>⚑ FLAG HERE <kbd>F</kbd></button>
             <button class="btn" data-flagend>⇥ SET END <kbd>E</kbd></button>
             <span class="keys">space play · ←/→ 5s · ⇧ 1s · J/L 30s · , . frame</span>
@@ -506,21 +511,25 @@ function footagePanel(key) {
         </div>
         <div class="block"><div class="sec">ACTIONS · ${esc(f.file)} · ${hms(f.duration)}${f.cuts ? ` · ${f.cuts} raw cuts` : ""}</div><div class="actions" id="ov-actions"></div></div>
         <div class="block" id="ov-log"></div>
-        <div class="block"><div class="sec">MOMENTS · ${f.moments.length} · loudest / busiest seconds the scan found</div>
-          ${f.scanned ? `<div class="moments">${moments}</div>` : `<div class="empty" style="padding:40px 0">scan it to find the moments worth clipping</div>`}</div>
+        <div class="block"><div class="moments-header">
+          <div class="sec">MOMENTS · ${f.moments.length}${f.scanned && f.moments.some((m) => m.clip_score == null) ? " · Run AI: Score & Find Clips to review the candidates" : ""}</div>
+          ${f.moments.length ? `<select id="moment-sort" class="cc-select" aria-label="Sort moments">
+            <option value="time"${S.momentSort === "time" ? " selected" : ""}>Chronological</option>
+            <option value="score"${S.momentSort === "score" ? " selected" : ""}>Score: high to low</option>
+          </select>` : ""}</div>
+          ${f.scanned ? `<div class="moments">${momentCards(f.moments)}</div>` : `<div class="empty" style="padding:40px 0">scan it to find the moments worth clipping</div>`}</div>
       </div>
-      <div class="col-side">${trendingSidebar()}</div>
     </div></div>`;
 }
 
-// --- trending sidebar: drag a sound bite from trending/ onto the timeline to flag "put this sound here" ---
+// Sound cues use seconds relative to the output clip.
 function trendingSidebar() {
   const sounds = S.data?.trending || [];
-  return `<div class="block"><div class="sec">TRENDING · drag onto the timeline to mark a sound cue</div>
+  return `<div class="block"><div class="sec">SOUND EFFECTS</div>
     ${sounds.length
-      ? `<div class="trending">${sounds.map((t) => `<div class="trend-item" draggable="true" data-trend="${esc(t.file)}" title="drag onto the timeline">
-          <button class="btn tiny" data-playsound="${esc(t.file)}" title="preview">▶</button><span>${esc(t.name)}</span></div>`).join("")}</div>`
-      : `<div class="empty" style="padding:14px 0">drop sound bites in trending/ (mp3/wav) to see them here</div>`}
+      ? `<div class="trending">${sounds.map((t) => `<div class="trend-item" draggable="true" data-trend="${esc(t.file)}" title="Drag onto the sound cue timeline">
+          <button class="btn tiny" data-playsound="${esc(t.file)}" title="preview">▶</button><button class="btn tiny" data-insertsound="${esc(t.file)}">+ ${esc(t.name)}</button></div>`).join("")}</div>`
+      : `<div class="empty" style="padding:14px 0">Add sounds to assets/soundeffects/ to see them here</div>`}
     </div>`;
 }
 let trendAudio;
@@ -533,7 +542,6 @@ function playSound(path) {
 }
 
 // --- clips player: hand flags (work/flags/<stem>.json) for the agent / cuts ---
-const CC_PRESETS = ["", "natural", "punchy", "warm"];
 
 // tlWindow: the time range the timeline bar currently represents -- the whole recording, or (once
 // zoomed) just the selected flag's range, so dragging a sound onto a few seconds is actually precise.
@@ -583,62 +591,26 @@ function renderFlags() {
          <div class="flag-row">
            <button class="btn tiny" data-seek="${f.t}" data-seek-end="${f.end ?? ""}" data-sel="${i}">⚑ F${i + 1} · ${hms(f.t)}${f.end != null ? ` → ${hms(f.end)}` : ""}</button>
            <input class="flag-note" data-note="${i}" value="${esc(f.note || "")}" placeholder="note for the agent" maxlength="300">
-           <select class="cc-select" data-presetsel="${i}" title="color-correction preset">
-             ${CC_PRESETS.map((p) => `<option value="${p}"${f.preset === p ? " selected" : ""}>${p || "no cc"}</option>`).join("")}
-           </select>
-           <button class="btn tiny primary" data-makememe="${i}" title="write memes/<id>.md from this flag and render it, right now">✂ MAKE MEME</button>
-           <button class="btn tiny" data-palmier="${i}" title="grade this range in Palmier Pro with the chosen preset (Palmier must be open), export it to cuts/palmier/, keep the timeline editable there">🌴 PALMIER</button>
-           ${f.preset ? `<button class="btn tiny" data-capcut="${i}" title="cut this range and open it in CapCut too (optional, manual touch-up)">🎨 CAPCUT</button>` : ""}
+           <button class="btn tiny primary" data-makememe="${i}">ADD TO MEMES</button>
            <button class="btn tiny danger" data-unflag="${i}" title="delete flag">✕</button>
          </div>
-         ${S.ccPreviewFor === i ? `<div class="cc-preview">${S.ccPreviewPair
-           ? `<div><span class="cc-label">before</span><video src="${file(S.ccPreviewPair.original)}" controls muted></video></div>
-              <div><span class="cc-label">${esc(f.preset)}</span><video src="${file(S.ccPreviewPair.corrected)}" controls muted></video></div>`
-           : `<div class="empty" style="padding:10px 0">cutting a preview…</div>`}</div>` : ""}
          </div>`).join("")}</div>`
     : `<div class="empty" style="padding:14px 0">watch it and press F at anything funny: the agent and cuts will clip your flags</div>`;
   renderTimeline();
-}
-async function ccPreview(i) {
-  const f = S.flags[i];
-  if (!f) return;
-  const key = S.open?.key || "";
-  if (!f.preset) {
-    S.ccPreviewFor = null;
-    S.ccPreviewPair = null;
-    return renderFlags();
-  }
-  S.ccPreviewFor = i;
-  S.ccPreviewPair = null;
-  renderFlags();
-  try {
-    const r = await fetch("/api/act", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ do: "cc-preview", key, text: JSON.stringify({ t: f.t, end: f.end, preset: f.preset }) }) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) { toast(j.error || r.statusText, true); S.ccPreviewFor = null; return renderFlags(); }
-    S.ccPreviewPair = JSON.parse(j.message);
-  } catch (e) {
-    toast(String(e), true);
-    S.ccPreviewFor = null;
-  }
-  renderFlags();
 }
 function addFlag() {
   const v = $("#player");
   if (!v) return;
   const t = v.currentTime;
   const note = $("#fnote").value.trim();
-  const preset = $("#fpreset")?.value || "";
-  S.flags.push({ t, end: null, note, preset });
+  S.flags.push({ t, end: null, note });
   S.flags.sort((a, b) => a.t - b.t);
   S.flagSel = S.flags.findIndex((f) => f.t === t);
   $("#fnote").value = "";
-  if ($("#fpreset")) $("#fpreset").value = "";
   SFX.play("arm");
   renderFlags();
   saveFlags();
   toast(`flagged ${hms(t)}`);
-  if (preset) ccPreview(S.flagSel);
 }
 function setFlagEnd() {
   const v = $("#player");
@@ -671,25 +643,6 @@ function wirePlayer() {
     const w = tlWindow();
     if (v.duration) v.currentTime = w.start + ((e.clientX - r.left) / r.width) * w.dur;
   });
-  const tl = $("#timeline");
-  tl.addEventListener("dragover", (e) => { e.preventDefault(); tl.classList.add("drop-ready"); });
-  tl.addEventListener("dragleave", () => tl.classList.remove("drop-ready"));
-  tl.addEventListener("drop", (e) => {
-    e.preventDefault();
-    tl.classList.remove("drop-ready");
-    const sound = e.dataTransfer.getData("text/trend-sound");
-    if (!sound || !v.duration) return;
-    const r = tl.getBoundingClientRect();
-    const w = tlWindow();
-    const t = Math.max(0, Math.min(v.duration, w.start + ((e.clientX - r.left) / r.width) * w.dur));
-    S.flags.push({ t, end: null, note: `sfx: ${sound.split("/").pop()}` });
-    S.flags.sort((a, b) => a.t - b.t);
-    S.flagSel = S.flags.findIndex((f) => f.t === t);
-    SFX.play("arm");
-    renderFlags();
-    saveFlags();
-    toast(`sfx ${sound.split("/").pop()} @ ${hms(t)}`);
-  });
   $("#tl-zoom-toggle").addEventListener("click", () => {
     const w = tlWindow();
     if (w.zoomed) {
@@ -704,12 +657,6 @@ function wirePlayer() {
   $("#ov-flags").addEventListener("change", (e) => {
     const i = e.target.dataset.note;
     if (i != null && S.flags[i]) (S.flags[i].note = e.target.value.trim()), saveFlags();
-    const pi = e.target.dataset.presetsel;
-    if (pi != null && S.flags[pi]) {
-      S.flags[pi].preset = e.target.value;
-      saveFlags();
-      ccPreview(+pi);
-    }
   });
   renderFlags();
 }
@@ -732,24 +679,77 @@ function playerKey(e) {
   return true;
 }
 
+function clockSeconds(time) {
+  return time.split(":").reduce((total, part) => total * 60 + Number(part), 0);
+}
+
+function memeDraftFields(draft) {
+  return Object.fromEntries(draft.split(/^---\s*$/m, 1)[0]
+    .split("\n").filter((line) => line.includes(":")).map((line) => {
+      const colon = line.indexOf(":");
+      return [line.slice(0, colon).trim().toLowerCase(), line.slice(colon + 1).split("  #")[0].trim()];
+    }));
+}
+
+function insertSoundCue(sound, time) {
+  const draft = $("#meme-draft");
+  if (!draft) return;
+  const cue = Math.max(0, time).toFixed(2);
+  const separator = /^---[ \t]*$/m.test(draft.value) ? "" : "\n---";
+  draft.value = `${draft.value.trimEnd()}${separator}\n${cue} | sfx: ${sound.split("/").pop()}\n`;
+}
+
+async function loadMemePreview() {
+  const video = $("#meme-preview-player");
+  if (!video || video.dataset.requested) return;
+  video.dataset.requested = "1";
+  const status = $("#meme-preview-status");
+  try {
+    const r = await fetch("/api/act", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      do: "meme-preview", key: video.dataset.clip,
+      text: JSON.stringify({ t: +video.dataset.start, end: +video.dataset.end }),
+    }) });
+    const reply = await r.json();
+    if (!r.ok) throw new Error(reply.error || r.statusText);
+    video.src = file(reply.message);
+    status.hidden = true;
+  } catch (err) {
+    status.textContent = err.message;
+  }
+}
+
 function memePanel(id) {
   const m = S.data.memes.find((x) => x.id === id);
   if (!m) return `<div class="panel narrow">${head(id)}<div class="panel-body one">gone</div></div>`;
-  const media = m.video
+  const media = m.video && m.status !== "stale"
     ? `<video class="tall" src="${file(m.video, m.modified)}" controls preload="metadata" ${m.thumb ? `poster="${file(m.thumb, m.modified)}"` : ""}></video>`
-    : `<div class="empty" style="padding:60px 0">not rendered yet</div>`;
-  return `<div class="panel">${head(m.id, m.status)}
-    <div class="panel-body">
+    : `<video class="player" id="meme-preview-player" data-clip="${esc(m.clip)}" data-start="${clockSeconds(m.start)}" data-end="${clockSeconds(m.end)}" controls preload="metadata" playsinline></video>
+      <div id="meme-preview-status" role="status">Preparing clip preview…</div>`;
+  return `<div class="panel meme-panel">${head(m.id, m.status)}
+    <div class="panel-body meme-panel-body">
       <div>
         <div class="block">${media}</div>
         <div class="block"><div class="sec">ACTIONS</div><div class="actions" id="ov-actions"></div></div>
         <div class="block" id="ov-log"></div>
       </div>
       <div>
-        <div class="block"><div class="sec">CAPTION</div><div class="script"><p class="hookp">${esc(m.caption)}</p></div></div>
-        <div class="block"><div class="sec">CLIP</div><pre class="pre">${esc(m.clip)}\n${esc(m.start)} → ${esc(m.end)}  ·  ${secs(m.seconds)}</pre></div>
-        ${m.beats.length ? `<div class="block"><div class="sec">BEATS</div><pre class="pre">${esc(m.beats.join("\n"))}</pre></div>` : ""}
-        <div class="block"><div class="sec">FILE</div><pre class="pre">${esc(m.file)}</pre></div>
+        ${m.status === "new" || m.status === "stale" ? `
+          <div class="block">
+            <label class="sec" for="meme-draft">DRAFT · caption, trim, layout, and timed effects</label>
+            <textarea id="meme-draft" rows="12" style="width:100%">${esc(m.draft)}</textarea>
+            <button class="btn primary" data-save-meme>SAVE DRAFT</button>
+            <button class="btn" data-meme-tool="cc-preview">PREVIEW COLOR</button>
+            <div id="meme-color-preview"></div>
+          </div>
+          <div class="block">
+            <div class="timeline meme-sound-timeline" id="meme-sound-timeline">Drop a sound here to time it in the clip</div>
+            <label for="sound-time">Sound cue time (seconds into the clip)</label>
+            <input id="sound-time" type="number" min="0" step="0.1" value="0">
+            ${trendingSidebar()}
+          </div>` : `
+          <div class="block"><div class="sec">CAPTION</div><div class="script"><p class="hookp">${esc(m.caption)}</p></div></div>
+          ${m.beats.length ? `<div class="block"><div class="sec">BEATS</div><pre class="pre">${esc(m.beats.join("\n"))}</pre></div>` : ""}`}
+        <div class="block"><div class="sec">CLIP</div><pre class="pre">${esc(m.clip)}\n${esc(m.start)} → ${esc(m.end)} · ${secs(m.seconds)}</pre></div>
       </div>
     </div></div>`;
 }
@@ -803,10 +803,8 @@ function renderOverlayLive() {
     status = f.scanned ? "scanned" : "unscanned";
     actions = [
       !f.scanned && `<button class="btn primary" data-do="scan" ${live ? "disabled" : ""}>◎ SCAN FOR MOMENTS</button>`,
-      f.flags.length > 0 && `<button class="btn primary" data-do="automemes-flags" ${live ? "disabled" : ""}>✦ AGENT: CLIP MY ${f.flags.length} FLAG${f.flags.length > 1 ? "S" : ""}</button>`,
-      f.scanned && `<button class="btn ${f.flags.length ? "" : "primary"}" data-do="automemes" ${live ? "disabled" : ""}>✦ AGENT: FIND MEMES${f.flags.length ? " + FLAGS" : ""}</button>`,
-      f.flags.length > 0 && `<button class="btn" data-do="cuts-flags" ${live ? "disabled" : ""}>✂ CUT MY FLAGS</button>`,
-      f.scanned && `<button class="btn" data-do="cuts" ${live ? "disabled" : ""}>✂ CUT RAW CLIPS</button>`,
+      f.flags.length > 0 && `<button class="btn primary" data-do="automemes-flags" ${live ? "disabled" : ""}>✦ AI: CLIP MY ${f.flags.length} FLAG${f.flags.length > 1 ? "S" : ""}</button>`,
+      f.scanned && `<button class="btn ${f.flags.length ? "" : "primary"}" data-do="automemes" ${live ? "disabled" : ""}>✦ AI: SCORE &amp; FIND CLIPS</button>`,
       `<button class="btn" data-reveal="${esc(f.file)}">⌕ REVEAL</button>`,
     ];
   } else if (type === "meme") {
@@ -815,8 +813,10 @@ function renderOverlayLive() {
     status = m.status;
     actions = [
       m.status !== "posted" && `<button class="btn ${m.status === "new" || m.status === "stale" ? "primary" : ""}" data-do="meme-render" ${live ? "disabled" : ""}>▶ ${m.video ? "RE-RENDER" : "RENDER"}</button>`,
-      (m.status === "rendered" || m.status === "stale") && armBtn("meme-upload", "▶ PUBLISH · YOUTUBE + TIKTOK", "publish"),
-      (m.status === "rendered" || m.status === "stale") && armBtn("meme-posted", "✓ MARK POSTED", "danger"),
+      m.status === "rendered" && armBtn("meme-upload", "▶ PUBLISH · YOUTUBE + TIKTOK", "publish"),
+      m.status === "rendered" && armBtn("meme-posted", "✓ MARK POSTED", "danger"),
+      (m.status === "new" || m.status === "stale") && `<button class="btn" data-meme-tool="palmier">PALMIER PRO</button>`,
+      (m.status === "new" || m.status === "stale") && `<button class="btn" data-meme-tool="open-capcut">CAPCUT</button>`,
       `<button class="btn" data-do="meme-edit">✎ EDIT FILE</button>`,
       m.video && `<button class="btn" data-reveal="${esc(m.video)}">⌕ REVEAL</button>`,
       armBtn("meme-delete", "🗑 DELETE", "danger"),
@@ -851,19 +851,62 @@ function renderOverlayLive() {
     }
   }
   if (type === "footage") wirePlayer();
+  if (type === "meme") loadMemePreview();
 }
 
 // ---------- events ----------
+const SOUND_DRAG_TYPE = "text/trend-sound";
 document.addEventListener("dragstart", (e) => {
-  const item = e.target.closest("[data-trend]");
-  if (!item) return;
-  e.dataTransfer.setData("text/trend-sound", item.dataset.trend);
+  const sound = e.target.closest("[data-trend]");
+  if (!sound || S.open?.type !== "meme") return;
+  e.dataTransfer.setData(SOUND_DRAG_TYPE, sound.dataset.trend);
   e.dataTransfer.effectAllowed = "copy";
 });
+document.addEventListener("dragover", (e) => {
+  const timeline = e.target.closest("#meme-sound-timeline");
+  if (!timeline || !e.dataTransfer.types.includes(SOUND_DRAG_TYPE)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "copy";
+  timeline.classList.add("drop-ready");
+});
+document.addEventListener("dragleave", (e) => {
+  e.target.closest("#meme-sound-timeline")?.classList.remove("drop-ready");
+});
+document.addEventListener("drop", (e) => {
+  const timeline = e.target.closest("#meme-sound-timeline");
+  if (!timeline || S.open?.type !== "meme") return;
+  e.preventDefault();
+  timeline.classList.remove("drop-ready");
+  const file = e.dataTransfer.getData(SOUND_DRAG_TYPE);
+  if (!S.data.trending.some((sound) => sound.file === file)) return;
+  const { start = "", end = "", speed = "1" } = memeDraftFields($("#meme-draft").value);
+  const duration = (clockSeconds(end) - clockSeconds(start)) / Number(speed);
+  const bounds = timeline.getBoundingClientRect();
+  if (!start || !end || !Number.isFinite(duration) || duration <= 0 || !bounds.width) {
+    return toast("Set a valid clip range and speed before dropping a sound", true);
+  }
+  const fraction = Math.max(0, Math.min(1, (e.clientX - bounds.left) / bounds.width));
+  const cue = Math.min(duration * fraction, Math.max(0, duration - 0.01));
+  $("#sound-time").value = cue.toFixed(2);
+  insertSoundCue(file, cue);
+});
+
+document.addEventListener("change", (e) => {
+  if (e.target.id !== "moment-sort" || S.open?.type !== "footage") return;
+  const f = S.data.footage.find((x) => x.file === S.open.key);
+  if (!f) return;
+  S.momentSort = e.target.value;
+  store.set("momentSort", S.momentSort);
+  $("#overlay .moments").innerHTML = momentCards(f.moments);
+});
+
 document.addEventListener("click", async (e) => {
-  if (e.target.closest("#lightbox")) return $("#lightbox").remove();
   const play = e.target.closest("[data-playsound]");
   if (play) return playSound(play.dataset.playsound);
+  const moment = e.target.closest("[data-moment-start]");
+  if (moment) return void act({ do: "meme-make", key: S.open.key, text: JSON.stringify({
+    t: +moment.dataset.momentStart, end: +moment.dataset.momentEnd, pad: true,
+  }) });
   const seek = e.target.closest("[data-seek]");
   if (seek && $("#player")) {
     const v = $("#player");
@@ -871,9 +914,43 @@ document.addEventListener("click", async (e) => {
     v.currentTime = start;
     // preview just this moment/flag instead of playing on into the rest of the recording
     S.previewUntil = seek.dataset.seekEnd ? +seek.dataset.seekEnd : start + 6;
-    v.play();
+    v.play().catch((err) => {
+      if (err.name !== "AbortError") toast("Could not play the recording", true);
+    });
     if (seek.dataset.sel != null) (S.flagSel = +seek.dataset.sel), renderFlags();
-    v.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    v.scrollIntoView({ block: seek.classList.contains("moment") ? "start" : "nearest", behavior: "smooth" });
+    return;
+  }
+  const sound = e.target.closest("[data-insertsound]");
+  if (sound) return insertSoundCue(sound.dataset.insertsound, +$("#sound-time").value || 0);
+  if (e.target.closest("[data-save-meme]")) {
+    return void act({ do: "meme-save", key: S.open.key, text: $("#meme-draft").value });
+  }
+  const external = e.target.closest("[data-meme-tool]");
+  if (external) {
+    const m = S.data.memes.find((x) => x.id === S.open?.key);
+    if (!m) return;
+    const values = memeDraftFields($("#meme-draft").value);
+    const params = { do: external.dataset.memeTool, key: values.clip || m.clip, text: JSON.stringify({
+      t: clockSeconds(values.start || m.start), end: clockSeconds(values.end || m.end), preset: values.cc || "",
+    }) };
+    if (params.do !== "cc-preview") return void act(params);
+    const preview = $("#meme-color-preview");
+    if (!values.cc) return toast("Set cc: natural, punchy, or warm in the draft first", true);
+    preview.textContent = "Preparing color preview…";
+    try {
+      const response = await fetch("/api/act", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(params),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || response.statusText);
+      const clips = JSON.parse(result.message);
+      preview.innerHTML = ["original", "corrected"].map((kind) =>
+        `<div class="cc-label">${kind}</div><video class="player" src="${file(clips[kind])}" controls preload="metadata"></video>`
+      ).join("");
+    } catch (error) {
+      preview.textContent = error.message;
+    }
     return;
   }
   const makememe = e.target.closest("[data-makememe]");
@@ -884,39 +961,15 @@ document.addEventListener("click", async (e) => {
     SFX.play("shoot");
     return void act({ do: "meme-make", key, text: JSON.stringify({ t: f.t, end: f.end, note: f.note, preset: f.preset }) });
   }
-  const palm = e.target.closest("[data-palmier]");
-  if (palm) {
-    const f = S.flags[+palm.dataset.palmier];
-    if (!f) return;
-    const key = S.open?.key || "";
-    return void act({ do: "palmier", key, text: JSON.stringify({ t: f.t, end: f.end, preset: f.preset }) });
-  }
-  const capcut = e.target.closest("[data-capcut]");
-  if (capcut) {
-    const f = S.flags[+capcut.dataset.capcut];
-    if (!f) return;
-    const key = S.open?.key || "";
-    return void act({ do: "open-capcut", key, text: JSON.stringify({ t: f.t, end: f.end }) });
-  }
   if (e.target.closest("[data-flag]")) return addFlag();
   if (e.target.closest("[data-flagend]")) return setFlagEnd();
   const unflag = e.target.closest("[data-unflag]");
   if (unflag) {
     S.flags.splice(+unflag.dataset.unflag, 1);
     S.flagSel = null;
-    S.ccPreviewFor = null;
-    S.ccPreviewPair = null;
     SFX.play("close");
     renderFlags();
     return saveFlags();
-  }
-  const sheet = e.target.closest("[data-sheet]");
-  if (sheet) {
-    SFX.play("open");
-    const lb = document.createElement("div");
-    lb.id = "lightbox";
-    lb.innerHTML = `<img src="${sheet.dataset.sheet}" alt="">`;
-    return document.body.append(lb);
   }
   const t = e.target.closest("button, [data-open], .job-top, #dock-head");
   if (!t) {
@@ -967,7 +1020,12 @@ document.addEventListener("click", async (e) => {
   if (t.id === "accent-toggle" || t.id === "theme-toggle") return toggleSkin(t.id);
 
   const key = S.open?.key || "";
-  if (t.dataset.do) return act({ do: t.dataset.do, key });
+  if (["meme-render", "memes"].includes(t.dataset.do) && $("#meme-draft")) {
+    const draft = $("#meme-draft");
+    const saved = S.data.memes.find((m) => m.id === key)?.draft;
+    if (draft.value !== saved && !await act({ do: "meme-save", key, text: draft.value })) return;
+  }
+  if (t.dataset.do) return act({ do: t.dataset.do, key: t.dataset.do === "memes" ? "" : key });
   if (t.dataset.arm) {
     if (S.armed !== t.dataset.arm) {
       S.armed = t.dataset.arm;
@@ -1009,7 +1067,6 @@ async function startNew() {
 
 document.addEventListener("keydown", (e) => {
   const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
-  if (e.key === "Escape" && $("#lightbox")) return $("#lightbox").remove();
   if (e.key === "Escape") {
     if (S.armed) {
       S.armed = null;

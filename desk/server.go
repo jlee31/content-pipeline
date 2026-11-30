@@ -188,7 +188,7 @@ type leetJSON struct {
 
 // duration ffprobes a video once per file version.
 func (s *server) duration(path string) float64 {
-	key := fmt.Sprintf("%s@%d", path, mtime(path))
+		key := fmt.Sprintf("%s@%d", path, mtime(path))
 	s.mu.Lock()
 	d, ok := s.durs[key]
 	s.mu.Unlock()
@@ -537,7 +537,7 @@ func (s *server) act(a action) (string, error) {
 		}
 		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
 		return "", writeFlags(s.root, stem, flags)
-	case "meme-make": // turn one hand flag into memes/<id>.md, no Claude needed, and start rendering it
+	case "meme-make": // save a recording range as a draft
 		f, err := footage()
 		if err != nil {
 			return "", err
@@ -546,6 +546,7 @@ func (s *server) act(a action) (string, error) {
 			T, End float64
 			Note   string
 			Preset string
+			Pad    bool
 		}
 		if err := json.Unmarshal([]byte(a.Text), &in); err != nil {
 			return "", fmt.Errorf("bad meme-make: %v", err)
@@ -558,15 +559,23 @@ func (s *server) act(a action) (string, error) {
 				in.End = in.T + 15 // no end set and no matching moment: a mid-range single-payoff clip (8-20s)
 			}
 		}
+		anchor := in.T
+		if in.Pad {
+			padding := max(0, min(18, (70-(in.End-in.T))/2))
+			in.T, in.End = max(0, in.T-padding), in.End+padding
+			if duration := s.duration(filepath.Join(s.root, f)); duration > 0 {
+				in.End = min(in.End, duration)
+			}
+		}
 		note := strings.TrimSpace(in.Note)
 		caption, sfx, preset := "", []Flag{}, in.Preset
 		if strings.HasPrefix(strings.ToLower(note), "sfx:") {
-			sfx = append(sfx, Flag{T: in.T, Note: note})
+			sfx = append(sfx, Flag{T: anchor, Note: note})
 		} else {
 			caption = note
 		}
 		for _, other := range readFlags(s.root, stem) { // pull in any other sfx/preset flags inside this clip's range
-			if other.T == in.T && other.Note == in.Note {
+			if other.T == anchor && other.Note == in.Note {
 				continue
 			}
 			if other.T < in.T || other.T >= in.End {
@@ -579,7 +588,7 @@ func (s *server) act(a action) (string, error) {
 				preset = other.Preset
 			}
 		}
-		id := uniqueMemeID(s.root, fmt.Sprintf("%s-%d", slugify(stem), int(in.T)))
+		id := uniqueMemeID(s.root, fmt.Sprintf("%s-%d", slugify(stem), int(anchor)))
 		path := filepath.Join(s.root, "memes", id+".md")
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return "", err
@@ -587,8 +596,44 @@ func (s *server) act(a action) (string, error) {
 		if err := os.WriteFile(path, []byte(memeMarkdown(f, in.T, in.End, caption, preset, sfx)), 0o644); err != nil {
 			return "", err
 		}
-		s.storypipe("render "+id, id, "memes", "meme", "memes/"+id+".md")
-		return "made " + id + ", rendering it now", nil
+		return "made " + id + " in Memes", nil
+	case "meme-preview":
+		f, err := footage()
+		if err != nil {
+			return "", err
+		}
+		var in struct{ T, End float64 }
+		if err := json.Unmarshal([]byte(a.Text), &in); err != nil || in.T < 0 || in.End <= in.T {
+			return "", fmt.Errorf("set a valid preview range")
+		}
+		// Drafts may specify longer ranges. Keep interactive preview generation bounded.
+		in.End = min(in.End, in.T+90)
+		source := filepath.Join(s.root, f)
+		dir := filepath.Join(s.root, "work", "meme-preview")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return "", err
+		}
+		base := fmt.Sprintf("%s-%d-%.2f-%.2f.mp4", slugify(f), mtime(source), in.T, in.End)
+		dest := filepath.Join(dir, base)
+		if mtime(dest) == 0 {
+			tmp, err := os.CreateTemp(dir, "preview-*.mp4")
+			if err != nil {
+				return "", err
+			}
+			tmp.Close()
+			defer os.Remove(tmp.Name())
+			args := []string{"-v", "error", "-y", "-ss", fmt.Sprintf("%.2f", in.T), "-i", source,
+				"-t", fmt.Sprintf("%.2f", in.End-in.T), "-vf", "scale=960:-2",
+				"-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+				"-c:a", "aac", "-movflags", "+faststart", tmp.Name()}
+			if out, err := exec.Command("ffmpeg", args...).CombinedOutput(); err != nil {
+				return "", fmt.Errorf("preview failed: %v: %s", err, out)
+			}
+			if err := os.Rename(tmp.Name(), dest); err != nil {
+				return "", err
+			}
+		}
+		return s.rel(dest), nil
 	case "cc-preview": // instant color-correction preview: cut [t,end) plain and with the chosen preset
 		f, err := footage()
 		if err != nil {
@@ -679,7 +724,7 @@ func (s *server) act(a action) (string, error) {
 			in.End = in.T + 8
 		}
 		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
-		dest := filepath.Join(s.root, "cuts", stem, fmt.Sprintf("cc_%d.mp4", int(in.T)))
+		dest := filepath.Join(s.root, "cuts", stem, fmt.Sprintf("cc_%d-%d.mp4", int(in.T*100), int(in.End*100)))
 		if mtime(dest) == 0 {
 			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 				return "", err
@@ -709,6 +754,9 @@ func (s *server) act(a action) (string, error) {
 		if kind != a.Do {
 			args = append(args, "--flags")
 		}
+		if kind == "automemes" {
+			args = append(args, "--drafts-only")
+		}
 		title := map[string]string{"scan": "scan ", "cuts": "cuts ", "automemes": "agent memes: ",
 			"cuts-flags": "cut flags: ", "automemes-flags": "agent memes from flags: "}[a.Do] + filepath.Base(f)
 		s.storypipe(title, a.Key, kind, args...)
@@ -731,7 +779,7 @@ func (s *server) act(a action) (string, error) {
 		if err := needMeme(); err != nil {
 			return "", err
 		}
-		if meme.Status != "rendered" && meme.Status != "stale" {
+		if meme.Status != "rendered" {
 			return "", fmt.Errorf("%s isn't rendered", meme.ID)
 		}
 		if err := plainID(meme.ID); err != nil {
@@ -743,7 +791,7 @@ func (s *server) act(a action) (string, error) {
 		if err := needMeme(); err != nil {
 			return "", err
 		}
-		if meme.Status != "rendered" && meme.Status != "stale" {
+		if meme.Status != "rendered" {
 			return "", fmt.Errorf("%s isn't rendered", meme.ID)
 		}
 		if err := plainID(meme.ID); err != nil {
@@ -751,6 +799,31 @@ func (s *server) act(a action) (string, error) {
 		}
 		s.storypipe("posted "+meme.ID, meme.ID, "posted", "posted", meme.ID)
 		return "marked " + meme.ID + " posted", nil
+	case "meme-save":
+		if err := needMeme(); err != nil {
+			return "", err
+		}
+		if meme.Status == "posted" {
+			return "", fmt.Errorf("%s is already posted", meme.ID)
+		}
+		p := s.safe(meme.File)
+		if p == "" {
+			return "", fmt.Errorf("invalid draft path")
+		}
+		tmp, err := os.CreateTemp(filepath.Dir(p), ".draft-*")
+		if err != nil {
+			return "", err
+		}
+		defer os.Remove(tmp.Name())
+		_, err = tmp.WriteString(a.Text)
+		closeErr := tmp.Close()
+		if err != nil {
+			return "", err
+		}
+		if closeErr != nil {
+			return "", closeErr
+		}
+		return "saved " + meme.ID, os.Rename(tmp.Name(), p)
 	case "meme-edit":
 		if err := needMeme(); err != nil {
 			return "", err
@@ -936,9 +1009,9 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("/file/", func(w http.ResponseWriter, r *http.Request) {
 		rel := strings.TrimPrefix(r.URL.Path, "/file/")
 		ok := strings.HasPrefix(rel, "review/") || strings.HasPrefix(rel, "work/scan/") || strings.HasPrefix(rel, "cuts/") ||
-			strings.HasPrefix(rel, "work/cc-preview/") || // instant before/after color-correction preview
+			strings.HasPrefix(rel, "work/cc-preview/") || strings.HasPrefix(rel, "work/meme-preview/") ||
 			(strings.HasPrefix(rel, "videos/") && videoExtRe.MatchString(rel)) || // the clips player
-			(strings.HasPrefix(rel, "trending/") && soundExtRe.MatchString(rel)) || // trending sidebar previews
+			((strings.HasPrefix(rel, "assets/soundeffects/") || strings.HasPrefix(rel, "trending/")) && soundExtRe.MatchString(rel)) ||
 			(strings.HasPrefix(rel, "animations/") && strings.Contains(rel, "/output/"))
 		p := s.safe(rel)
 		if !ok || p == "" {

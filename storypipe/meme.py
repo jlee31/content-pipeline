@@ -103,7 +103,9 @@ def parse(path):
         t = seconds(a)
         if text.lower().startswith("sfx:"):
             name = text[4:].strip()
-            sound = ROOT / "trending" / name
+            sound = ROOT / "assets" / "soundeffects" / name
+            if not sound.is_file():
+                sound = ROOT / "trending" / name
             if not sound.exists():
                 raise SystemExit(f"{path}: sfx sound not found: {sound}")
             meme["sfx"].append((t, sound))

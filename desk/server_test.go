@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -262,6 +263,22 @@ func TestWriteFlagsCleansAndSorts(t *testing.T) {
 	}
 }
 
+func TestMemeMakePadsSelectedMoment(t *testing.T) {
+	root := t.TempDir()
+	clip := "videos/gta6/test.mp4"
+	path := filepath.Join(root, clip)
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	os.WriteFile(path, []byte("recording"), 0o644)
+	s := &server{root: root, durs: map[string]float64{fmt.Sprintf("%s@%d", path, mtime(path)): 100}}
+	if _, err := s.act(action{Do: "meme-make", Key: clip, Text: `{"t":60,"end":96,"pad":true}`}); err != nil {
+		t.Fatal(err)
+	}
+	got := scanMemes(root)
+	if len(got) != 1 || got[0].Start != "43.00" || got[0].End != "100.00" {
+		t.Fatalf("expected 17 seconds of padding clipped to source duration, got %+v", got)
+	}
+}
+
 func TestMemeMakeFromFlag(t *testing.T) {
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "videos", "gta6"), 0o755)
@@ -291,6 +308,18 @@ func TestMemeMakeFromFlag(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in:\n%s", want, body)
 		}
+	}
+	drafts := scanMemes(root)
+	if len(drafts) != 1 || drafts[0].Status != "new" || len(s.jobs) != 0 {
+		t.Fatalf("expected an unrendered draft and no render job, got %+v", drafts)
+	}
+	edited := strings.Replace(body, "caption: nice crash", "caption: edited", 1)
+	if _, err := s.act(action{Do: "meme-save", Key: drafts[0].ID, Text: edited}); err != nil {
+		t.Fatal(err)
+	}
+	drafts = scanMemes(root)
+	if drafts[0].Caption != "edited" || drafts[0].Draft != edited {
+		t.Fatalf("draft edit did not round trip: %+v", drafts[0])
 	}
 }
 

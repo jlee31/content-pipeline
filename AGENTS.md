@@ -157,21 +157,13 @@ E = end of a range, optional note). They live in `work/flags/<stem>.json` (`stor
 moments: clip every flag (peek it first), use its note for the caption. `automemes <rec> --flags` / `cuts <rec> --flags`
 do only the flags; a flagged recording doesn't need a scan.
 
-**Trending sidebar:** the footage player in Storydesk's clips panel has a TRENDING sidebar listing sound
-bites from `trending/` (vine-boom.mp3, slap.mp3, etc; click ▶ to preview). Dragging one onto the timeline
-drops a hand flag noting which sound and when (`sfx: <file>`). Click a flag with an end set and hit
-"🔍 ZOOM TO FLAG" above the timeline first — it narrows the bar to just that flag's range so the drop
-lands on the right second instead of fighting a 30-minute-wide bar; "⤢ FULL VIEW" zooms back out.
-
-**Color correction:** each flag has a preset picker (`natural` / `punchy` / `warm` / none) instead of a
-plain marker. Picking one immediately cuts that range and shows a before/after preview right there in the
-flag list — `desk/server.go`'s `cc-preview` action, `desk/clips.go`'s `CCPresets` for the ffmpeg filters.
-The chosen preset is stored as `preset: "<name>"` in `work/flags/<stem>.json` (old `cc: true` flags from
-before presets existed are read as `preset: "natural"` automatically). "✂ MAKE MEME" bakes the preset into
-the final render as a `cc: <preset>` key in the generated `.md` (see the format above; `storypipe/meme.py`'s
-`CC_PRESETS` applies the matching filter at render time — keep both tables in sync if you add a preset).
-A flagged moment still has an optional "🎨 CAPCUT" button for a manual touch-up on top, but it's no longer
-required.
+**Storydesk Clips:** use Footage to watch recordings, scan, and add flags. **Add to Memes** saves a
+flag or scan moment as a draft. **AI: Find Clips** scouts the recording and saves its picks as drafts
+using `automemes --drafts-only`. Use Memes to adjust the clip, add captions and timed sound effects,
+preview color correction, or send the selected range to Palmier Pro or CapCut. Set color with
+`cc: natural`, `cc: punchy`, or `cc: warm`. The Sound Effects picker adds cues from `trending/` in
+seconds relative to the output clip. Render from Memes, then watch and publish the video from Review.
+Old flag presets and sound cues still carry over when their range is added to Memes.
 
 **Captions:** a relatable setup the clip "answers", lowercase, under ~15 words. Formats that work:
 "me when…", "POV: …", "when the … says …", "nobody: / me: …", "my … after …". The joke is the
@@ -209,8 +201,8 @@ No real people's names, no slurs, nothing about real tragedies.
 - `scan [file|folder] [--force]`: find moments in recordings; `peek <file> <start> <end>`: one frame sheet
 - `memes`: render all new memes; `meme memes/<name>.md`: one
 - `automemes <recording>`: a headless agent does steps 2-5 of "GTA 6 clips" for one scanned recording (reads the
-  sheets, peeks, writes `memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. Storydesk's CLIPS tab
-  runs it ("Agent: find memes"), plus scan / cuts / render / publish for recordings and memes
+  sheets, peeks, writes `memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. Storydesk uses
+  `--drafts-only` to hand the selected clips to the Memes column for editing.
 - `cuts [file|folder]`: raw 16:9 clip (15s, source quality) of every scanned moment -> `cuts/<stem>/`,
   for the user to edit in Palmier Pro
 - `posted <id ...>` | `posted all`: user uploaded these: deletes their `review/` files and adds the ids to
