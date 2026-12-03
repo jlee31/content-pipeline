@@ -67,22 +67,15 @@ func (f *Flag) UnmarshalJSON(b []byte) error {
 
 func flagsPath(root, stem string) string { return filepath.Join(root, "work", "flags", stem+".json") }
 
-// scanMomentEnd: if t falls inside (or just before) a moment the scan already found, use that moment's own
-// end instead of a flat fallback -- the scan already picked a natural payoff window, no need to guess again.
-func scanMomentEnd(root, stem string, t float64) (float64, bool) {
-	var sc struct {
-		Moments []struct{ Start, End float64 } `json:"moments"`
+// initialClipRange shifts the thirty-second editing window inside the recording.
+func initialClipRange(start, duration float64) (float64, float64) {
+	length := 30.0
+	if duration > 0 {
+		length = min(length, duration)
+		start = min(start, duration-length)
 	}
-	b, err := os.ReadFile(filepath.Join(root, "work", "scan", stem+".json"))
-	if err != nil || json.Unmarshal(b, &sc) != nil {
-		return 0, false
-	}
-	for _, m := range sc.Moments {
-		if t >= m.Start-2 && t <= m.End {
-			return m.End, true
-		}
-	}
-	return 0, false
+	start = max(0, start)
+	return start, start + length
 }
 
 // uniqueMemeID picks memes/<base>.md, or <base>-2, <base>-3, ... if it's taken.
@@ -329,11 +322,15 @@ func scanFootage(root string, memes []Meme) []Footage {
 			ft.Scanned, ft.Duration = true, sc.Duration
 			best := -1.0
 			for _, m := range sc.Moments {
+				score, ok := m["clip_score"].(float64)
+				if !ok {
+					continue
+				}
 				if sheet, ok := m["sheet"].(string); ok {
 					if r, err := filepath.Rel(root, sheet); err == nil {
 						m["sheet"] = r
 					}
-					if score, _ := m["score"].(float64); score > best {
+					if score > best {
 						best, ft.Thumb = score, m["sheet"].(string)
 					}
 				}

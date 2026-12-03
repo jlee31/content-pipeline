@@ -112,15 +112,17 @@ its own `id:`. Same hook/ending rules; trim only filler.
 When the user adds OBS recordings to `content/gta/recordings/` (or Replay Buffer clips to `content/gta/recordings/clips/`):
 
 1. `.venv/bin/python -m storypipe scan content/gta/recordings` (and `content/gta/recordings/clips`). Each recording gets
-   `work/scan/<stem>.json` + `work/scan/<stem>/mNN_<time>.jpg` frame sheets of its loudest/busiest moments.
-   About 3 minutes per hour of 1080p footage. The scan also marks menus/loading screens so story
-   backgrounds skip them.
+   frame sheets from scan signals, visual activity across the timeline, notebook candidates and hand flags.
+   The vision reviewer applies `docs/guides/SCORING.md`. The scan JSON stores the five criterion scores and
+   reasons in `rubric_reviews`. Its `moments` list contains scores of 55+ and confirmed must-flag events.
+   Automatic edits start at 70. Raw signal values only suggest footage to inspect.
 2. Look at every sheet (Read the .jpg). Keep only moments with a clear payoff: crash, ragdoll, explosion,
    near miss, police chaos, NPC doing something dumb, a stunt landing.
    Skip: steady driving with no incident, a menu/loading screen, a near miss so minor nothing visibly
    changes on screen, or a moment that needs an on-screen explanation to read as funny/exciting (if you'd
    have to caption "this is actually really impressive because..." to sell it, it's not a clear payoff).
-3. Tighten each keeper with `peek <file> <start> <end>` (8 frames; zoom into a few seconds to find the
+3. Start with a 30-second editing window (20 seconds before the peak and 10 after). Keep explicit hand-selected ranges.
+   For the finished video, tighten each keeper with `peek <file> <start> <end>` (8 frames; zoom into a few seconds to find the
    exact payoff frame). Start 1-3 seconds before the payoff starts building, end ~1.5s after it lands.
    No dead lead-in: something must be moving in the first second.
    **8-20 seconds** by default (single clear payoff, no real buildup). Go **30-60 seconds (long-form)**
@@ -152,8 +154,8 @@ title: <post text; defaults to the caption>
 5. `.venv/bin/python -m storypipe memes` renders every meme not in `output/review/` or `posted.txt` yet.
 6. Also run `cuts content/gta/recordings` so the user gets raw clips of every moment to edit themselves.
 
-**Hand flags:** the user can watch a recording in Storydesk's clips panel and flag moments (F = point at the payoff,
-E = end of a range, optional note). They live in `work/flags/<stem>.json` (`storypipe/flags.py`). Flags beat scan
+**Hand flags:** the user can watch a recording in Storydesk's clips panel and flag moments (F = approximate area of the event,
+E = end of a range, optional note). They live in `work/flags/<stem>.json` (`storypipe/flags.py`). For a point flag, inspect at least 60 seconds before and 45 after, moving farther if the action crosses the edge. Pick the 30-second draft from the setup through the payoff and reaction. An explicit end marks the user’s chosen range. Flags beat scan
 moments: clip every flag (peek it first), use its note for the caption. `automemes <rec> --flags` / `cuts <rec> --flags`
 do only the flags; a flagged recording doesn't need a scan.
 
@@ -204,7 +206,7 @@ No real people's names, no slurs, nothing about real tragedies.
 - `automemes <recording>`: a headless agent does steps 2-5 of "GTA 6 clips" for one scanned recording (reads the
   sheets, peeks, writes `content/gta/memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. Storydesk uses
   `--drafts-only` to hand the selected clips to the Memes column for editing.
-- `cuts [file|folder]`: raw 16:9 clip (15s, source quality) of every scanned moment -> `output/cuts/<stem>/`,
+- `cuts [file|folder]`: raw 16:9 clip (30s initially, source quality) of every scanned moment -> `output/cuts/<stem>/`,
   for the user to edit in Palmier Pro
 - `posted <id ...>` | `posted all`: user uploaded these: deletes their `output/review/` files and adds the ids to
   `posted.txt` so `batch`/`memes` never re-render them. Tell the user to use this instead of deleting review files.

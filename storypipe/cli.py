@@ -57,7 +57,7 @@ def resolve(cfg, source, text):
 def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
+    p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
                                        "fetch", "auto", "automemes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "status", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
@@ -79,6 +79,13 @@ def main():
     p.add_argument("--llm", help="auto/automemes/leet: claude | codex | openrouter | <provider>:<model> (default: config.yaml agents:)")
     args = p.parse_args()
     cfg = config.load()
+    if args.command == "flag-window":
+        from storypipe import flag_window
+        from storypipe.background import probe_duration
+        if not args.source or len(args.times) != 1:
+            p.error("flag-window <recording> <seconds> [--notes ...]")
+        flag = {"t": float(args.times[0]), "end": None, "note": args.notes or ""}
+        return print(json.dumps(flag_window.resolve(cfg, args.source, flag, probe_duration(args.source), args.llm)))
     if args.command == "status":
         db.import_existing(cfg)
         return print(db.report(cfg))

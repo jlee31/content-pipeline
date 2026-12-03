@@ -1,0 +1,155 @@
+"""Select gameplay clips by reviewing footage against docs/guides/SCORING.md."""
+import hashlib
+import json
+import re
+import subprocess
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+import numpy as np
+
+from storypipe import flags, llm, scan
+from storypipe.config import ROOT, read_json, write_json
+
+GUIDE = ROOT / "docs/guides/SCORING.md"
+LIMITS = {"entertainment": 20, "surprise": 40, "visual": 15, "payoff": 15, "shareability": 10}
+
+
+def candidates(cfg, video, data, ranges=None):
+    """Include visual activity across the timeline, notebook suggestions and hand flags."""
+    duration = data["duration"]
+    moments = {m["peak"]: dict(m) for m in data.get("scan_candidates", data["moments"])}
+
+    def add(t, start, end):
+        peak = int(t)
+        if peak in moments or not 0 <= peak < duration:
+            return
+        start, end = max(0, start), min(duration, end)
+        if start < end:
+            moments[peak] = dict(peak=peak, start=start, end=end)
+
+    for flag in flags.load(cfg, video):
+        window = (ranges or {}).get(int(flag["t"]), flags.window(flag, duration))
+        add(flag["t"], *window)
+    folder = cfg["work_dir"] / "rank" / video.stem
+    for path in sorted(folder.glob("*/*picks*.json")):
+        if path.stat().st_mtime < video.stat().st_mtime:
+            continue
+        picks = read_json(path)
+        if Path(picks.get("video", "")).resolve() == video.resolve():
+            for m in picks["moments"]:
+                add(m["peak"], m["start"], m["end"])
+    signal_file = scan.signals_path(cfg, video)
+    if signal_file.exists():
+        with np.load(signal_file) as signals:
+            motion = signals["motion"]
+        for start in range(0, len(motion), 120):
+            peak = start + int(np.argmax(motion[start:start + 120]))
+            if all(abs(peak - other) > 6 for other in moments):
+                add(peak, peak - 6, peak + 6)
+    folder = scan.scan_path(cfg, video).with_suffix("")
+    prior_windows = {m["peak"]: (m["start"], m["end"]) for m in data.get("rubric_reviews", [])}
+    for m in moments.values():
+        if not m.get("sheet") or not Path(m["sheet"]).is_file():
+            dest = folder / f"review-{m['peak']}.jpg"
+            changed = m["peak"] in prior_windows and prior_windows[m["peak"]] != (m["start"], m["end"])
+            if changed or not dest.exists() or dest.stat().st_mtime < video.stat().st_mtime:
+                scan.contact_sheet(video, m["start"], m["end"], dest)
+            m["sheet"] = str(dest)
+    return sorted(moments.values(), key=lambda m: m["peak"])
+
+
+def grade(batch, rows):
+    if not isinstance(rows, list) or len(rows) != len(batch):
+        raise ValueError("Expected one rubric review per candidate")
+    indexed = {r["peak"]: r for r in rows}
+    reviewed = []
+    for m in batch:
+        r = indexed[m["peak"]]
+        points = r["points"]
+        if set(points) != set(LIMITS) or any(type(points[k]) is not int or not 0 <= points[k] <= cap
+                                            for k, cap in LIMITS.items()):
+            raise ValueError(f"Invalid rubric points for peak {m['peak']}")
+        if type(r["must_flag"]) is not bool or not isinstance(r["reason"], str) or not r["reason"].strip():
+            raise ValueError(f"Missing rubric verdict for peak {m['peak']}")
+        score = sum(points.values())
+        priority = next(p for cutoff, p in [(90,"Exceptional"), (80,"Very High"), (70,"High"),
+                                            (55,"Medium"), (40,"Low"), (0,"Very Low")] if score >= cutoff)
+        details = {}
+        if score >= 55 or r["must_flag"]:
+            for key in ("category", "angle", "editing", "confidence"):
+                if not isinstance(r.get(key), str) or not r[key].strip():
+                    raise ValueError(f"Missing {key} for peak {m['peak']}")
+                details[key] = r[key]
+        if "score" in m:
+            details["signal_score"] = m["score"]
+        reviewed.append(dict(m, **details, duration=round(m["end"] - m["start"], 2),
+                             score=score, clip_score=score, clip_points=points, clip_reason=r["reason"],
+                             must_flag=r["must_flag"], priority=priority))
+    return reviewed
+
+
+def save_review(path, data, reviewed, fingerprint, ranges=None):
+    picks = []
+    for m in sorted(reviewed, key=lambda m: (-m["clip_score"], m["peak"])):
+        if m["clip_score"] < 55 and not m["must_flag"]:
+            continue
+        if any(abs(m["peak"] - p["peak"]) <= 3 for p in picks):
+            continue
+        # Keep the original evidence window with its score. Editors receive a full initial cut.
+        explicit = (ranges or {}).get(m["peak"])
+        if explicit:
+            start, end = explicit
+        else:
+            start = m["end"] - flags.LEAD - flags.TAIL if m.get("kind") == "death" else m["peak"] - flags.LEAD
+            start, end = flags.initial_window(start, data["duration"])
+        picks.append(dict(m, start=start, end=end, duration=round(end - start, 3)))
+    data = dict(data, scan_candidates=data.get("scan_candidates", data["moments"]),
+                rubric_reviews=reviewed, rubric_version=fingerprint,
+                moments=picks)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        temp = Path(tmp.name)
+    write_json(temp, data)
+    temp.replace(path)
+    return data
+
+
+def review(cfg, video, data, use=None):
+    guide = GUIDE.read_text()
+    fingerprint = hashlib.sha256(guide.encode()).hexdigest()
+    from storypipe.flag_window import resolve
+    ranges = {int(f["t"]): resolve(cfg, video, f, data["duration"], use) for f in flags.load(cfg, video)}
+    items = candidates(cfg, video, data, ranges)
+    prior = {}
+    if data.get("rubric_version") == fingerprint:
+        prior = {(m["peak"], m["start"], m["end"]): m for m in data["rubric_reviews"]}
+    pending, reviewed = [], []
+    for m in items:
+        previous = prior.get((m["peak"], m["start"], m["end"]))
+        if previous is None:
+            pending.append(m)
+        else:
+            reviewed.append(previous)
+    for offset in range(0, len(pending), 8):
+        batch = pending[offset:offset + 8]
+        sheets = "\n".join(f"{m['peak']} {m['sheet']}" for m in batch)
+        prompt = f"""Inspect EVERY listed image directly. Each line gives a peak and a gameplay frame sheet.
+Score only visible evidence using the attached rubric. For each peak return a JSON object with peak,
+points (entertainment 0-20, surprise 0-40, visual 0-15, payoff 0-15, shareability 0-10),
+must_flag (boolean, confirmed section 2 event), and reason (event, payoff or missing payoff).
+Include category, angle, editing suggestion (key "editing"), and confidence as strings for all flagged clips.
+Return a JSON array only. If images cannot be inspected, report an error.
+{sheets}
+
+{guide}"""
+        cmd, env, _ = llm.launch(cfg, "automemes", prompt, use, ("Read",), read_only=True)
+        print(f"Reviewing footage {offset + 1}–{offset + len(batch)} of {len(pending)}", flush=True)
+        result = subprocess.run(cmd, cwd=ROOT, env=env, text=True, capture_output=True, timeout=900)
+        if result.returncode:
+            raise SystemExit(f"Rubric review failed: {(result.stderr or result.stdout)[-500:]}")
+        reply = re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$", "", result.stdout.strip())
+        try:
+            reviewed.extend(grade(batch, json.loads(reply)))
+        except (ValueError, KeyError, TypeError) as exc:
+            raise SystemExit(f"Incomplete rubric review of peaks {[m['peak'] for m in batch]}: {exc}") from exc
+    return save_review(scan.scan_path(cfg, video), data, reviewed, fingerprint, ranges)

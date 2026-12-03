@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -616,6 +617,9 @@ func (s *server) act(a action) (string, error) {
 		}
 		s.storypipe("posted "+row.ID, a.Key, "posted", "posted", row.ID)
 		return "marked " + row.ID + " posted", nil
+	case "posted-all":
+		s.storypipe("posted all", "", "posted", "posted", "all")
+		return "marking every video in review as posted", nil
 	case "edit":
 		if err := needRow(); err != nil {
 			return "", err
@@ -710,26 +714,25 @@ func (s *server) act(a action) (string, error) {
 			T, End float64
 			Note   string
 			Preset string
-			Pad    bool
 		}
 		if err := json.Unmarshal([]byte(a.Text), &in); err != nil {
 			return "", fmt.Errorf("bad meme-make: %v", err)
 		}
 		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
-		if in.End <= in.T {
-			if end, ok := scanMomentEnd(s.root, stem, in.T); ok && end > in.T {
-				in.End = end // the scan already found this moment's natural payoff window; use it
-			} else {
-				in.End = in.T + 15 // no end set and no matching moment: a mid-range single-payoff clip (8-20s)
-			}
-		}
 		anchor := in.T
-		if in.Pad {
-			padding := max(0, min(18, (70-(in.End-in.T))/2))
-			in.T, in.End = max(0, in.T-padding), in.End+padding
-			if duration := s.duration(filepath.Join(s.root, f)); duration > 0 {
-				in.End = min(in.End, duration)
+		if in.End <= in.T {
+			cmd := exec.Command(filepath.Join(s.root, ".venv/bin/python"), "-m", "storypipe", "flag-window",
+				f, strconv.FormatFloat(in.T, 'f', -1, 64), "--notes", in.Note)
+			cmd.Dir = s.root
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				return "", fmt.Errorf("locating flagged event: %w: %s", err, strings.TrimSpace(string(out)))
 			}
+			var window []float64
+			if json.Unmarshal(out, &window) != nil || len(window) != 2 || window[0] < 0 || window[1] <= window[0] {
+				return "", fmt.Errorf("invalid reviewed flag window")
+			}
+			in.T, in.End = window[0], window[1]
 		}
 		note := strings.TrimSpace(in.Note)
 		caption, sfx, preset := "", []Flag{}, in.Preset
@@ -830,7 +833,7 @@ func (s *server) act(a action) (string, error) {
 			return "", fmt.Errorf("unknown preset %q", in.Preset)
 		}
 		if in.End <= in.T {
-			in.End = in.T + 8
+			in.T, in.End = initialClipRange(in.T-20, s.duration(filepath.Join(s.root, f)))
 		}
 		in.End = min(in.End, in.T+90) // encoded twice inside the request: keep it bounded like meme-preview
 		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
@@ -877,7 +880,7 @@ func (s *server) act(a action) (string, error) {
 			return "", fmt.Errorf("bad palmier: %v", err)
 		}
 		if in.End <= in.T {
-			in.End = in.T + 15
+			in.T, in.End = initialClipRange(in.T-20, s.duration(filepath.Join(s.root, f)))
 		}
 		look := in.Preset
 		if look == "" {
@@ -898,7 +901,7 @@ func (s *server) act(a action) (string, error) {
 			return "", fmt.Errorf("bad open-capcut: %v", err)
 		}
 		if in.End <= in.T {
-			in.End = in.T + 8
+			in.T, in.End = initialClipRange(in.T-20, s.duration(filepath.Join(s.root, f)))
 		}
 		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
 		dest := filepath.Join(s.root, cutsDir, stem, fmt.Sprintf("cc_%d-%d.mp4", int(in.T*100), int(in.End*100)))
@@ -990,6 +993,22 @@ func (s *server) act(a action) (string, error) {
 		}
 		s.storypipe("posted "+meme.ID, meme.ID, "posted", "posted", meme.ID)
 		return "marked " + meme.ID + " posted", nil
+	case "meme-posted-all":
+		var ids []string
+		for _, m := range scanMemes(s.root) {
+			if m.Status == "rendered" {
+				if err := plainID(m.ID); err != nil {
+					return "", err
+				}
+				ids = append(ids, m.ID)
+			}
+		}
+		if len(ids) == 0 {
+			return "", fmt.Errorf("no rendered memes in review")
+		}
+		args := append([]string{"posted"}, ids...)
+		s.storypipe("posted all clips", strings.Join(ids, ","), "posted", args...)
+		return fmt.Sprintf("marking %d memes posted and clearing their review files", len(ids)), nil
 	case "meme-save":
 		if err := needMeme(); err != nil {
 			return "", err

@@ -1,7 +1,7 @@
 import pytest
 from subprocess import CompletedProcess
 
-from storypipe import agent
+from storypipe import agent, clip_review, scan
 
 
 def test_automemes_needs_a_scan(tmp_path):
@@ -41,6 +41,8 @@ def test_meme_revision_applies_valid_output_and_preserves_concurrent_edit(tmp_pa
 def test_automemes_runs_claude_with_the_meme_prompt(tmp_path, monkeypatch):
     (tmp_path / "scan").mkdir()
     (tmp_path / "scan" / "rec.json").write_text('{"moments":[{"peak":10,"score":3.5}]}')
+    monkeypatch.setattr(scan, "scan", lambda *args: {})
+    monkeypatch.setattr(clip_review, "review", lambda *args: {"moments": [{"peak": 10, "clip_score": 84}]})
     seen = {}
 
     def fake_run(cmd, stdout, **kw):
@@ -54,14 +56,15 @@ def test_automemes_runs_claude_with_the_meme_prompt(tmp_path, monkeypatch):
     assert results == [("RESULT", "crash-pov 12.0s")]
     prompt = seen["cmd"][2]
     assert "rec.mov" in prompt and "work/scan/rec.json" in prompt
-    assert "Surprise / Unexpectedness | 40" in prompt and "score_signals" in prompt
-    assert '"clip_score": 84' in (tmp_path / "scan" / "rec.json").read_text()
+    assert "qualify for automatic editing: 10" in prompt
     assert "Bash(.venv/bin/python -m storypipe upload:*)" in seen["cmd"]  # denied: it never publishes
 
 
 def test_automemes_on_codex_uses_exec_and_puts_the_limits_in_the_prompt(tmp_path, monkeypatch):
     (tmp_path / "scan").mkdir()
     (tmp_path / "scan" / "rec.json").write_text('{"moments":[]}')
+    monkeypatch.setattr(scan, "scan", lambda *args: {})
+    monkeypatch.setattr(clip_review, "review", lambda *args: {"moments": [{"peak": 10, "clip_score": 84}]})
     seen = {}
 
     def fake_run(cmd, stdout, **kw):

@@ -55,8 +55,8 @@ End your reply with one line per meme: `RESULT: <name> <seconds>s`, or `SKIPPED:
 SCANNED = "It is already scanned: work/scan/{stem}.json lists its moments, and each has a frame sheet in work/scan/{stem}/."
 FLAGGED = """The user watched it and flagged these moments by hand. They are the best picks: do them FIRST and make at least
 one meme per flag unless a peek shows nothing usable there (say why in a SKIPPED line). Peek each flag before
-writing it: a point flag marks the payoff (peek roughly 10s before to 5s after, then zoom in); a range is the
-clip the user wants (keep its start/end unless it breaks the 8-20s rule). Use the note for the caption idea.
+writing it: a point flag gives the general area (inspect at least 60s before and 45s after, then zoom in); a range is the
+clip the user wants (keep its start/end). Use the note for the caption idea.
 {flags}"""
 FLAGS_ONLY = "Clip ONLY the flagged moments; ignore the scan's other moments."
 TRENDING = """The user noted these TikTok sounds/hashtag/clip ideas they've seen trending; use them as
@@ -115,7 +115,9 @@ def memes(cfg, video, use=None, only_flags=False, *, drafts_only=False):
     if drafts_only:
         prompt = f"""Scout ONE recording: {rel}
 {source}
-Read the frame sheets and use storypipe peek to confirm and tighten plausible clips with an immediate payoff.
+Confirm the payoff using the frame sheets and storypipe peek. Save each automatic draft at its reviewed
+30-second initial range. For point flags locate the event in the surrounding footage before setting the 30-second range.
+Keep explicit hand-selected ranges. Leave final trimming to the editor.
 Save the selected ranges as new content/gta/memes/<name>.md drafts with clip, start, end, and an empty caption field.
 Leave captions, effects, and rendering for Storydesk. Never overwrite drafts or modify output/review/.
 Report RESULT: <name> <seconds>s for each draft or SKIPPED: <reason>."""
@@ -123,27 +125,22 @@ Report RESULT: <name> <seconds>s for each draft or SKIPPED: <reason>."""
             f"Bash(.venv/bin/python -m storypipe {command}:*)"
             for command in ("meme", "memes", "render", "batch", "make")
         )]
-    guide = (ROOT / "docs/guides/SCORING.md").read_text()
-    prompt += f"""
+    if scanned and not only_flags:
+        from storypipe.clip_review import review
+        from storypipe.scan import scan
 
-Use this SCORING.md rubric as the authority for selection and the final score out of 100.
-Use the scan's score, score_signals (weighted loudness, audio spike, and motion), and score_reason as evidence.
-Judge actual gameplay using the weighted
-rubric. Identify the specific payoff or explain what is missing. A signal spike alone earns no entertainment
-points. Penalize routine driving, maps and menu transitions. Surface confirmed must-flag events for review.
-
-{guide}
-"""
-    report_scores = scanned and not only_flags
-    if report_scores:
-        scan_rel = scan_file.relative_to(ROOT) if scan_file.is_relative_to(ROOT) else scan_file
+        reviewed = review(cfg, video, scan(cfg, video), use)
+        automatic = [m for m in reviewed["moments"] if m["clip_score"] >= 70]
+        if not automatic and not marked:
+            print("SKIPPED: No reviewed clips reached editing priority.")
+            return [("SKIPPED", "No reviewed clips reached editing priority.")]
+        allowed_peaks = ", ".join(str(m["peak"]) for m in automatic) or "none"
         prompt += f"""
-Inspect every candidate's sheet from {scan_rel}, including weak signals. Peek when details or boundaries are unclear.
-In your final reply include one line per scanned moment, including rejected candidates:
-CLIP_SCORE: <exact integer peak from scan JSON> <integer score out of 100> <short gameplay-specific reason>
-Keep each reason under 220 characters. Include the RESULT or SKIPPED lines as well.
+Only these SCORING.md-reviewed peaks qualify for automatic editing: {allowed_peaks}.
+Use work/scan/{video.stem}.json moments for the ranges and clip_reason. Skip overlapping repeats.
+Other moments are for manual review. Also honor explicit hand flags listed above.
 """
-        deny.append(f"Edit({scan_rel})")
+        deny.append(f"Edit({scan_file})")
     cmd, env, cli = llm.launch(cfg, "automemes", prompt, use, ALLOWED, DENIED, deny)
     print(f"automemes: {llm.label(cfg, 'automemes', use)} is reading the moments of {video.name} "
           f"(transcript {shown})", flush=True)
@@ -160,12 +157,10 @@ Keep each reason under 220 characters. Include the RESULT or SKIPPED lines as we
         raise SystemExit(f"Clip scout exited with status {proc.returncode}. See {shown}.")
     transcript = log.read_text()
     results = parse_results(transcript)
-    for kind, rest in results:  # report the drafts it already wrote even if the scores below are incomplete
+    for kind, rest in results:
         print(f"  {kind}: {rest}", flush=True)
     if not results:
         print(f"automemes: no RESULT lines, see {shown}")
-    if report_scores:
-        save_clip_scores(scan_file, transcript)
     return results
 
 

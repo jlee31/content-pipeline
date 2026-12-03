@@ -74,8 +74,9 @@ func TestScanClips(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "videos", "background.mp4"), nil, 0o644) // a story background, not footage
 	os.WriteFile(filepath.Join(root, recordingsDir, "rec.mov"), nil, 0o644)
 	os.WriteFile(filepath.Join(root, "work/scan", "rec.json"), []byte(`{"duration": 600, "moments": [
-		{"start": 10, "end": 20, "score": 2, "sheet": "`+filepath.Join(root, "work/scan/rec/m01.jpg")+`"},
-		{"start": 50, "end": 60, "score": 5, "kind": "death", "sheet": "`+filepath.Join(root, "work/scan/rec/m02.jpg")+`"}]}`), 0o644)
+		{"start": 5, "end": 9, "score": 99},
+		{"start": 10, "end": 20, "score": 12, "clip_score": 55, "sheet": "`+filepath.Join(root, "work/scan/rec/m01.jpg")+`"},
+		{"start": 50, "end": 60, "score": 5, "clip_score": 82, "kind": "death", "sheet": "`+filepath.Join(root, "work/scan/rec/m02.jpg")+`"}]}`), 0o644)
 	os.WriteFile(filepath.Join(root, memesDir, "a.md"), []byte("clip: content/gta/recordings/rec.mov\nstart: 0:50\nend: 1:00\nspeed: 0.5\ncaption: me when\n---\n2 | BRO\n"), 0o644)
 	os.WriteFile(filepath.Join(root, memesDir, "b.md"), []byte("clip: content/gta/recordings/rec.mov\nstart: 10\nend: 20\n"), 0o644)
 	os.WriteFile(filepath.Join(root, reviewDir, "b.mp4"), nil, 0o644)
@@ -264,7 +265,7 @@ func TestWriteFlagsCleansAndSorts(t *testing.T) {
 	}
 }
 
-func TestMemeMakePadsSelectedMoment(t *testing.T) {
+func TestMemeMakeKeepsSelectedMoment(t *testing.T) {
 	root := t.TempDir()
 	clip := "content/gta/recordings/test.mp4"
 	path := filepath.Join(root, clip)
@@ -275,8 +276,8 @@ func TestMemeMakePadsSelectedMoment(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := scanMemes(root)
-	if len(got) != 1 || got[0].Start != "43.00" || got[0].End != "100.00" {
-		t.Fatalf("expected 17 seconds of padding clipped to source duration, got %+v", got)
+	if len(got) != 1 || got[0].Start != "60.00" || got[0].End != "96.00" {
+		t.Fatalf("expected the selected range, got %+v", got)
 	}
 }
 
@@ -326,37 +327,20 @@ func TestMemeMakeFromFlag(t *testing.T) {
 
 func f64(v float64) *float64 { return &v }
 
-func TestMemeMakeNoEndUsesScanMoment(t *testing.T) {
+func TestMemeMakeNoEndUsesReviewedFlagRange(t *testing.T) {
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, recordingsDir), 0o755)
-	os.MkdirAll(filepath.Join(root, memesDir), 0o755)
-	os.MkdirAll(filepath.Join(root, "work", "scan"), 0o755)
 	os.WriteFile(filepath.Join(root, recordingsDir, "test.mp4"), []byte("x"), 0o644)
-	os.WriteFile(filepath.Join(root, "work", "scan", "test.json"), []byte(`{"moments":[{"start":37,"end":52}]}`), 0o644)
-
-	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
-	// a point flag at 40s, inside the 37-52 moment: end should come from the moment, not a flat +8/+15
-	if _, err := s.act(action{Do: "meme-make", Key: "content/gta/recordings/test.mp4", Text: `{"t":40,"note":"crash"}`}); err != nil {
+	bin := filepath.Join(root, ".venv/bin")
+	os.MkdirAll(bin, 0o755)
+	os.WriteFile(filepath.Join(bin, "python"), []byte("#!/bin/sh\necho '[75,105]'\n"), 0o755)
+	s := &server{root: root}
+	if _, err := s.act(action{Do: "meme-make", Key: "content/gta/recordings/test.mp4", Text: `{"t":120,"note":"crash"}`}); err != nil {
 		t.Fatal(err)
 	}
-	// a point flag with no overlapping moment: falls back to a mid-range single-payoff length, not 8s flat
-	if _, err := s.act(action{Do: "meme-make", Key: "content/gta/recordings/test.mp4", Text: `{"t":200,"note":"crash2"}`}); err != nil {
-		t.Fatal(err)
-	}
-	matches, _ := filepath.Glob(filepath.Join(root, memesDir, "*.md"))
-	if len(matches) != 2 {
-		t.Fatalf("expected two meme files, got %v", matches)
-	}
-	var all string
-	for _, m := range matches {
-		b, _ := os.ReadFile(m)
-		all += string(b)
-	}
-	if !strings.Contains(all, "end: 52.00") {
-		t.Errorf("expected end from the scanned moment (52), got:\n%s", all)
-	}
-	if !strings.Contains(all, "end: 215.00") {
-		t.Errorf("expected the +15s fallback (215), got:\n%s", all)
+	got := scanMemes(root)
+	if len(got) != 1 || got[0].Start != "75.00" || got[0].End != "105.00" {
+		t.Fatalf("expected the located event before the flag, got %+v", got)
 	}
 }
 

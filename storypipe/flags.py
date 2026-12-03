@@ -4,7 +4,7 @@ exact range. automemes clips these first (or only, with --flags) and `cuts` cuts
 import json
 from pathlib import Path
 
-LEAD, TAIL = 8.0, 4.0  # a point flag becomes [t - LEAD, t + TAIL] for cuts / the first peek
+LEAD, TAIL = 20.0, 10.0  # a point flag becomes [t - LEAD, t + TAIL] for cuts / the first peek
 
 
 def path(cfg, video):
@@ -29,9 +29,18 @@ def load(cfg, video):
 
 
 def window(f, duration=None):
-    start, end = (f["t"], f["end"]) if f["end"] else (f["t"] - LEAD, f["t"] + TAIL)
-    start = max(0.0, start)
-    return start, min(end, duration) if duration else end
+    if f["end"] is not None:
+        return max(0, f["t"]), min(f["end"], duration) if duration is not None else f["end"]
+    return initial_window(f["t"] - LEAD, duration)
+
+
+def initial_window(start, duration=None):
+    length = LEAD + TAIL
+    if duration is not None:
+        length = min(length, duration)
+        start = min(start, duration - length)
+    start = max(0, start)
+    return start, start + length
 
 
 def clock(t):

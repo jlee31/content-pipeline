@@ -20,7 +20,7 @@ def test_load_cleans_and_sorts(tmp_path):
     write(cfg, "rec", [{"t": 90, "end": 80, "note": " flip "}, {"t": 10, "end": 22}, {"bad": 1}])
     assert flags.load(cfg, "videos/gta6/rec.mov") == [
         {"t": 10.0, "end": 22.0, "note": ""}, {"t": 90.0, "end": None, "note": "flip"}]
-    assert flags.window({"t": 5, "end": None}) == (0.0, 9.0)
+    assert flags.window({"t": 5, "end": None}) == (0.0, 30.0)
     assert flags.window({"t": 10, "end": 22}) == (10, 22)
 
 
@@ -45,13 +45,37 @@ def test_cuts_flags_only(tmp_path, monkeypatch):
     video = tmp_path / "rec.mov"
     video.write_bytes(b"")
     write(cfg, "rec", [{"t": 100, "end": None}, {"t": 200, "end": 215}])
+    from storypipe import flag_window
+    monkeypatch.setattr(scan, "probe_duration", lambda f: 300)
+    flag_window.save(cfg, video, flags.load(cfg, video)[0], 52, 300)
     made = []
     monkeypatch.setattr(scan, "cut", lambda f, s, e, dest: made.append((s, e, dest.name)))
     monkeypatch.setattr(scan, "scan", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no scan")))
     scan.cuts(cfg, video, only_flags=True)
-    assert made == [(92.0, 104.0, "flag-01_1m32s.mp4"), (200.0, 215.0, "flag-02_3m20s.mp4")]
+    assert made == [(52, 82, "flag-01_0m52s.mp4"), (200.0, 215.0, "flag-02_3m20s.mp4")]
 
 
 def test_clock_never_shows_sixty_seconds():
     from storypipe import flags
     assert flags.clock(119.97) == "2:00.0" and flags.clock(3599.96) == "1:00:00.0"
+
+
+def test_point_flag_searches_earlier_and_reuses_found_event(tmp_path, monkeypatch):
+    from storypipe import flag_window
+
+    cfg = cfg_for(tmp_path)
+    video = tmp_path / "rec.mov"
+    video.touch()
+    flag = {"t": 150.0, "end": None, "note": "driver returns"}
+    windows = []
+    def sheet(video, left, right, dest, n):
+        windows.append((left, right))
+    monkeypatch.setattr(scan, "contact_sheet", sheet)
+    answers = iter(['{"search":"earlier"}', '{"start":65}'])
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs:
+                        subprocess.CompletedProcess([], 0, next(answers), ""))
+    for _ in range(2):
+        assert flag_window.resolve(cfg, video, flag, 300, "codex") == (65, 95)
+    assert windows == [(90, 195), (0, 110)]
+    assert flags.initial_window(91, 100) == (70, 100)
+    assert flags.initial_window(-5, 12) == (0, 12)

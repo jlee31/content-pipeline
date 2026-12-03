@@ -217,7 +217,7 @@ def scan(cfg, video, force=False):
     data = {
         "file": str(video), "mtime": Path(video).stat().st_mtime, "duration": duration,
         "dead": [int(i) for i in np.flatnonzero(dead)],
-        "moments": moments,
+        "scan_candidates": moments, "moments": [],
     }
     write_json(scan_path(cfg, video), data)
     print(f"  {len(moments)} moments, {dead.mean() * 100:.0f}% dead (menus/loading) -> {sheets}/")
@@ -236,7 +236,8 @@ def run(cfg, target=None, force=False):
     if not files:
         raise SystemExit("nothing to scan")
     for f in dict.fromkeys(files):
-        scan(cfg, f, force=force)
+        from storypipe.clip_review import review
+        review(cfg, f, scan(cfg, f, force=force))
 
 
 def live_window(data, need, rng, tries=300):
@@ -297,14 +298,17 @@ def cuts(cfg, target=None, only_flags=False):
         marked = flagmod.load(cfg, f)
         n = 0
         if not only_flags:
-            data = scan(cfg, f)
+            from storypipe.clip_review import review
+            data = review(cfg, f, scan(cfg, f))
             for i, m in enumerate(data["moments"], 1):
                 dest = cfg["cuts_dir"] / f.stem / f"m{i:02d}_{stamp(m['start'])}.mp4"
                 if not dest.exists():
                     cut(f, m["start"], m["end"], dest)
             n = len(data["moments"])
+        duration = probe_duration(f) if marked else None
         for i, fl in enumerate(marked, 1):
-            start, end = flagmod.window(fl)
+            from storypipe.flag_window import resolve
+            start, end = resolve(cfg, f, fl, duration)
             dest = cfg["cuts_dir"] / f.stem / f"flag-{i:02d}_{stamp(start)}.mp4"
             if not dest.exists():
                 cut(f, start, end, dest)

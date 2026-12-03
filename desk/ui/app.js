@@ -18,7 +18,7 @@ const S = {
   dock: store.get("dock", "0") === "1",
   jobOpen: new Set(),
   showAllPosted: false,
-  momentSort: store.get("momentSort", "time"),
+  momentSort: store.get("momentSort", "score"),
 };
 
 // ---------- api ----------
@@ -337,7 +337,7 @@ function renderBoard() {
     }
     if (!cards) cards = `<div class="empty">nothing here</div>`;
     return `<section class="col" data-col="${c.id}" style="--c:${c.c}">
-      <div class="col-head"><span class="idx">0${ci + 1}</span><b>${c.title}</b>${c.sub ? `<span class="sub">${c.sub}</span>` : ""}<span class="n">${total}</span></div>
+      <div class="col-head"><span class="idx">0${ci + 1}</span><b>${c.title}</b>${c.sub ? `<span class="sub">${c.sub}</span>` : ""}<span class="n">${total}</span>${c.id === "rendered" && S.tab !== "leet" ? `<button class="btn tiny" data-post-all title="Mark every video in Review as posted">✓ POST ALL</button>` : ""}</div>
       <div class="col-cards">${cards}${more}</div></section>`;
   }).join("");
   if (board._html !== html) board.innerHTML = board._html = html; // unchanged polls leave the DOM alone
@@ -476,14 +476,14 @@ function momentCards(moments) {
     if (a.clip_score != null || b.clip_score != null) {
       return (b.clip_score ?? -1) - (a.clip_score ?? -1) || a.start - b.start;
     }
-    return b.score - a.score || a.start - b.start;
+    return a.start - b.start;
   });
   return sorted.map((m) => `<div class="moment" data-seek="${m.start}" data-seek-end="${m.end}">
       <img src="${file(m.sheet)}" loading="lazy" alt="">
       <div class="moment-meta"><b>${hms(m.start)} - ${hms(m.end)}</b><button class="btn tiny" title="Play this moment" aria-label="Play this moment">▶</button>
-        ${m.kind ? `<span class="chip bad">${esc(m.kind)}</span>` : ""}${m.clip_score != null ? `<span class="chip">AI ${m.clip_score}/100</span>` : ""}<button class="btn tiny" data-moment-start="${m.start}" data-moment-end="${m.end}">ADD CLIP TO EDIT</button></div>
+        ${m.kind ? `<span class="chip bad">${esc(m.kind)}</span>` : ""}${m.clip_score != null ? `<span class="chip">Rubric ${m.clip_score}/100</span>` : ""}<button class="btn tiny" data-moment-start="${m.start}" data-moment-end="${m.end}">ADD CLIP TO EDIT</button></div>
       ${m.clip_reason ? `<p class="moment-score-reason">${esc(m.clip_reason)}</p>` : ""}
-      <p class="moment-score-reason moment-signals">Signal ${(+m.score).toFixed(1)}${m.score_reason ? ` · ${esc(m.score_reason)}` : ""}</p></div>`).join("");
+      ${m.clip_score == null ? '<p class="moment-score-reason">Awaiting footage review</p>' : ""}</div>`).join("");
 }
 
 function footagePanel(key) {
@@ -715,6 +715,15 @@ function memeDraftFields(draft) {
     }));
 }
 
+function setMemeHeaderField(draft, name, value) {
+  const separator = draft.search(/^---[ \t]*$/m);
+  const head = separator === -1 ? draft : draft.slice(0, separator);
+  const body = separator === -1 ? "" : draft.slice(separator);
+  const field = new RegExp(`^[ \\t]*${name}:[^\\r\\n]*`, "im");
+  const line = `${name}: ${value.replace(/[\\r\\n]+/g, " ").trim()}`;
+  return field.test(head) ? head.replace(field, () => line) : `${head.trimEnd()}\n${line}\n${body || "---\n"}`;
+}
+
 function insertMemeCue(kind, asset, time) {
   const draft = $("#meme-draft");
   if (!draft) return;
@@ -805,6 +814,8 @@ function memePanel(id) {
         </div>` : ""}
         ${m.status !== "posted" ? `
           <div class="block">
+            <label class="sec" for="meme-caption">CAPTION</label>
+            <textarea id="meme-caption" rows="3" maxlength="500" style="width:100%" placeholder="Write the caption shown above the clip">${esc(memeDraftFields(m.draft).caption || "")}</textarea>
             <div class="meme-caption-control"><label for="meme-caption-style">Caption style</label>
             <select id="meme-caption-style" class="cc-select">
               ${[["auto", "Default"], ["white", "White text"], ["badge", "White label"]].map(([value, label]) =>
@@ -980,7 +991,15 @@ document.addEventListener("drop", (e) => {
 });
 
 document.addEventListener("input", (e) => {
+  if (e.target.id === "meme-caption") {
+    const draft = $("#meme-draft");
+    draft.value = setMemeHeaderField(draft.value, "caption", e.target.value);
+    $("#meme-caption-preview").replaceChildren();
+    return;
+  }
   if (e.target.id === "meme-draft") {
+    const caption = $("#meme-caption");
+    if (caption) caption.value = memeDraftFields(e.target.value).caption || "";
     const style = (memeDraftFields(e.target.value).caption_style || "auto").toLowerCase();
     $("#meme-caption-style").value = style;
     $("#meme-caption-preview").replaceChildren();
@@ -1012,7 +1031,7 @@ document.addEventListener("click", async (e) => {
   if (play) return playSound(play.dataset.playsound);
   const moment = e.target.closest("[data-moment-start]");
   if (moment) return void act({ do: "meme-make", key: S.open.key, text: JSON.stringify({
-    t: +moment.dataset.momentStart, end: +moment.dataset.momentEnd, pad: true,
+    t: +moment.dataset.momentStart, end: +moment.dataset.momentEnd,
   }) });
   const seek = e.target.closest("[data-seek]");
   if (seek && $("#player")) {
@@ -1173,6 +1192,13 @@ document.addEventListener("click", async (e) => {
   if (t.hasAttribute("data-showall")) {
     S.showAllPosted = true;
     return renderBoard();
+  }
+  if (t.hasAttribute("data-post-all")) {
+    const count = (S.data.stories || []).filter((x) => ["rendered", "stale"].includes(x.status)).length +
+      (S.data.memes || []).filter((x) => x.status === "rendered").length;
+    if (!count) return toast("No videos in review");
+    if (!window.confirm(`Mark all ${count} videos in review as posted and remove their review files?`)) return;
+    return void act({ do: "posted-all" });
   }
   if (t.dataset.reveal) return act({ do: "reveal", key: t.dataset.reveal });
   if (t.id === "accent-toggle" || t.id === "theme-toggle") return toggleSkin(t.id);
