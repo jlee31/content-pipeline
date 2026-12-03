@@ -17,6 +17,7 @@
       <button data-tab="clips">CLIPS <i id="n-clips">0</i></button>
     </nav>
     <span class="spacer"></span>
+    <button class="theme-btn yt-btn" id="yt-toggle" title="YouTube logins: check and sign in to the Stories, GTA and LeetCode channels"><span class="yt-dot"></span>YOUTUBE</button>
     <button class="theme-btn" id="llm-toggle" title="which LLM the agents use: Claude or Codex (your logins), OpenRouter as the per-token backup">✦ CLAUDE</button>
     <button class="theme-btn" id="sfx-toggle" title="click sounds">♪ SFX ON</button>
     <button class="theme-btn" id="accent-toggle" title="accent colour">◆ CRIMSON</button>
@@ -24,6 +25,7 @@
     <span class="stat" id="stat">connecting…</span>
     <span class="timecode" id="clock">00:00:00:00</span>
   </header>
+  <div class="yt-pop" id="yt-pop" hidden></div>
 
   <div class="boardbar">
     <label class="bb-search"><input class="bb-input" id="search" placeholder="search…" autocomplete="off" spellcheck="false"></label>

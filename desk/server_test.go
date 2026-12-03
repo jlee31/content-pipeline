@@ -589,3 +589,26 @@ func TestRankLabel(t *testing.T) {
 		t.Fatalf("events = %s", b)
 	}
 }
+
+func TestYouTubeActionsRejectUnknownAccounts(t *testing.T) {
+	s := &server{root: t.TempDir(), slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
+	for _, do := range []string{"youtube-status", "youtube-login"} {
+		for _, acct := range []string{"../x", "STORIES", "tiktok"} {
+			if _, err := s.act(action{Do: do, Text: acct}); err == nil || !strings.Contains(err.Error(), "unknown YouTube account") {
+				t.Errorf("%s %q: %v", do, acct, err)
+			}
+		}
+	}
+	if _, err := s.act(action{Do: "youtube-login", Text: ""}); err == nil {
+		t.Error("youtube-login with no account should fail")
+	}
+}
+
+func TestYouTubeLoginRefusesSecondSignIn(t *testing.T) {
+	s := &server{root: t.TempDir(), slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
+	j := s.start("youtube sign-in gta", "youtube-gta", "youtube-login")
+	defer s.finish(j, true)
+	if _, err := s.act(action{Do: "youtube-login", Text: "gta"}); err == nil || !strings.Contains(err.Error(), "already") {
+		t.Fatalf("second sign-in: %v", err)
+	}
+}

@@ -34,6 +34,7 @@ async function poll() {
     if (S.data) { // a job that was running last poll and isn't now: success / failure sound
       const was = new Set(S.data.jobs.filter((j) => j.running).map((j) => j.id));
       const ended = d.jobs.filter((j) => was.has(j.id) && !j.running);
+      for (const j of ended) if (j.kind === "youtube-login") ytCheck(j.key.replace(/^youtube-/, ""));
       if (ended.some((j) => !j.ok)) SFX.play("fail");
       else if (ended.some((j) => !["posted", "stage"].includes(j.kind))) SFX.play("win");
     }
@@ -70,6 +71,59 @@ async function act(body) {
     toast(String(e), true);
     return false;
   }
+}
+
+// YouTube logins panel (header). Checks only run when asked: opening the panel the first time, or CHECK.
+const YT_ACCOUNTS = [["stories", "Stories"], ["gta", "GTA"], ["lc", "LeetCode"]];
+const YT_LABEL = { connected: "CONNECTED", expired: "EXPIRED", signin: "NEEDS SIGN-IN", unknown: "CAN'T VERIFY", checking: "CHECKING…" };
+const YT = { open: false, rows: {}, checking: new Set() };
+
+async function ytCheck(account = "") {
+  const accts = account ? [account] : YT_ACCOUNTS.map(([a]) => a);
+  accts.forEach((a) => YT.checking.add(a));
+  renderYT();
+  try {
+    const r = await fetch("/api/act", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ do: "youtube-status", text: account }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    for (const row of JSON.parse(j.message)) YT.rows[row.account] = row;
+  } catch (e) {
+    for (const a of accts) YT.rows[a] = { account: a, status: "unknown", message: String(e.message || e) };
+  } finally {
+    accts.forEach((a) => YT.checking.delete(a));
+    renderYT();
+  }
+}
+
+function renderYT() {
+  const pop = $("#yt-pop"), btn = $("#yt-toggle");
+  const jobs = S.data?.jobs || [];
+  const signingIn = (a) => jobs.some((j) => j.running && j.key === "youtube-" + a);
+  const states = YT_ACCOUNTS.map(([a]) => YT.rows[a]?.status).filter(Boolean);
+  if (btn) {
+    btn.dataset.yt = !states.length ? "" : states.every((s) => s === "connected") ? "ok" : "warn";
+    btn.classList.toggle("on", YT.open);
+  }
+  if (!pop) return;
+  pop.hidden = !YT.open;
+  if (!YT.open) return;
+  const rows = YT_ACCOUNTS.map(([a, name]) => {
+    const row = YT.rows[a];
+    const st = YT.checking.has(a) ? "checking" : signingIn(a) ? "checking" : row?.status || "";
+    const msg = signingIn(a) ? "finish signing in in your browser…" : YT.checking.has(a) ? "" : row?.message || "not checked yet";
+    return `<div class="yt-row" data-st="${st}">
+      <div class="yt-name"><b>${esc(name)}</b><span class="yt-st">${st ? YT_LABEL[st] : "—"}</span></div>
+      <div class="yt-msg">${esc(msg)}</div>
+      <div class="yt-acts"><button class="btn tiny" data-ytcheck="${a}" ${YT.checking.has(a) ? "disabled" : ""}>CHECK</button><button class="btn tiny${row && row.status !== "connected" ? " primary" : ""}" data-ytlogin="${a}" ${signingIn(a) ? "disabled" : ""}>SIGN IN</button></div>
+    </div>`;
+  }).join("");
+  pop.innerHTML = `<div class="yt-head"><b>YOUTUBE ACCOUNTS</b><button class="btn tiny" data-ytcheck="" ${YT.checking.size ? "disabled" : ""}>CHECK ALL</button></div>${rows}`;
+}
+
+function ytToggle(open = !YT.open) {
+  YT.open = open;
+  if (open && !Object.keys(YT.rows).length) ytCheck();
+  renderYT();
 }
 
 let toastT;
@@ -131,6 +185,7 @@ const ICON = ["✓", "!", "✗"];
 // ---------- render ----------
 function render() {
   renderChrome();
+  renderYT();
   renderBar();
   renderBoard();
   renderDock();
@@ -1148,6 +1203,7 @@ document.addEventListener("click", async (e) => {
     renderFlags();
     return saveFlags();
   }
+  if (YT.open && !e.target.closest("#yt-pop, #yt-toggle")) ytToggle(false);
   const t = e.target.closest("button, [data-open], .job-top, #dock-head");
   if (!t) {
     if (e.target.id === "overlay") SFX.play("close"), closeOverlay();
@@ -1159,6 +1215,12 @@ document.addEventListener("click", async (e) => {
   else if (t.hasAttribute("data-close")) SFX.play("close");
   else if (t.dataset.arm && S.armed !== t.dataset.arm) SFX.play("arm");
   else if (!t.dataset.do && !t.dataset.arm && !t.matches("[data-start],[data-revise],[data-leetnotes],#sfx-toggle")) SFX.play("click");
+  if (t.id === "yt-toggle") return ytToggle();
+  if (t.dataset.ytcheck !== undefined) return ytCheck(t.dataset.ytcheck);
+  if (t.dataset.ytlogin) {
+    if (await act({ do: "youtube-login", text: t.dataset.ytlogin })) setTimeout(renderYT, 400);
+    return;
+  }
   if (t.id === "llm-toggle") {
     const order = ["claude", "codex", "openrouter"];
     const cur = (S.data?.llm || "").split(":")[0] || "claude";
@@ -1253,6 +1315,7 @@ async function startNew() {
 document.addEventListener("keydown", (e) => {
   const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if (e.key === "Escape") {
+    if (YT.open) return ytToggle(false);
     if (S.armed) {
       S.armed = null;
       return renderOverlayLive();

@@ -6,6 +6,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -387,7 +388,7 @@ var errBusy = fmt.Errorf("a batch / auto run is already going")
 // recording has a scan / automemes / cuts job running.
 var quietActs = map[string]bool{"edit": true, "meme-edit": true, "leet-folder": true, "reveal": true, "flags": true, "llm": true,
 	"meme-make": true, "meme-save": true, "meme-preview": true, "meme-caption-preview": true, "cc-preview": true, "open-capcut": true,
-	"rank-label": true}
+	"rank-label": true, "youtube-status": true}
 
 // llmSwitch is the app-wide LLM choice (work/llm.txt, storypipe/llm.py); "" = config.yaml decides (Claude).
 func (s *server) llmSwitch() string {
@@ -413,6 +414,40 @@ func (s *server) setLLM(v string) (string, error) {
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("%s", strings.TrimSpace(string(out)))
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// youtubeAccounts mirrors storypipe.publish.ACCOUNTS.
+var youtubeAccounts = map[string]bool{"stories": true, "gta": true, "lc": true}
+
+// youtubeStatus runs `storypipe youtube-status [account]`, which checks each saved login (refreshing an expired
+// access token) and prints only {account, status, message} per account, never token contents.
+func (s *server) youtubeStatus(account string) (string, error) {
+	args := []string{"-m", "storypipe", "youtube-status"}
+	if account != "" {
+		if !youtubeAccounts[account] {
+			return "", fmt.Errorf("unknown YouTube account %q", account)
+		}
+		args = append(args, account)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(s.root, ".venv/bin/python"), args...)
+	cmd.Dir = s.root
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if i := strings.LastIndex(msg, "\n"); i >= 0 {
+			msg = msg[i+1:] // last line only: a traceback could carry request details
+		}
+		return "", fmt.Errorf("youtube status check failed: %s", msg)
+	}
+	var rows []map[string]string
+	if err := json.Unmarshal(bytes.TrimSpace(out), &rows); err != nil {
+		return "", fmt.Errorf("youtube status check printed something unexpected")
 	}
 	return strings.TrimSpace(string(out)), nil
 }
@@ -672,6 +707,18 @@ func (s *server) act(a action) (string, error) {
 		return "", exec.Command("open", filepath.Join(s.root, "animations", leet.Slug)).Run()
 	case "llm": // the header's CLAUDE / CODEX / OPENROUTER button
 		return s.setLLM(a.Text)
+	case "youtube-status": // the header's YouTube panel: a.Text = one account, or "" for all; returns JSON
+		return s.youtubeStatus(a.Text)
+	case "youtube-login": // browser sign-in for one account, as a job (Google's consent screen opens in the browser)
+		if !youtubeAccounts[a.Text] {
+			return "", fmt.Errorf("unknown YouTube account %q", a.Text)
+		}
+		key := "youtube-" + a.Text
+		if s.keyBusy(key) {
+			return "", fmt.Errorf("%s sign-in is already open in the browser", a.Text)
+		}
+		s.storypipe("youtube sign-in "+a.Text, key, "youtube-login", "youtube-auth", a.Text, "--force")
+		return "finish the " + a.Text + " sign-in in your browser", nil
 	case "flags": // the player saved its flags (a.Text = JSON list)
 		f, err := footage()
 		if err != nil {

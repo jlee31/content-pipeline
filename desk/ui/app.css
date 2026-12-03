@@ -377,3 +377,26 @@ textarea:focus, .field input:focus { border-color: var(--ac); box-shadow: var(--
 
 /* LLM switch: OpenRouter is the backup layer, so make it obvious when it's on */
 .theme-btn.backup { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+
+/* YouTube accounts popover (header) */
+.yt-btn { display: inline-flex; align-items: center; gap: 6px; }
+.yt-btn.on { color: var(--fg); border-color: var(--border-strong); }
+.yt-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.yt-btn[data-yt="ok"] .yt-dot { background: var(--ok); }
+.yt-btn[data-yt="warn"] .yt-dot { background: var(--warn); }
+.yt-pop {
+  position: fixed; top: 52px; right: 18px; z-index: 60; width: min(380px, calc(100vw - 32px));
+  background: var(--raised); border: 1px solid var(--border-strong); border-radius: 6px;
+  padding: 10px; display: grid; gap: 8px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+.yt-pop[hidden] { display: none; }
+.yt-head { display: flex; justify-content: space-between; align-items: center; font: 600 10px/1 var(--ui); color: var(--muted); letter-spacing: 0.06em; }
+.yt-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); }
+.yt-name { display: flex; align-items: baseline; gap: 8px; font: 600 12px/1.2 var(--ui); color: var(--fg); }
+.yt-st { font: 600 9px/1 var(--mono); color: var(--muted); letter-spacing: 0.05em; }
+.yt-row[data-st="connected"] .yt-st { color: var(--ok); }
+.yt-row[data-st="expired"] .yt-st, .yt-row[data-st="signin"] .yt-st { color: var(--warn); }
+.yt-row[data-st="unknown"] .yt-st { color: var(--ac2); }
+.yt-row[data-st="checking"] .yt-st { color: var(--info); }
+.yt-msg { grid-column: 1; font: 400 11px/1.35 var(--ui); color: var(--body); min-width: 0; overflow-wrap: anywhere; }
+.yt-acts { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 6px; align-items: center; }
