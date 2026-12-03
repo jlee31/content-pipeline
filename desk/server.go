@@ -1244,7 +1244,12 @@ func loadToken() (string, error) {
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
 	ui, _ := fs.Sub(uiFS, "ui")
-	mux.Handle("/", http.FileServer(http.FS(ui)))
+	files := http.FileServer(http.FS(ui))
+	// embedded files carry no modtime, so WebKit would heuristically keep serving the old UI after a rebuild
+	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		files.ServeHTTP(w, r)
+	}))
 	mux.HandleFunc("/api/board", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(s.board())
