@@ -92,3 +92,77 @@ def test_separate_posts_keep_review_until_both_platforms_succeed(tmp_path, monke
     assert calls == ["tiktok", "youtube"]
     assert not (cfg["review_dir"] / "vid.mp4").exists()
     assert "vid" in cfg["posted_file"].read_text()
+
+
+class FakeCreds:
+    def __init__(self, valid=False, refresh_token="r", fail=None):
+        self.valid, self.refresh_token, self.fail = valid, refresh_token, fail
+
+    def refresh(self, request):
+        if self.fail:
+            raise self.fail
+        self.valid = True
+
+    def to_json(self):
+        return '{"token": "NEWTOK"}'
+
+
+def yt_setup(tmp_path, monkeypatch, creds=None, secret=True, token=True):
+    from google.oauth2.credentials import Credentials
+    (tmp_path / "work").mkdir()
+    sec = tmp_path / "secret.json"
+    if secret:
+        sec.write_text("{}")
+    monkeypatch.setattr(publish, "yt_secret", lambda: sec)
+    cfg = {**CFG, "work_dir": tmp_path / "work"}
+    if token:
+        publish.yt_token(cfg, "gta").write_text('{"token": "old"}')
+    monkeypatch.setattr(Credentials, "from_authorized_user_file", classmethod(lambda cls, *a: creds))
+    return cfg
+
+
+def test_youtube_status_missing_secret(tmp_path, monkeypatch):
+    cfg = yt_setup(tmp_path, monkeypatch, secret=False)
+    assert publish.youtube_account_status(cfg, "gta")["status"] == "unknown"
+
+
+def test_youtube_status_missing_token(tmp_path, monkeypatch):
+    cfg = yt_setup(tmp_path, monkeypatch, token=False)
+    assert publish.youtube_account_status(cfg, "gta") == {"account": "gta", "status": "signin", "message": "not signed in yet"}
+
+
+def test_youtube_status_valid(tmp_path, monkeypatch):
+    cfg = yt_setup(tmp_path, monkeypatch, FakeCreds(valid=True))
+    assert publish.youtube_account_status(cfg, "gta")["status"] == "connected"
+    assert "old" in publish.yt_token(cfg, "gta").read_text()  # untouched
+
+
+def test_youtube_status_refreshes_and_saves(tmp_path, monkeypatch):
+    cfg = yt_setup(tmp_path, monkeypatch, FakeCreds())
+    s = publish.youtube_account_status(cfg, "gta")
+    assert s["status"] == "connected" and "refreshed" in s["message"]
+    assert "NEWTOK" in publish.yt_token(cfg, "gta").read_text()
+    assert set(s) == {"account", "status", "message"} and "NEWTOK" not in json.dumps(s)
+
+
+def test_youtube_status_revoked(tmp_path, monkeypatch):
+    from google.auth.exceptions import RefreshError
+    cfg = yt_setup(tmp_path, monkeypatch, FakeCreds(fail=RefreshError("invalid_grant: secret-ish detail")))
+    s = publish.youtube_account_status(cfg, "gta")
+    assert s["status"] == "signin" and "secret-ish" not in s["message"]
+    assert "old" in publish.yt_token(cfg, "gta").read_text()
+
+
+def test_youtube_status_network_error_and_no_refresh_token(tmp_path, monkeypatch):
+    cfg = yt_setup(tmp_path, monkeypatch, FakeCreds(fail=ConnectionError("down")))
+    assert publish.youtube_account_status(cfg, "gta")["status"] == "unknown"
+    cfg = {**cfg}
+    import google.oauth2.credentials as gc
+    monkeypatch.setattr(gc.Credentials, "from_authorized_user_file", classmethod(lambda cls, *a: FakeCreds(refresh_token=None)))
+    assert publish.youtube_account_status(cfg, "gta")["status"] == "expired"
+
+
+def test_youtube_status_rejects_unknown_account():
+    import pytest
+    with pytest.raises(ValueError):
+        publish.youtube_account_status(CFG, "../x")

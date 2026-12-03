@@ -62,18 +62,63 @@ def yt_account(cfg, item_id):
     return "gta" if (cfg["memes_dir"] / f"{item_id}.md").exists() else "stories"
 
 
-def youtube_client(cfg, account="stories", interactive=True):
-    """interactive=False (background callers): never open a browser login, raise SystemExit instead."""
+def yt_secret():
+    return ROOT / "secrets" / "youtube_client_secret.json"
+
+
+def yt_token(cfg, account):
+    return cfg["work_dir"] / f"youtube_token_{account}.json"
+
+
+def youtube_account_status(cfg, account):
+    """Storydesk's account check: {account, status, message}, never token contents. status is connected,
+    expired (no refresh token), signin (missing / unreadable / revoked login) or unknown (couldn't verify).
+    An expired access token with a refresh token is refreshed and saved."""
+    from google.auth.exceptions import RefreshError
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+
+    def out(status, message):
+        return {"account": account, "status": status, "message": message}
+
+    if account not in ACCOUNTS:
+        raise ValueError(f"unknown YouTube account {account!r}")
+    if not yt_secret().exists():
+        return out("unknown", "OAuth client missing: put it at secrets/youtube_client_secret.json")
+    token = yt_token(cfg, account)
+    if not token.exists():
+        return out("signin", "not signed in yet")
+    try:
+        creds = Credentials.from_authorized_user_file(str(token), YT_SCOPES)
+    except (ValueError, OSError):
+        return out("signin", "saved login is unreadable; sign in again")
+    if creds.valid:
+        return out("connected", "signed in")
+    if not creds.refresh_token:
+        return out("expired", "login expired and can't be refreshed; sign in again")
+    try:
+        creds.refresh(Request())
+    except RefreshError:
+        return out("signin", "Google revoked or expired this login; sign in again")
+    except Exception as e:  # network / Google outage: the login may still be fine
+        return out("unknown", f"couldn't reach Google ({type(e).__name__})")
+    token.write_text(creds.to_json())
+    return out("connected", "signed in (token refreshed)")
+
+
+def youtube_client(cfg, account="stories", interactive=True, force=False):
+    """interactive=False (background callers): never open a browser login, raise SystemExit instead.
+    force=True: ignore the saved login and always run the browser sign-in."""
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
     from google_auth_oauthlib.flow import InstalledAppFlow
     from googleapiclient.discovery import build
 
-    secret = ROOT / "secrets" / "youtube_client_secret.json"
+    secret = yt_secret()
     if not secret.exists():
         raise SystemExit("YouTube: put your Google OAuth desktop client at secrets/youtube_client_secret.json (see README)")
-    token = cfg["work_dir"] / f"youtube_token_{account}.json"
-    creds = Credentials.from_authorized_user_file(str(token), YT_SCOPES) if token.exists() else None
+    token = yt_token(cfg, account)
+    creds = Credentials.from_authorized_user_file(str(token), YT_SCOPES) if token.exists() and not force else None
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
             creds.refresh(Request())

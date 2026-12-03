@@ -58,11 +58,11 @@ def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
-                                       "fetch", "auto", "automemes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "status", "leet", "llm-env", "llm"])
+                                       "fetch", "auto", "automemes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "status", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
-    p.add_argument("--force", action="store_true", help="scan: rescan files already scanned")
+    p.add_argument("--force", action="store_true", help="scan: rescan files already scanned | youtube-auth: sign in again even if logged in")
     p.add_argument("--yt", action="store_true", help="upload: YouTube only")
     p.add_argument("--keep-review-until-both", action="store_true", help="upload: keep the review files until both platforms succeed")
     p.add_argument("--tt", action="store_true", help="upload: TikTok only")
@@ -123,8 +123,13 @@ def main():
     if args.command == "youtube-auth":
         if args.source not in publish.ACCOUNTS:
             raise SystemExit(f"youtube-auth <{'|'.join(publish.ACCOUNTS)}>")
-        publish.youtube_client(cfg, args.source)
+        publish.youtube_client(cfg, args.source, force=args.force)
         return print(f"youtube: '{args.source}' logged in")
+    if args.command == "youtube-status":  # for storydesk: JSON list of {account, status, message}
+        if args.source and args.source not in publish.ACCOUNTS:
+            raise SystemExit(f"youtube-status [{'|'.join(publish.ACCOUNTS)}]")
+        accounts = [args.source] if args.source else publish.ACCOUNTS
+        return print(json.dumps([publish.youtube_account_status(cfg, a) for a in accounts]))
     if args.command == "schedule":
         scheduled = schedule.run(cfg)
         if not scheduled:
