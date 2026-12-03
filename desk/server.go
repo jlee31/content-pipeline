@@ -385,7 +385,8 @@ var errBusy = fmt.Errorf("a batch / auto run is already going")
 // quietActs open or write something instead of starting a job, so they still work while the card's
 // recording has a scan / automemes / cuts job running.
 var quietActs = map[string]bool{"edit": true, "meme-edit": true, "leet-folder": true, "reveal": true, "flags": true, "llm": true,
-	"meme-make": true, "meme-save": true, "meme-preview": true, "meme-caption-preview": true, "cc-preview": true, "open-capcut": true}
+	"meme-make": true, "meme-save": true, "meme-preview": true, "meme-caption-preview": true, "cc-preview": true, "open-capcut": true,
+	"rank-label": true}
 
 // llmSwitch is the app-wide LLM choice (work/llm.txt, storypipe/llm.py); "" = config.yaml decides (Claude).
 func (s *server) llmSwitch() string {
@@ -678,6 +679,28 @@ func (s *server) act(a action) (string, error) {
 		}
 		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
 		return "", writeFlags(s.root, stem, flags)
+	case "rank-label": // K / X in the clips player: tell the ranker this moment is (not) wanted
+		f, err := footage()
+		if err != nil {
+			return "", err
+		}
+		var in struct {
+			T     float64
+			Label int
+			Note  string
+		}
+		if err := json.Unmarshal([]byte(a.Text), &in); err != nil {
+			return "", fmt.Errorf("bad rank-label: %v", err)
+		}
+		if in.T < 0 || in.T != in.T || (in.Label != 0 && in.Label != 1) {
+			return "", fmt.Errorf("rank-label needs t >= 0 and label 0 or 1")
+		}
+		note := strings.TrimSpace(in.Note)
+		if len(note) > 300 {
+			note = note[:300]
+		}
+		ev := RankEvent{Event: "label", Video: filepath.ToSlash(f), T: in.T, Label: in.Label, Note: note}
+		return map[int]string{1: "kept", 0: "skipped"}[in.Label] + " for the ranker", appendRankEvent(s.root, ev)
 	case "meme-make": // save a recording range as a draft
 		f, err := footage()
 		if err != nil {
@@ -1009,6 +1032,9 @@ func (s *server) act(a action) (string, error) {
 		}
 		if s.keyBusy(meme.ID) {
 			return "", fmt.Errorf("%s is still running", meme.ID)
+		}
+		if ev, ok := memeDeleteEvent(*meme); ok {
+			appendRankEvent(s.root, ev) // best effort: a failed log line must not block the delete
 		}
 		for _, p := range []string{
 			filepath.Join(s.root, meme.File),

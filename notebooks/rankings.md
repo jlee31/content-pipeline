@@ -8,7 +8,8 @@ One `## <rule name>` section per rule, then `key: value` lines:
 - `weight:` how much the rule adds to a second's score. Negative = penalty. Default 1.
 - `clip:` what it looks like, phrases separated by `|`. CLIP compares every frame to them
   (and to the baseline). Describe the frame plainly, like a photo caption.
-- `words:` what someone says, separated by `|`. Whisper transcribes the audio.
+- `words:` what someone says, separated by `|`. Whisper transcribes your mic track when the recording has one
+  (OBS Audio Track 2), otherwise the whole mix, NPCs included.
   A trailing `*` matches any ending (`fuck*` hits fuck, fucking, fucked).
 - `motion:` one or more of, separated by `|`:
   - `spike`: the whole frame suddenly changes a lot (impact, explosion, hard cut)
@@ -17,6 +18,8 @@ One `## <rule name>` section per rule, then `key: value` lines:
   - `silent`: a local motion spike with no sound spike (glitchy physics)
   - `still`: almost nothing moves or the screen is black (menus, loading, standing around)
 - `audio:` `spike` (sudden jump in volume) and/or `loud`
+- `track:` `launched`: a person or car rises more than its own height within ~1s once camera motion is
+  removed (ragdolled, launched, flying glitch). Slow, so it only checks the `TRACK_TOP` best candidates.
 - `match:` `any` (default: the strongest detector counts) or `all` (every detector must fire)
 
 `## baseline` is special: its phrases describe normal, boring gameplay. A `clip:` rule fires only when a
@@ -29,6 +32,7 @@ clip: a car driving down a city street | a person walking on a sidewalk | a view
 weight: 5
 clip: a person flying high through the air | a car flying in the sky | a car stuck on top of a building | a body stuck inside a wall | a person floating in the air
 motion: upward | silent
+track: launched
 
 ## crash
 weight: 4

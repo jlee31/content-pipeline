@@ -559,3 +559,49 @@ func TestRerenderAHandEditNeverRewritesIt(t *testing.T) {
 		t.Fatalf("ok=%v script=%q lines=%v", j.OK, b, j.Lines)
 	}
 }
+
+func TestMemeDeleteLogsSkipForRanker(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, memesDir), 0o755)
+	os.WriteFile(filepath.Join(root, memesDir, "meh.md"), []byte("clip: content/gta/recordings/x.mp4\nstart: 1:00\nend: 1:12.5\ncaption: me when\n---\n"), 0o644)
+	os.WriteFile(filepath.Join(root, memesDir, "comp.md"), []byte("clip: work/compile/a.mp4\nstart: 0\nend: 8\n---\n"), 0o644)
+	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
+	for _, id := range []string{"meh", "comp"} {
+		if _, err := s.act(action{Do: "meme-delete", Key: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(root, rankEventsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	var ev RankEvent
+	if len(lines) != 1 || json.Unmarshal([]byte(lines[0]), &ev) != nil {
+		t.Fatalf("want one event (compiled clips don't count), got %q", b)
+	}
+	if ev.Event != "meme-delete" || ev.Video != "content/gta/recordings/x.mp4" || ev.T != 60 || ev.End == nil || *ev.End != 72.5 || ev.Label != 0 || ev.Note != "me when" {
+		t.Fatalf("event = %+v", ev)
+	}
+}
+
+func TestRankLabel(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, recordingsDir), 0o755)
+	os.WriteFile(filepath.Join(root, recordingsDir, "rec.mp4"), []byte("x"), 0o644)
+	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
+	msg, err := s.act(action{Do: "rank-label", Key: "content/gta/recordings/rec.mp4", Text: `{"t":12.5,"label":1}`})
+	if err != nil || msg != "kept for the ranker" {
+		t.Fatalf("msg=%q err=%v", msg, err)
+	}
+	if _, err := s.act(action{Do: "rank-label", Key: "content/gta/recordings/rec.mp4", Text: `{"t":3,"label":2}`}); err == nil {
+		t.Error("label 2 should be rejected")
+	}
+	if _, err := s.act(action{Do: "rank-label", Key: "content/gta/recordings/../x.mp4", Text: `{"t":3,"label":0}`}); err == nil {
+		t.Error("paths outside the recordings should be rejected")
+	}
+	b, _ := os.ReadFile(filepath.Join(root, rankEventsFile))
+	if !strings.Contains(string(b), `"event":"label","video":"content/gta/recordings/rec.mp4","t":12.5,"label":1`) {
+		t.Fatalf("events = %s", b)
+	}
+}

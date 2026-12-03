@@ -72,13 +72,27 @@ def find(moments, key):
     return best
 
 
-def record(labels, *, video, moment, label, reason, source, emb_model):
-    """Add or replace (same video, peak within SAME seconds) one label."""
-    entry = {"video": str(video), "peak": float(moment["peak"]), "start": float(moment["start"]),
+def vkey(video):
+    """A video as stored in labels: relative to the repo when it's inside it, else as given."""
+    p = Path(video)
+    try:
+        return (ROOT / p if not p.is_absolute() else p).resolve().relative_to(ROOT).as_posix()
+    except ValueError:
+        return str(video)
+
+
+def now():
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def record(labels, *, video, moment, label, reason, source, emb_model, origin="explicit", at=None):
+    """Add or replace (same video, peak within SAME seconds) one label. origin: "explicit" (you said so: the
+    notebook or K / X in Storydesk) or "auto" (inferred from memes, flags and deleted drafts)."""
+    entry = {"video": vkey(video), "peak": float(moment["peak"]), "start": float(moment["start"]),
              "end": float(moment["end"]), "label": int(label), "reason": reason, "source": source,
              "features": {k: round(float(v), 4) for k, v in moment["features"].items()},
              "emb": [round(float(x), 5) for x in moment["emb"]], "emb_model": emb_model,
-             "at": datetime.now().isoformat(timespec="seconds")}
+             "origin": origin, "at": at or now()}
     labels[:] = [l for l in labels if not (l["video"] == entry["video"] and abs(l["peak"] - entry["peak"]) <= SAME)]
     labels.append(entry)
     return entry
@@ -100,8 +114,9 @@ def add_labels(feedback, moments, *, video=None, source, emb_model, path=STORE):
 
 
 def labeled(labels, video, peak):
+    video = vkey(video)
     for l in labels:
-        if l["video"] == str(video) and abs(l["peak"] - peak) <= SAME:
+        if l["video"] == video and abs(l["peak"] - peak) <= SAME:
             return l
     return None
 
@@ -154,7 +169,7 @@ class Learner:
 def similarity(emb, labels, *, emb_model, exclude=None):
     """(score in [-1, 1], nearest label) for one moment: +1 = looks just like a kept clip, -1 = a skipped one."""
     pool = [l for l in labels if l.get("emb_model") == emb_model
-            and not (exclude and l["video"] == str(exclude[0]) and abs(l["peak"] - exclude[1]) <= SAME)]
+            and not (exclude and l["video"] == vkey(exclude[0]) and abs(l["peak"] - exclude[1]) <= SAME)]
     if not pool:
         return 0.0, None
     E = np.array([l["emb"] for l in pool], np.float32)
@@ -189,6 +204,112 @@ def rerank(moments, *, video=None, source, emb_model, learn_weight, similar_weig
     for i, m in enumerate(moments, 1):
         m["rank"] = i
     return moments[:top] if top else moments, learner
+
+
+# --- labels you never typed: what you already did in Storydesk ------------------------------------------------
+EVENTS = ROOT / "work" / "rank" / "events.jsonl"   # written by Storydesk (desk/rank.go): K / X, deleted drafts
+PAYOFF_BEFORE_END = 2.0  # a meme / range ends ~1.5s after its payoff (AGENTS.md), so the payoff is near the end
+
+
+def _mtime(p):
+    return datetime.fromtimestamp(Path(p).stat().st_mtime).isoformat(timespec="seconds")
+
+
+def _clock(s):
+    return sum(float(x) * 60 ** i for i, x in enumerate(reversed(str(s).strip().split(":"))))
+
+
+def _meme_fields(text):
+    head = re.split(r"(?m)^---\s*$", text, maxsplit=1)[0]
+    out = {}
+    for line in head.splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            out[k.strip().lower()] = v.split("  #")[0].strip()
+    return out
+
+
+def _payoff(start, end):
+    return max(start, end - PAYOFF_BEFORE_END) if end and end > start else start
+
+
+def implicit(video, root=ROOT, events=None):
+    """Keep/skip events for one recording from Storydesk's state, oldest first:
+    meme drafts / rendered / posted memes and hand flags = keep (auto); a deleted draft = skip (auto);
+    K / X in the clips player = keep / skip (explicit). A deleted draft whose moment is still a meme or flag
+    is ignored (you kept it after all)."""
+    root, video = Path(root), vkey(video)
+    events = Path(events) if events else root / "work" / "rank" / "events.jsonl"
+    posted = set((root / "posted.txt").read_text().split()) if (root / "posted.txt").exists() else set()
+    out = []
+    for md in sorted((root / "content" / "gta" / "memes").glob("*.md")):
+        f = _meme_fields(md.read_text(errors="ignore"))
+        if not f.get("clip") or vkey(f["clip"]) != video or not f.get("start"):
+            continue
+        start = _clock(f["start"])
+        end = _clock(f["end"]) if f.get("end") else start + 15
+        state = "posted" if md.stem in posted else \
+            "rendered" if (root / "output" / "review" / f"{md.stem}.mp4").exists() else "draft"
+        out.append({"peak": _payoff(start, end), "start": start, "end": end, "label": 1, "origin": "auto",
+                    "reason": f"auto: meme {state}" + (f" ({f['caption']})" if f.get("caption") else ""),
+                    "at": _mtime(md)})
+    flags = root / "work" / "flags" / f"{Path(video).stem}.json"
+    if flags.exists():
+        try:
+            for fl in json.loads(flags.read_text()):
+                t, end = float(fl["t"]), fl.get("end")
+                note = str(fl.get("note") or "").strip()
+                if note.lower().startswith("sfx:"):
+                    continue  # a sound cue, not a verdict on the moment
+                out.append({"peak": _payoff(t, float(end)) if end else t, "start": t - 8 if not end else t,
+                            "end": float(end) if end else t + 4, "label": 1, "origin": "auto",
+                            "reason": "auto: flag" + (f" ({note})" if note else ""), "at": _mtime(flags)})
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+            pass
+    keeps = [e["peak"] for e in out]
+    if events.exists():
+        for line in events.read_text().splitlines():
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if vkey(ev.get("video", "")) != video:
+                continue
+            t, end = float(ev["t"]), ev.get("end")
+            note = str(ev.get("note") or "").strip()
+            if ev.get("event") == "label":
+                out.append({"peak": t, "start": t - 8, "end": t + 4, "label": int(ev["label"]), "origin": "explicit",
+                            "reason": ("storydesk: keep" if ev["label"] else "storydesk: skip") + (f" ({note})" if note else ""),
+                            "at": ev.get("at", "")})
+            elif ev.get("event") == "meme-delete":
+                peak = _payoff(t, float(end)) if end else t + 8
+                if any(abs(k - peak) <= SAME for k in keeps):
+                    continue
+                out.append({"peak": peak, "start": t, "end": float(end) if end else t + 15, "label": 0,
+                            "origin": "auto", "reason": "auto: deleted draft" + (f" ({note})" if note else ""),
+                            "at": ev.get("at", "")})
+    return sorted(out, key=lambda e: e["at"])
+
+
+def harvest(video, *, describe, lo, hi, source, emb_model, root=ROOT, path=STORE, events=None):
+    """Turn implicit() events with lo <= peak < hi into labels. describe(peak) -> (features, emb) for that moment,
+    from the notebook's own signals. Never lets an auto label replace one you set yourself; otherwise the newer
+    event wins. Returns the labels it added or changed."""
+    labels = load(path)
+    changed = []
+    for ev in implicit(video, root, events):
+        if not lo <= ev["peak"] < hi:
+            continue
+        old = labeled(labels, video, ev["peak"])
+        if old and ((old.get("origin", "explicit") == "explicit" and ev["origin"] == "auto") or old.get("at", "") >= ev["at"]):
+            continue
+        features, emb = describe(ev["peak"])
+        moment = {"peak": ev["peak"], "start": ev["start"], "end": ev["end"], "features": features, "emb": emb}
+        changed.append(record(labels, video=video, moment=moment, label=ev["label"], reason=ev["reason"],
+                              source=source, emb_model=emb_model, origin=ev["origin"], at=ev["at"]))
+    if changed:
+        save(labels, path)
+    return changed
 
 
 _CLIP = {}

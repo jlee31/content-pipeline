@@ -50,7 +50,7 @@ async function poll() {
   render();
 }
 
-const QUIET = ["edit", "meme-edit", "leet-folder", "reveal", "flags", "llm", "open-capcut", "meme-save", "meme-make"]; // actions that don't start a job
+const QUIET = ["edit", "meme-edit", "leet-folder", "reveal", "flags", "llm", "open-capcut", "meme-save", "meme-make", "rank-label"]; // actions that don't start a job
 
 async function act(body) {
   try {
@@ -505,6 +505,8 @@ function footagePanel(key) {
             <input id="fnote" placeholder="note for the agent (optional): what happens / caption idea" maxlength="300">
             <button class="btn primary" data-flag>⚑ FLAG HERE <kbd>F</kbd></button>
             <button class="btn" data-flagend>⇥ SET END <kbd>E</kbd></button>
+            <button class="btn" data-ranklabel="1" title="tell the clip ranker you want moments like this">✓ KEEP <kbd>K</kbd></button>
+            <button class="btn" data-ranklabel="0" title="tell the clip ranker you don't want moments like this">✕ SKIP <kbd>X</kbd></button>
             <span class="keys">space play · ←/→ 5s · ⇧ 1s · J/L 30s · , . frame</span>
           </div>
           <div id="ov-flags"></div>
@@ -604,7 +606,7 @@ function renderFlags() {
            <button class="btn tiny danger" data-unflag="${i}" title="delete flag">✕</button>
          </div>
          </div>`).join("")}</div>`
-    : `<div class="empty" style="padding:14px 0">watch it and press F at anything funny: the agent and cuts will clip your flags</div>`;
+    : `<div class="empty" style="padding:14px 0">watch it and press F at anything funny: the agent and cuts will clip your flags · K / X teach the clip ranker what you want</div>`;
   renderTimeline();
 }
 function addFlag() {
@@ -620,6 +622,17 @@ function addFlag() {
   renderFlags();
   saveFlags();
   toast(`flagged ${hms(t)}`);
+}
+// K / X: a keep / skip label for the clip ranker (work/rank/events.jsonl -> notebooks/feedback.py);
+// the note box doubles as the reason ("npc talking, nothing happens")
+function rankLabel(label) {
+  const v = $("#player");
+  if (!v || !S.open) return;
+  const note = $("#fnote").value.trim();
+  $("#fnote").value = "";
+  SFX.play("click");
+  act({ do: "rank-label", key: S.open.key, text: JSON.stringify({ t: +v.currentTime.toFixed(2), label, note }) })
+    .then((ok) => ok && toast(`${label ? "kept" : "skipped"} ${hms(v.currentTime)} for the ranker`));
 }
 function setFlagEnd() {
   const v = $("#player");
@@ -676,6 +689,8 @@ function playerKey(e) {
   const k = e.key;
   if (k === "f" || k === "F") addFlag();
   else if (k === "e" || k === "E") setFlagEnd();
+  else if (k === "k" || k === "K") rankLabel(1);
+  else if (k === "x" || k === "X") rankLabel(0);
   else if (k === " ") v.paused ? v.play() : v.pause();
   else if (k === "ArrowLeft") step(e.shiftKey ? -1 : -5);
   else if (k === "ArrowRight") step(e.shiftKey ? 1 : 5);
@@ -1104,6 +1119,8 @@ document.addEventListener("click", async (e) => {
   }
   if (e.target.closest("[data-flag]")) return addFlag();
   if (e.target.closest("[data-flagend]")) return setFlagEnd();
+  const rl = e.target.closest("[data-ranklabel]");
+  if (rl) return rankLabel(+rl.dataset.ranklabel);
   const unflag = e.target.closest("[data-unflag]");
   if (unflag) {
     S.flags.splice(+unflag.dataset.unflag, 1);

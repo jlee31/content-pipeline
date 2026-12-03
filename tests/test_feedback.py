@@ -72,3 +72,56 @@ def test_rerank_pushes_lookalikes_of_skips_down(tmp_path):
     top, _ = feedback.rerank(new, video="new.mov", source="cl", emb_model="m",
                              learn_weight=4, similar_weight=4, path=store)
     assert top[0]["peak"] == 30 and top[1]["similar"] < 0 and top[1]["similar_to"] == "skipped: menu"
+
+
+def storydesk_root(tmp_path):
+    """A fake project: one draft, one posted meme, a flag, a deleted draft, a K and an X, on one recording."""
+    rec = "content/gta/recordings/rec.mov"
+    (tmp_path / "content/gta/memes").mkdir(parents=True)
+    (tmp_path / "output/review").mkdir(parents=True)
+    (tmp_path / "work/flags").mkdir(parents=True)
+    (tmp_path / "work/rank").mkdir(parents=True)
+    (tmp_path / "content/gta/memes/a.md").write_text(f"clip: {rec}\nstart: 1:40\nend: 1:52  # payoff\ncaption: me when\n---\n")
+    (tmp_path / "content/gta/memes/b.md").write_text(f"clip: {rec}\nstart: 300\nend: 310\n---\n")
+    (tmp_path / "content/gta/memes/other.md").write_text("clip: content/gta/recordings/other.mov\nstart: 5\nend: 9\n---\n")
+    (tmp_path / "posted.txt").write_text("b\n")
+    (tmp_path / "work/flags/rec.json").write_text('[{"t": 500, "end": null, "note": "ragdoll"}, {"t": 520, "note": "sfx: boom.mp3"}]')
+    (tmp_path / "work/rank/events.jsonl").write_text("\n".join([
+        f'{{"event":"meme-delete","video":"{rec}","t":700,"end":712,"label":0,"note":"meh","at":"2026-12-01T10:00:00"}}',
+        f'{{"event":"meme-delete","video":"{rec}","t":98,"end":112,"label":0,"at":"2026-12-01T10:00:00"}}',  # still a meme (a.md)
+        f'{{"event":"label","video":"{rec}","t":900,"label":1,"note":"","at":"2026-12-01T11:00:00"}}',
+        f'{{"event":"label","video":"{rec}","t":950,"label":0,"note":"npc talking","at":"2026-12-01T11:00:01"}}',
+        "not json",
+    ]))
+    return tmp_path, rec
+
+
+def test_implicit_reads_storydesk_state(tmp_path):
+    root, rec = storydesk_root(tmp_path)
+    got = {round(e["peak"]): (e["label"], e["origin"], e["reason"]) for e in feedback.implicit(rec, root)}
+    assert got == {
+        110: (1, "auto", "auto: meme draft (me when)"),
+        308: (1, "auto", "auto: meme posted"),
+        500: (1, "auto", "auto: flag (ragdoll)"),
+        710: (0, "auto", "auto: deleted draft (meh)"),
+        900: (1, "explicit", "storydesk: keep"),
+        950: (0, "explicit", "storydesk: skip (npc talking)"),
+    }
+
+
+def test_harvest_never_overrides_your_labels_and_is_idempotent(tmp_path):
+    root, rec = storydesk_root(tmp_path)
+    store = tmp_path / "labels.json"
+    mine = moment(1, 500, {"crash": 0.1}, [1, 0])
+    feedback.add_labels({1: "- actually boring"}, [mine], video=rec, source="cl", emb_model="m", path=store)
+    describe = lambda peak: ({"crash": 0.5}, unit([0, 1]))
+    added = feedback.harvest(rec, describe=describe, lo=0, hi=800, source="cl", emb_model="m", root=root, path=store)
+    assert sorted(round(l["peak"]) for l in added) == [110, 308, 710]  # 500 is yours; 900/950 are outside lo..hi
+    labels = feedback.load(store)
+    assert feedback.labeled(labels, rec, 500)["label"] == 0
+    assert feedback.harvest(rec, describe=describe, lo=0, hi=800, source="cl", emb_model="m", root=root, path=store) == []
+    # a K pressed later in Storydesk is explicit too, and newer: it wins over the notebook label
+    with open(root / "work/rank/events.jsonl", "a") as f:
+        f.write(f'\n{{"event":"label","video":"{rec}","t":501,"label":1,"note":"","at":"2999-01-01T00:00:00"}}')
+    feedback.harvest(rec, describe=describe, lo=0, hi=800, source="cl", emb_model="m", root=root, path=store)
+    assert feedback.labeled(feedback.load(store), rec, 500)["label"] == 1
