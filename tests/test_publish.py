@@ -166,3 +166,15 @@ def test_youtube_status_rejects_unknown_account():
     import pytest
     with pytest.raises(ValueError):
         publish.youtube_account_status(CFG, "../x")
+
+
+def test_upload_limit_error_is_explained(tmp_path, monkeypatch):
+    cfg = review(tmp_path, "vid", "Title\n\n#reddit\n")
+    cfg["work_dir"].mkdir()
+
+    def refuse(c, i, at=None):
+        raise RuntimeError("<HttpError 400 ... 'reason': 'uploadLimitExceeded'}]>")
+    monkeypatch.setattr(publish, "upload_youtube", refuse)
+    summary = publish.run(cfg, ["vid"], yt=True, tt=False)
+    assert any("FAIL" in l and "daily upload limit" in l for l in summary)
+    assert (cfg["review_dir"] / "vid.mp4").exists()

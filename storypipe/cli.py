@@ -118,8 +118,11 @@ def main():
     if args.command == "upload":
         ids = [args.source, *args.times] if args.source else []
         both = args.yt == args.tt  # neither or both flags -> both platforms
-        return publish.run(cfg, ids, yt=both or args.yt, tt=both or args.tt, publish_at=args.at,
-                           keep_review_until_both=args.keep_review_until_both)
+        summary = publish.run(cfg, ids, yt=both or args.yt, tt=both or args.tt, publish_at=args.at,
+                              keep_review_until_both=args.keep_review_until_both)
+        if any(line.lstrip().startswith(("FAIL", "MISSING")) for line in summary):
+            raise SystemExit(1)  # so Storydesk marks the job failed
+        return
     if args.command == "youtube-auth":
         if args.source not in publish.ACCOUNTS:
             raise SystemExit(f"youtube-auth <{'|'.join(publish.ACCOUNTS)}>")

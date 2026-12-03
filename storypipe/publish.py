@@ -258,6 +258,21 @@ def upload_tiktok(cfg, item_id):
 
 # ---- command ---------------------------------------------------------------------------------------------
 
+YT_ERRORS = {  # Google error reason -> what to tell the user
+    "uploadLimitExceeded": "channel hit YouTube's daily upload limit (rolling 24h); try again tomorrow, the video stays in review",
+    "quotaExceeded": "YouTube API daily quota used up (resets at midnight Pacific); try again later",
+}
+
+
+def explain(e):
+    """A failed upload's error, in plain words when it's a known YouTube refusal."""
+    text = str(e)
+    for reason, msg in YT_ERRORS.items():
+        if reason in text:
+            return msg
+    return text
+
+
 def run(cfg, ids, yt=True, tt=True, publish_at=None, *, keep_review_until_both=False):
     if ids == ["all"]:
         ids = sorted(f.stem for f in cfg["review_dir"].glob("*.mp4"))
@@ -285,7 +300,7 @@ def run(cfg, ids, yt=True, tt=True, publish_at=None, *, keep_review_until_both=F
                 summary.append(f"  ok       {item_id} -> {name} {entry[name].get('url') or entry[name].get('status')}")
             except (Exception, SystemExit) as e:
                 ok = False
-                summary.append(f"  FAIL     {item_id} -> {name}: {e}")
+                summary.append(f"  FAIL     {item_id} -> {name}: {explain(e)}")
             write_json(log_path, log)
         if ok and required.issubset(entry):
             mark_posted(cfg, [item_id])
