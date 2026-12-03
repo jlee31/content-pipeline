@@ -53,6 +53,7 @@ animations/*/
 # storydesk binary; the app's own click sound is kept
 desk/storydesk
 !desk/ui/sfx/*.wav
+!desk/ui/sfx/*.mp3
 
 # your sound effects (storydesk click sounds, matched by name)
 assets/soundeffects/

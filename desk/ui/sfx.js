@@ -1,4 +1,4 @@
-// Click sounds: starting a job plays the bundled ui/sfx/retro-arcade-button.wav; everything else is a small
+// Click sounds: starting a job plays ui/sfx/retro-arcade-button.wav, a failure plays ui/sfx/fail.mp3; everything else is a small
 // synthesized blip. Toggle with ♪ SFX in the top bar.
 "use strict";
 
@@ -8,8 +8,8 @@ const SFX = (() => {
   let on = true;
   try { on = localStorage.getItem("sfx") !== "0"; } catch {}
 
-  const FILES = { shoot: "sfx/retro-arcade-button.wav" }; // role -> bundled file; other roles are synthesized
-  const VOL = { shoot: 0.5 };
+  const FILES = { shoot: "sfx/retro-arcade-button.wav", fail: "sfx/fail.mp3" }; // role -> bundled file; other roles are synthesized
+  const VOL = { shoot: 0.5, fail: 0.6 };
 
   function audio() {
     if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();

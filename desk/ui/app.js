@@ -57,7 +57,7 @@ async function act(body) {
   try {
     const r = await fetch("/api/act", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) return SFX.play("slap"), toast(j.error || r.statusText, true), false;
+    if (!r.ok) return SFX.play("fail"), toast(j.error || r.statusText, true), false;
     if (j.message) toast(j.message);
     if (/upload/.test(body.do)) SFX.play("boom");
     else if (!QUIET.includes(body.do)) SFX.play("shoot");
