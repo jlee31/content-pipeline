@@ -28,7 +28,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from storypipe import db, trending
+from storypipe import db
 from storypipe.background import pick_music, probe_duration
 from storypipe.clean import human
 from storypipe.config import ROOT, done
@@ -292,9 +292,7 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
 
 
 def post_text(cfg, meme, music):
-    cap = (cfg.get("trending") or {}).get("max_tags", 8)
-    tags = trending.merge_tags(cfg["memes"]["tags"], trending.youtube_trending(cfg, "gta"), cap)
-    parts = [meme["title"], tags]
+    parts = [meme["title"], cfg["memes"]["tags"]]
     if music:
         name = Path(music["file"]).name
         parts.append(cfg["music"].get("credits", {}).get(name) or f"Music: {Path(name).stem}")

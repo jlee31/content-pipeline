@@ -102,20 +102,13 @@ Scanned recordings also stop story backgrounds from landing on pause menus or lo
 Memes: `memes/<name>.md` names a clip, in/out times, a top caption, and optional punchline text
 (format in `CLAUDE.md`). Output goes to `review/` like stories: `.mp4`, `.jpg`, `.txt`.
 
-## Trending hashtags
+## Clip ideas
 
-Meme captions get a trending-hashtag boost automatically: a YouTube search scoped to the GTA-clips
-niche (highest-viewed recent Shorts) finds currently-trending hashtags and appends up to
-`trending.max_tags` (default 8) of them on top of `memes.tags` in `config.yaml`, never replacing your
-static tags. It's cached about a day at a time, so it doesn't call the YouTube API on every render, and
-it fails open: if the API call errors (no token yet, quota, network), captions just fall back to the
-static tags.
-
-TikTok doesn't have an equivalent trending API available to this app (that needs TikTok's separate,
-business-verified Research API), so TikTok-side signal is manual. Edit `trending/manual.md` with any
-TikTok sounds, hashtags, or clip ideas you've noticed trending; `automemes` reads it and uses it as
-inspiration when picking/captioning moments. If the file is missing or over a week old, `automemes`
-prints a reminder to add fresh ideas.
+Meme captions use the static tags in `memes.tags` (`config.yaml`). Edit `trending/manual.md` with any
+TikTok sounds, hashtags, or clip ideas you've noticed; `automemes` reads it and uses it as inspiration
+when picking and captioning moments. If the file is missing or over a week old, `automemes` prints a
+reminder to add fresh ideas. Sound bites in `trending/` (vine-boom, slap, and the rest) are separate:
+they show up in Storydesk's clips player so you can drop one onto a timeline.
 
 ## Storydesk (the app)
 
