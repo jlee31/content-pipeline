@@ -37,6 +37,9 @@ def youtube_trending(cfg, niche, client=None):
         return cached["hashtags"]
     try:
         if client is None:
+            token = cfg["work_dir"] / "youtube_token.json"
+            if not token.exists():
+                raise RuntimeError("no cached YouTube token; skipping rather than opening an interactive auth flow")
             from storypipe.publish import youtube_client
             client = youtube_client(cfg)
         since = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
