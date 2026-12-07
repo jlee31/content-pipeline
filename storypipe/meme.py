@@ -4,21 +4,22 @@
     start: 12:31.5
     end: 12:44
     caption: when the cop says pull over but you just stole a jet
-    layout: fit        # fit (default): gameplay fills frame below the caption | crop: full-screen center crop |
+    layout: fit        # fit (default) and crop: gameplay fills the frame, caption overlaid on top |
                        #   half: gameplay fills the top half, a reaction image fills the bottom half
     zoom: 1.2          # fit/half only: >1 crops the sides so the gameplay is bigger
     image: shocked.jpg # half only: reaction image from images/, fills the bottom half
     speed: 1           # 0.5-2
     audio: game        # game (default) | music | both
     title: post text (defaults to the caption)
+    size: 80           # optional caption font size in px (36-160); omit for memes.size in config.yaml
     ---
     3.5 | WAIT FOR IT          # punchline text over the clip at 3.5s (output time) for 2s
     8-10 | BRO WHAT            # ...or from 8s to 10s
     6.2 | sfx:vine-boom.mp3    # mixes trending/vine-boom.mp3 in at 6.2s instead of drawing text
     cc: punchy         # optional: bakes a color-correction preset (natural | punchy | warm) into the render
 
-The caption is drawn black-on-white above the gameplay (classic meme layout). sfx beats come from
-Storydesk's trending sidebar (desk/ui/app.js): dragging a sound onto a footage timeline there writes
+The top caption is white text with a black stroke over the gameplay, for fit, crop, and half.
+sfx beats come from Storydesk's trending sidebar (desk/ui/app.js): dragging a sound onto a footage timeline there writes
 a hand flag noting which sound and when; copy that into an `sfx:<file>` beat line to actually mix it in.
 cc comes from Storydesk's per-flag color-correction preset picker, which also lets you preview it instantly
 before committing (desk/server.go's cc-preview action) -- CapCut by hand is still available as a fallback."""
@@ -34,7 +35,7 @@ from storypipe.clean import human
 from storypipe.config import ROOT, done
 from storypipe.render import thumbnail
 
-KEYS = {"clip", "start", "end", "caption", "layout", "zoom", "image", "speed", "audio", "title", "cc"}
+KEYS = {"clip", "start", "end", "caption", "layout", "zoom", "image", "speed", "audio", "title", "cc", "size"}
 BEAT_HOLD = 2.0
 PAD = 44
 
@@ -79,9 +80,12 @@ def parse(path):
         "audio": f.get("audio", "game").lower(),
         "title": human(f.get("title") or f.get("caption", "")),
         "cc": f.get("cc", "").strip().lower(),
+        "size": int(f["size"]) if f.get("size") else None,
         "beats": [],
         "sfx": [],
     }
+    if meme["size"] is not None and not 36 <= meme["size"] <= 160:
+        raise SystemExit(f"{path}: size must be 36-160")
     if meme["cc"] and meme["cc"] not in CC_PRESETS:
         raise SystemExit(f"{path}: unknown cc preset {meme['cc']!r}; one of {', '.join(CC_PRESETS)}")
     if meme["layout"] == "half":
@@ -129,54 +133,34 @@ def wrap(draw, text, font, max_w):
     return lines + [line] if line else lines
 
 
-FIT_TOP = 0.16  # fit layout: fraction of the frame reserved above the gameplay for the caption
-
 def geometry(cfg, meme, src_w, src_h):
     """(gameplay height, gameplay top y) on the output canvas."""
-    W, H = cfg["video"]["width"], cfg["video"]["height"]
-    if meme["layout"] == "crop":
-        return H, 0
+    H = cfg["video"]["height"]
     if meme["layout"] == "half":
         return round(H / 2 / 2) * 2, 0
-    fg_y = round(H * FIT_TOP / 2) * 2
-    return H - fg_y, fg_y
+    return H, 0  # fit and crop: gameplay fills the frame; the caption is overlaid
 
 
-def caption_png(cfg, meme, fg_y, dest):
-    """Full-frame transparent overlay: white caption box sitting on top of the gameplay."""
+def caption_png(cfg, meme, dest):
+    """Full-frame transparent overlay: white text with a black stroke, in the upper portion."""
     W, H, mc = cfg["video"]["width"], cfg["video"]["height"], cfg["memes"]
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     if meme["caption"]:
         draw = ImageDraw.Draw(img)
-        size = mc["size"]
-        if meme["layout"] == "half":
-            # drawn straight over the gameplay, no box: white text with a black stroke like beat text
+        size = meme["size"] or mc["size"]
+        while True:
             font = ImageFont.truetype(mc["font"], size)
             lines = wrap(draw, meme["caption"], font, W - 2 * PAD)
             line_h = int(size * 1.22)
-            y = 60
-            for line in lines:
-                draw.text((W / 2, y), line, font=font, fill="white", anchor="ma",
-                          stroke_width=max(4, size // 14), stroke_fill="black")
-                y += line_h
-        else:
-            while True:
-                font = ImageFont.truetype(mc["font"], size)
-                lines = wrap(draw, meme["caption"], font, W - 2 * PAD)
-                line_h = int(size * 1.22)
-                box_h = line_h * len(lines) + 2 * PAD
-                top = fg_y - box_h if meme["layout"] == "fit" else int(H * 0.12)
-                if top >= 80 or size <= 36:
-                    break
-                size -= 4
-            if meme["layout"] == "fit":
-                draw.rectangle((0, top, W, fg_y), fill="white")
-            else:
-                draw.rounded_rectangle((PAD // 2, top, W - PAD // 2, top + box_h), radius=28, fill="white")
-            y = top + PAD
-            for line in lines:
-                draw.text((W / 2, y), line, font=font, fill="black", anchor="ma")
-                y += line_h
+            # half stays at the configured size; fit and crop shrink so the block stays in the upper portion
+            if meme["layout"] == "half" or line_h * len(lines) <= H * 0.30 or size <= 36:
+                break
+            size -= 4
+        y = 60
+        for line in lines:
+            draw.text((W / 2, y), line, font=font, fill="white", anchor="ma",
+                      stroke_width=max(4, size // 14), stroke_fill="black")
+            y += line_h
     img.save(dest)
 
 
@@ -216,7 +200,7 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
     v, mc = cfg["video"], cfg["memes"]
     W, H, dur, sp = v["width"], v["height"], meme["duration"], meme["speed"]
     fg_h, fg_y = geometry(cfg, meme, *src)
-    caption_png(cfg, meme, fg_y, d / "caption.png")
+    caption_png(cfg, meme, d / "caption.png")
     beat_y = (fg_y + fg_h + 200) if meme["layout"] == "fit" and fg_y + fg_h + 200 < H - 200 else int(H * 0.68)
     inputs = ["-ss", f"{meme['start']:.3f}", "-t", f"{meme['end'] - meme['start']:.3f}", "-i", str(meme["clip"]),
               "-loop", "1", "-i", str(d / "caption.png")]
@@ -239,15 +223,8 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
             "[imgpad][fg]overlay=0:0[base]",
         ]
     else:
-        # fit: fill the band below the caption completely (cover-crop), no letterbox dead space
-        graph = [
-            f"{pre},split[a][b]",
-            # blur a small copy then scale up: same look, far cheaper than blurring at full size
-            f"[a]scale={W // 4}:{H // 4}:force_original_aspect_ratio=increase,crop={W // 4}:{H // 4},"
-            f"boxblur=12:2,eq=brightness=-0.12,scale={W}:{H}[bgv]",
-            f"[b]scale={zw}:{zh}:force_original_aspect_ratio=increase,crop={W}:{fg_h}[fg]",
-            f"[bgv][fg]overlay=0:{fg_y}[base]",
-        ]
+        # fit: cover-crop the full frame (zoom crops the sides). The caption is overlaid on top.
+        graph = [f"{pre},scale={zw}:{zh}:force_original_aspect_ratio=increase,crop={W}:{H}[base]"]
     graph.append("[base][1:v]overlay=0:0[v0]")
     last = "v0"
     for i, (a, b, text) in enumerate(meme["beats"], 1):

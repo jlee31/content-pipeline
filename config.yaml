@@ -25,8 +25,8 @@ scan:
 memes:
   dir: memes
   tags: "#gta6 #gta #gtavi #gaming #fyp"
-  font: /System/Library/Fonts/Supplemental/Arial Bold.ttf   # top caption (black on white)
-  size: 64
+  font: /System/Library/Fonts/Supplemental/Arial Bold.ttf   # top caption, white with a black stroke
+  size: 64              # default caption px; a meme file can override with size:
   beat_font: /System/Library/Fonts/Supplemental/Impact.ttf  # punchline text over the clip
   beat_size: 120
   loudness: -14         # LUFS for the game audio

@@ -498,6 +498,14 @@ function footagePanel(key) {
               <option value="punchy">punchy</option>
               <option value="warm">warm</option>
             </select>
+            <select id="fsize" title="caption font size in pixels. default uses memes.size in config.yaml">
+              <option value="0">font size</option>
+              <option value="48">48</option>
+              <option value="64">64</option>
+              <option value="80">80</option>
+              <option value="96">96</option>
+              <option value="120">120</option>
+            </select>
             <button class="btn primary" data-flag>⚑ FLAG HERE <kbd>F</kbd></button>
             <button class="btn" data-flagend>⇥ SET END <kbd>E</kbd></button>
             <span class="keys">space play · ←/→ 5s · ⇧ 1s · J/L 30s · , . frame</span>
@@ -566,7 +574,7 @@ let flagSaveT;
 function saveFlags() {
   clearTimeout(flagSaveT);
   const key = S.open?.key;
-  const body = JSON.stringify(S.flags.map((f) => ({ t: +f.t.toFixed(2), end: f.end == null ? null : +f.end.toFixed(2), note: f.note || "", preset: f.preset || "" })));
+  const body = JSON.stringify(S.flags.map((f) => ({ t: +f.t.toFixed(2), end: f.end == null ? null : +f.end.toFixed(2), note: f.note || "", preset: f.preset || "", size: +f.size || 0 })));
   flagSaveT = setTimeout(() => act({ do: "flags", key, text: body }), 300);
 }
 function renderFlags() {
@@ -586,8 +594,11 @@ function renderFlags() {
            <select class="cc-select" data-presetsel="${i}" title="color-correction preset">
              ${CC_PRESETS.map((p) => `<option value="${p}"${f.preset === p ? " selected" : ""}>${p || "no cc"}</option>`).join("")}
            </select>
+           <select class="cc-select" data-sizesel="${i}" title="caption font size in pixels. default uses memes.size in config.yaml">
+             ${[0, 48, 64, 80, 96, 120].map((n) => `<option value="${n}"${(+f.size || 0) === n ? " selected" : ""}>${n ? n : "font"}</option>`).join("")}
+           </select>
            <button class="btn tiny primary" data-makememe="${i}" title="write memes/<id>.md from this flag and render it, right now">✂ MAKE MEME</button>
-           ${f.preset ? `<button class="btn tiny" data-capcut="${i}" title="cut this range and open it in CapCut too (optional, manual touch-up)">🎨 CAPCUT</button>` : ""}
+           ${f.preset ? `<button class="btn tiny" data-capcut="${i}" title="cuts this flag's range to cuts/&lt;stem&gt;/cc_&lt;t&gt;.mp4 and opens it in CapCut">🎨 CAPCUT</button>` : ""}
            <button class="btn tiny danger" data-unflag="${i}" title="delete flag">✕</button>
          </div>
          ${S.ccPreviewFor === i ? `<div class="cc-preview">${S.ccPreviewPair
@@ -628,7 +639,8 @@ function addFlag() {
   const t = v.currentTime;
   const note = $("#fnote").value.trim();
   const preset = $("#fpreset")?.value || "";
-  S.flags.push({ t, end: null, note, preset });
+  const size = +($("#fsize")?.value || 0);
+  S.flags.push({ t, end: null, note, preset, size });
   S.flags.sort((a, b) => a.t - b.t);
   S.flagSel = S.flags.findIndex((f) => f.t === t);
   $("#fnote").value = "";
@@ -709,6 +721,8 @@ function wirePlayer() {
       saveFlags();
       ccPreview(+pi);
     }
+    const si = e.target.dataset.sizesel;
+    if (si != null && S.flags[si]) (S.flags[si].size = +e.target.value || 0), saveFlags();
   });
   renderFlags();
 }
@@ -804,8 +818,8 @@ function renderOverlayLive() {
       !f.scanned && `<button class="btn primary" data-do="scan" ${live ? "disabled" : ""}>◎ SCAN FOR MOMENTS</button>`,
       f.flags.length > 0 && `<button class="btn primary" data-do="automemes-flags" ${live ? "disabled" : ""}>✦ CLAUDE: CLIP MY ${f.flags.length} FLAG${f.flags.length > 1 ? "S" : ""}</button>`,
       f.scanned && `<button class="btn ${f.flags.length ? "" : "primary"}" data-do="automemes" ${live ? "disabled" : ""}>✦ CLAUDE: FIND MEMES${f.flags.length ? " + FLAGS" : ""}</button>`,
-      f.flags.length > 0 && `<button class="btn" data-do="cuts-flags" ${live ? "disabled" : ""}>✂ CUT MY FLAGS</button>`,
-      f.scanned && `<button class="btn" data-do="cuts" ${live ? "disabled" : ""}>✂ CUT RAW CLIPS</button>`,
+      f.flags.length > 0 && `<button class="btn" data-do="cuts-flags" title="raw clips land in cuts/ for Palmier Pro" ${live ? "disabled" : ""}>✂ CUT MY FLAGS</button>`,
+      f.scanned && `<button class="btn" data-do="cuts" title="raw clips land in cuts/ for Palmier Pro" ${live ? "disabled" : ""}>✂ CUT RAW CLIPS</button>`,
       `<button class="btn" data-reveal="${esc(f.file)}">⌕ REVEAL</button>`,
     ];
   } else if (type === "meme") {
@@ -881,7 +895,7 @@ document.addEventListener("click", async (e) => {
     if (!f) return;
     const key = S.open?.key || "";
     SFX.play("shoot");
-    return void act({ do: "meme-make", key, text: JSON.stringify({ t: f.t, end: f.end, note: f.note, preset: f.preset }) });
+    return void act({ do: "meme-make", key, text: JSON.stringify({ t: f.t, end: f.end, note: f.note, preset: f.preset, size: +f.size || 0 }) });
   }
   const capcut = e.target.closest("[data-capcut]");
   if (capcut) {

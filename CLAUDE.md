@@ -131,9 +131,10 @@ When the user adds OBS recordings to `videos/gta6/` (or Replay Buffer clips to `
 clip: videos/gta6/<file>.mkv
 start: 12:31.5
 end: 12:44
-caption: <top caption, black on white>
-layout: fit               # fit (default): gameplay band + caption box | crop: full-screen
+caption: <top caption, white with a black stroke, over the gameplay>
+layout: fit               # fit (default): full-frame gameplay, caption overlaid | crop: full-screen center crop
 zoom: 1.25                # fit only, 1-1.5: bigger gameplay, crops the sides
+size: 80                  # optional caption font size in px, 36-160; omit for memes.size in config.yaml
 speed: 1                  # 0.5-2; 0.5 for a slow-mo payoff clip
 audio: game               # game (default) | music | both
 title: <post text; defaults to the caption>
@@ -167,9 +168,12 @@ the final render as a `cc: <preset>` key in the generated `.md` (see the format 
 A flagged moment still has an optional "🎨 CAPCUT" button for a manual touch-up on top, but it's no longer
 required.
 
-**Captions:** a relatable setup the clip "answers", lowercase, under ~15 words. Formats that work:
-"me when…", "POV: …", "when the … says …", "nobody: / me: …", "my … after …". The joke is the
-contrast between the caption and the gameplay; never just describe what happens. Write 5, pick the best.
+**Captions:** under ~15 words, readable in a second. Two kinds both work. A relatable setup the clip
+answers: "me when…", "POV: …", "when the … says …", "nobody: / me: …". Or a spoken reaction, the way
+the reference clips do it: "ain't no way", "ohh noooo Jason". The joke can be the contrast or just
+the reaction. Never a paragraph, and never just a label of what is already obvious. Write 5, pick the best.
+Storydesk's font-size menu on a flag (48-120, or blank for the config default) is written as `size:`
+when you hit MAKE MEME.
 Beats: at most 2, 1-3 words, ALL CAPS, timed right before or on the payoff ("WAIT FOR IT", "BRO", "NAH").
 Several memes can use the same moment with different captions; give each its own file.
 No real people's names, no slurs, nothing about real tragedies.

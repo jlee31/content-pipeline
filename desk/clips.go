@@ -45,6 +45,7 @@ type Flag struct {
 	End    *float64 `json:"end"`
 	Note   string   `json:"note"`
 	Preset string   `json:"preset,omitempty"` // "", "natural", "punchy", "warm": bake this color correction in at render
+	Size   int      `json:"size,omitempty"`   // caption font size in px; 0 uses config.yaml memes.size
 }
 
 // UnmarshalJSON reads the old `"cc": true/false` field (pre-preset flags) as the "natural" preset, so
@@ -98,9 +99,12 @@ func uniqueMemeID(root, base string) string {
 // memeMarkdown builds a memes/<id>.md body (storypipe/meme.py's format) for a flag turned into a clip
 // straight from the Storydesk UI: sfx lines come from any sfx-noted flags that fall inside [start, end).
 // preset, if set, bakes that color-correction look into the final render (storypipe/meme.py's "cc:" key).
-func memeMarkdown(clipRel string, start, end float64, caption, preset string, sfx []Flag) string {
+func memeMarkdown(clipRel string, start, end float64, caption, preset string, size int, sfx []Flag) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "clip: %s\nstart: %.2f\nend: %.2f\ncaption: %s\n", clipRel, start, end, caption)
+	if size > 0 {
+		fmt.Fprintf(&b, "size: %d\n", size)
+	}
 	if preset != "" {
 		fmt.Fprintf(&b, "cc: %s\n", preset)
 	}
@@ -138,6 +142,9 @@ func writeFlags(root, stem string, flags []Flag) error {
 		f.Note = strings.TrimSpace(f.Note)
 		if _, ok := CCPresets[f.Preset]; !ok {
 			f.Preset = ""
+		}
+		if f.Size != 0 && (f.Size < 36 || f.Size > 160) {
+			f.Size = 0
 		}
 		clean = append(clean, f)
 	}

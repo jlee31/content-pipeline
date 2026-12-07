@@ -4,6 +4,15 @@ This document defines the style, tone, formatting, and emoji conventions for tex
 
 The goal is to make captions entertaining, expressive, attention-grabbing, and native to TikTok, Instagram Reels, and YouTube Shorts.
 
+The clips to aim at are short reactions, not explainers. Working references from issue #9:
+
+- "People doing anything and everything in GTA 6" (House of Highlights): a pile of chaotic moments, one loose caption.
+- "Ohh noooo Jason": one fail, the character's name, a spoken reaction.
+- "Ain't no way": disbelief, almost no setup.
+- "Willem Dafoe Looking Up Frightenly At Something": one face, one reaction, nothing else in the frame.
+
+A CapCut 4K tutorial on the same issue is about export polish, not a caption. One of the Instagram links no longer loads.
+
 ## 1. Overall Style
 
 - Use casual, conversational internet language.

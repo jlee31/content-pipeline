@@ -546,6 +546,7 @@ func (s *server) act(a action) (string, error) {
 			T, End float64
 			Note   string
 			Preset string
+			Size   int
 		}
 		if err := json.Unmarshal([]byte(a.Text), &in); err != nil {
 			return "", fmt.Errorf("bad meme-make: %v", err)
@@ -584,7 +585,7 @@ func (s *server) act(a action) (string, error) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return "", err
 		}
-		if err := os.WriteFile(path, []byte(memeMarkdown(f, in.T, in.End, caption, preset, sfx)), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte(memeMarkdown(f, in.T, in.End, caption, preset, in.Size, sfx)), 0o644); err != nil {
 			return "", err
 		}
 		s.storypipe("render "+id, id, "memes", "meme", "memes/"+id+".md")

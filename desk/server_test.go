@@ -273,7 +273,7 @@ func TestMemeMakeFromFlag(t *testing.T) {
 
 	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
 	msg, err := s.act(action{Do: "meme-make", Key: "videos/gta6/test.mp4",
-		Text: `{"t":20,"end":28,"note":"nice crash","preset":"punchy"}`})
+		Text: `{"t":20,"end":28,"note":"nice crash","preset":"punchy","size":80}`})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +287,7 @@ func TestMemeMakeFromFlag(t *testing.T) {
 	b, _ := os.ReadFile(matches[0])
 	body := string(b)
 	for _, want := range []string{"cc: punchy", "clip: videos/gta6/test.mp4", "start: 20.00", "end: 28.00",
-		"caption: nice crash", "2.00 | sfx: vine-boom.mp3"} {
+		"caption: nice crash", "size: 80", "2.00 | sfx: vine-boom.mp3"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in:\n%s", want, body)
 		}
