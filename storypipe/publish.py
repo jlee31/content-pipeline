@@ -8,12 +8,11 @@ needs a terminal). Unaudited apps can only upload to your drafts (`mode: inbox`)
 import os
 import time
 import webbrowser
-from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import requests
 
-from storypipe import db
+from storypipe import db, publication
 from storypipe.config import ROOT, mark_posted, read_json, write_json
 
 DEFAULTS = {
@@ -300,8 +299,6 @@ def run(cfg, ids, yt=True, tt=True, publish_at=None, *, keep_review_until_both=F
         ids = sorted(f.stem for f in cfg["review_dir"].glob("*.mp4"))
     if not ids:
         raise SystemExit("upload <id ...> | upload all   (ids are the output/review/ file names)")
-    log_path = cfg["work_dir"] / "published.json"
-    log = read_json(log_path) if log_path.exists() else {}
     required = {name for name, selected in (("youtube", yt), ("tiktok", tt))
                 if selected or keep_review_until_both}
     summary = []
@@ -309,23 +306,24 @@ def run(cfg, ids, yt=True, tt=True, publish_at=None, *, keep_review_until_both=F
         if not (cfg["review_dir"] / f"{item_id}.mp4").exists():
             summary.append(f"  MISSING  {item_id}: no output/review/{item_id}.mp4")
             continue
-        entry = log.setdefault(item_id, {})
-        ok = True
-        for name, on, fn in (("youtube", yt, lambda: upload_youtube(cfg, item_id, publish_at)),
-                             ("tiktok", tt, lambda: upload_tiktok(cfg, item_id))):
-            if not on or name in entry:
-                continue
-            print(f"{item_id}: uploading to {name}...", flush=True)
-            try:
-                entry[name] = {**fn(), "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-                db.record_upload(cfg, item_id, name, entry[name])
-                summary.append(f"  ok       {item_id} -> {name} {entry[name].get('url') or entry[name].get('status')}")
-            except (Exception, SystemExit) as e:
-                ok = False
-                summary.append(f"  FAIL     {item_id} -> {name}: {explain(e)}")
-            write_json(log_path, log)
-        if ok and required.issubset(entry):
-            mark_posted(cfg, [item_id])
-            summary.append(f"  posted   {item_id}")
+        with publication.locked(cfg) as log:
+            entry = log.get(item_id, {})
+            complete = {u["platform"] for u in db.uploads(cfg, item_id) if u["remote_id"]} | entry.keys()
+            ok = True
+            for name, on, fn in (("youtube", yt, lambda: upload_youtube(cfg, item_id, publish_at)),
+                                 ("tiktok", tt, lambda: upload_tiktok(cfg, item_id))):
+                if not on or name in complete:
+                    continue
+                print(f"{item_id}: uploading to {name}...", flush=True)
+                try:
+                    result = publication.record(cfg, log, item_id, name, fn())
+                    complete.add(name)
+                    summary.append(f"  ok       {item_id} -> {name} {result.get('url') or result.get('status')}")
+                except (Exception, SystemExit) as e:
+                    ok = False
+                    summary.append(f"  FAIL     {item_id} -> {name}: {explain(e)}")
+            if ok and required.issubset(complete):
+                mark_posted(cfg, [item_id])
+                summary.append(f"  posted   {item_id}")
     print("\nupload done:\n" + "\n".join(summary))
     return summary

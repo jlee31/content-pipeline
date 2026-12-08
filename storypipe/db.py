@@ -9,6 +9,8 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
+from storypipe import publication
+
 STATUSES = ["draft", "rendered", "approved", "scheduled", "posted", "rejected", "failed"]
 
 SCHEMA = """
@@ -98,7 +100,7 @@ def import_existing(cfg):
     notices = []
     posted_file = Path(cfg["posted_file"])
     review_dir = Path(cfg["review_dir"])
-    log = Path(cfg["work_dir"]) / "published.json"
+    log = publication.path(cfg)
     with closing(connect(cfg)) as con, con:
         con.execute("BEGIN IMMEDIATE")
         posted = set(posted_file.read_text().split()) if posted_file.exists() else set()
@@ -130,7 +132,7 @@ def import_existing(cfg):
                 notices.append(f"{item_id}: SQLite status updated from {status or 'missing'} to {file_status}")
 
         try:
-            published = json.loads(log.read_text()) if log.exists() else {}
+            published = publication.read(cfg)
         except json.JSONDecodeError as exc:
             notices.append(f"could not read {log}: {exc.msg} (line {exc.lineno})")
             return notices

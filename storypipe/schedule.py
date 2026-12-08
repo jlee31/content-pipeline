@@ -7,8 +7,7 @@ marks an item posted or touches output/review/, so the video is still there for 
 Only story-kind items are scheduled; memes and leet videos have their own, separate upload path."""
 from datetime import datetime, timedelta, timezone
 
-from storypipe import db, publish
-from storypipe.config import read_json, write_json
+from storypipe import db, publication, publish
 
 DEFAULTS = {"daily_cap": 10, "window": ["09:00", "21:00"]}
 
@@ -37,11 +36,6 @@ def _slot(opts, day, index):
     return start + step * index
 
 
-def _published_log(cfg):
-    path = cfg["work_dir"] / "published.json"
-    return path, (read_json(path) if path.exists() else {})
-
-
 def _scheduled_count(log, story_ids, day):
     """How many of these stories already have a YouTube publish_at on day's (local) date."""
     def on_day(at):
@@ -55,9 +49,13 @@ def run(cfg):
     """Assigns each `rendered` story its slot and uploads it to YouTube with that publishAt. Returns the
     list of (item_id, publish_at) it scheduled this run."""
     db.check_files(cfg)
+    with publication.locked(cfg) as log:
+        return _run(cfg, log)
+
+
+def _run(cfg, log):
     opts = settings(cfg)
     story_ids = {r["id"] for r in db.items(cfg) if r["kind"] == "story"}
-    log_path, log = _published_log(cfg)
     youtube_uploads = {u["item_id"] for u in db.uploads(cfg) if u["platform"] == "youtube"}
     todo = []
     for r in db.items(cfg, status="rendered"):
@@ -88,10 +86,7 @@ def run(cfg):
         publish_at = slot.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         result = publish.upload_youtube(cfg, row["id"], publish_at)
-        entry = log.setdefault(row["id"], {})
-        entry["youtube"] = {**result, "at": db.now()}
-        write_json(log_path, log)
-        db.record_upload(cfg, row["id"], "youtube", entry["youtube"])
+        publication.record(cfg, log, row["id"], "youtube", {**result, "publish_at": publish_at})
         db.set_status(cfg, row["id"], "scheduled")
 
         scheduled.append((row["id"], publish_at))

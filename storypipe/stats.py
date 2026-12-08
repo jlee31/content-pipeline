@@ -5,8 +5,8 @@ from contextlib import closing
 from datetime import datetime, timezone
 from statistics import mean
 
-from storypipe import db, ingest, meme, publish, voice
-from storypipe.config import posted, read_json, write_json
+from storypipe import db, ingest, meme, publication, publish, voice
+from storypipe.config import posted
 
 EXTRA_COLUMNS = {
     "comments": "INTEGER", "privacy": "TEXT", "duration_s": "REAL", "pulled_at": "TEXT",
@@ -45,10 +45,14 @@ def duration(value):
 
 
 def upload_accounts(cfg):
+    uploads = {u["item_id"]: u for u in db.uploads(cfg) if u["platform"] == "youtube" and u["remote_id"]}
+    for item_id, entries in publication.read(cfg).items():
+        youtube = entries.get("youtube", {})
+        if youtube.get("id"):
+            uploads[item_id] = dict(item_id=item_id, remote_id=youtube["id"], at=youtube.get("at"))
     grouped = defaultdict(dict)
-    for upload in db.uploads(cfg):
-        if upload["platform"] == "youtube" and upload["remote_id"]:
-            grouped[publish.yt_account(cfg, upload["item_id"])][upload["item_id"]] = upload
+    for item_id, upload in uploads.items():
+        grouped[publish.yt_account(cfg, item_id)][item_id] = upload
     return grouped
 
 
@@ -303,16 +307,18 @@ def link(cfg, dry_run=False):
                 remote = next(iter(remotes))
                 matches[ids[0]] = remote
                 used.add(remote)
+    if matches and not dry_run:
+        with publication.locked(cfg) as log:
+            current = {i: u["remote_id"] for account in upload_accounts(cfg).values() for i, u in account.items()}
+            taken = set(current.values())
+            for item_id, remote in list(matches.items()):
+                if item_id in current or remote in taken:
+                    del matches[item_id]
+                    continue
+                publication.record(cfg, log, item_id, "youtube", {"id": remote, "url": f"https://youtu.be/{remote}"})
+                db.set_status(cfg, item_id, "posted")
+                taken.add(remote)
     for item_id in sorted(pending):
         remote = matches.get(item_id)
         print(f"{item_id}: {'would link' if dry_run else 'match'} {remote}" if remote else f"{item_id}: no unique match")
-    if matches and not dry_run:
-        path = cfg["work_dir"] / "published.json"
-        log = read_json(path) if path.exists() else {}
-        for item_id, remote in matches.items():
-            entry = log.setdefault(item_id, {})
-            if not entry.get("youtube", {}).get("id"):
-                entry["youtube"] = {"id": remote, "url": f"https://youtu.be/{remote}", "at": db.now()}
-        write_json(path, log)
-        db.import_existing(cfg)
     return matches

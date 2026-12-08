@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-from storypipe import config, db, publish, stats
+from storypipe import config, db, publication, publish, stats
 
 
 def setup(tmp_path):
@@ -67,6 +67,7 @@ def test_pull_and_report_shorts_snapshots(tmp_path, monkeypatch):
 def test_link_matches_unique_titles_only_and_dry_run_leaves_no_link(tmp_path, monkeypatch):
     cfg = setup(tmp_path)
     cfg["posted_file"].write_text("one\ntwo\nthree\n")
+    db.import_existing(cfg)
     for item_id, title in [("one", "Real title"), ("two", "Same title"), ("three", "Same title")]:
         (cfg["scripts_dir"] / f"{item_id}.md").write_text(f"title: {title}\nid: {item_id}\n---\nbody")
     yt = SimpleNamespace(channels=lambda: endpoint(lambda **_: {"items": [
@@ -139,3 +140,22 @@ def test_analytics_access_error_and_empty_data_keep_counts_and_null_retention(tm
 def test_zero_duration_does_not_create_length_group():
     rows = [{"privacy": "public", "duration_s": 0, "views": 12}]
     assert stats.groups(rows)["duration_s"] == []
+
+
+def test_link_rechecks_upload_log_after_matching(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    cfg["posted_file"].write_text("old\n")
+    (cfg["scripts_dir"] / "old.md").write_text("title: Uploaded title\nid: old\n---\nstory")
+
+    def uploads(**_):
+        with publication.locked(cfg) as log:
+            publication.record(cfg, log, "other", "youtube", {"id": "taken"})
+        return {"items": [{"snippet": {"title": "Uploaded title"}, "contentDetails": {"videoId": "taken"}}]}
+
+    yt = SimpleNamespace(channels=lambda: endpoint(lambda **_: {"items": [
+        {"contentDetails": {"relatedPlaylists": {"uploads": "uploads"}}}]}),
+        playlistItems=lambda: endpoint(uploads))
+    monkeypatch.setattr(publish, "youtube_client", lambda *a, **k: yt)
+
+    assert stats.link(cfg) == {}
+    assert list(publication.read(cfg)) == ["other"]
