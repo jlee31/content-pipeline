@@ -497,6 +497,7 @@ function footagePanel(key) {
               <option value="natural">natural</option>
               <option value="punchy">punchy</option>
               <option value="warm">warm</option>
+              <option value="ultra">ultra</option>
             </select>
             <select id="fsize" title="caption font size in pixels. default uses memes.size in config.yaml">
               <option value="0">font size</option>
@@ -541,7 +542,7 @@ function playSound(path) {
 }
 
 // --- clips player: hand flags (work/flags/<stem>.json) for Claude / cuts ---
-const CC_PRESETS = ["", "natural", "punchy", "warm"];
+const CC_PRESETS = ["", "natural", "punchy", "warm", "ultra"];
 
 // tlWindow: the time range the timeline bar currently represents -- the whole recording, or (once
 // zoomed) just the selected flag's range, so dragging a sound onto a few seconds is actually precise.

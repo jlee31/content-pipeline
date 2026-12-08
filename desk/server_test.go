@@ -418,6 +418,9 @@ func TestCCPreview(t *testing.T) {
 			t.Errorf("missing preview file %q", p)
 		}
 	}
+	if _, err := s.act(action{Do: "cc-preview", Key: "videos/gta6/test.mp4", Text: `{"t":0,"end":1,"preset":"ultra"}`}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.act(action{Do: "cc-preview", Key: "videos/gta6/test.mp4", Text: `{"t":0,"end":1,"preset":"nope"}`}); err == nil {
 		t.Error("unknown preset should error")
 	}
