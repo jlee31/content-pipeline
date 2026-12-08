@@ -119,17 +119,26 @@ def test_analytics_access_error_and_empty_data_keep_counts_and_null_retention(tm
     for item_id in ids:
         db.record_upload(cfg, item_id, "youtube", {"id": item_id})
     yt = SimpleNamespace(videos=lambda: endpoint(lambda **_: {"items": [
-        {"id": item_id, "status": {"privacyStatus": "public"}, "statistics": {"viewCount": "5"}} for item_id in ids]}))
+        {"id": item_id, "status": {"privacyStatus": "public"}, "statistics": {"viewCount": "5"},
+         "contentDetails": {"duration": "PT40S"}} for item_id in ids]}))
+
+    fail_retention = False
 
     def query(**params):
-        if params["filters"] == "video==forbidden":
+        if params["dimensions"] == "elapsedVideoTimeRatio" and params["filters"] == "video==forbidden" and fail_retention:
             raise HttpError(Response({"status": "403"}), b'{"error":{"message":"Scope or API disabled"}}')
+        if params["dimensions"] == "elapsedVideoTimeRatio" and params["filters"] == "video==forbidden":
+            return {"columnHeaders": [{"name": "elapsedVideoTimeRatio"}, {"name": "audienceWatchRatio"}],
+                    "rows": [[.05, .8], [.1, .7]]}
         return {"rows": []}
 
     monkeypatch.setattr(publish, "youtube_client", lambda *a, **k: yt)
     monkeypatch.setattr(publish, "youtube_analytics_client", lambda *a: SimpleNamespace(
         reports=lambda: SimpleNamespace(query=lambda **params: SimpleNamespace(execute=lambda: query(**params)))))
 
+    assert stats.pull(cfg)
+    assert abs(stats.report(cfg)["rows"][0]["kept_3s"] - .75) < 1e-6
+    fail_retention = True
     assert stats.pull(cfg)
     forbidden, fresh = stats.report(cfg)["rows"]
     assert forbidden["analytics_status"] == "HTTP 403"

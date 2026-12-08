@@ -81,7 +81,8 @@ def snapshot(con, item_id, remote, stamp, analytics, remote_id):
         "published_at": snippet.get("publishedAt"), "youtube_title": snippet.get("title"),
         "analytics_status": "unavailable" if privacy == "public" else None,
     }
-    curve = None
+    row['kept_3s'] = None
+    curve = []
     if analytics and privacy == "public":
         try:
             playback = report_rows(analytics, remote_id, day, "creatorContentType",
@@ -111,10 +112,9 @@ def snapshot(con, item_id, remote, stamp, analytics, remote_id):
     with con:
         con.execute(f"INSERT INTO stats ({keys}) VALUES ({values}) ON CONFLICT (item_id, day) DO UPDATE SET {updates}",
                     tuple(row.values()))
-        if curve is not None:
-            con.execute("DELETE FROM retention WHERE item_id=? AND day=?", (item_id, day))
-            con.executemany("INSERT INTO retention VALUES (?, ?, ?, ?)",
-                            [(item_id, day, ratio, watch) for ratio, watch in curve])
+        con.execute("DELETE FROM retention WHERE item_id=? AND day=?", (item_id, day))
+        con.executemany("INSERT INTO retention VALUES (?, ?, ?, ?)",
+                        [(item_id, day, ratio, watch) for ratio, watch in curve])
 
 
 def pull(cfg, when=None):
