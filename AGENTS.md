@@ -18,6 +18,7 @@ serves "does the viewer keep watching?" but the two formats earn that differentl
 - Before saying done: change one line the feature depends on, confirm a test goes red, revert.
 - UI changes need the verifier's marked-up screenshot from the running app.
 - List what the tests do NOT cover.
+- A Cursor stop hook (`.cursor/hooks/verify-on-stop.py`) reruns both test suites when an agent finishes and sends it back if they fail.
 
 ## Commits
 
