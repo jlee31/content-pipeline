@@ -5,7 +5,7 @@ Statuses: draft -> rendered -> approved -> scheduled -> posted, plus rejected, f
 import json
 import sqlite3
 import sys
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,7 +25,15 @@ CREATE TABLE IF NOT EXISTS stats (
     likes INTEGER, PRIMARY KEY (item_id, day));
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT, started TEXT NOT NULL, seconds REAL, summary TEXT);
+CREATE TABLE IF NOT EXISTS retention (
+    item_id TEXT, day TEXT, ratio REAL, watch REAL, PRIMARY KEY (item_id, day, ratio));
 """
+SCHEMA_VERSION = 1
+STATS_COLUMNS = {
+    "comments": "INTEGER", "privacy": "TEXT", "duration_s": "REAL", "pulled_at": "TEXT",
+    "published_at": "TEXT", "youtube_title": "TEXT", "engaged_views": "INTEGER",
+    "content_type": "TEXT", "kept_3s": "REAL", "analytics_status": "TEXT",
+}
 
 
 def now():
@@ -37,8 +45,34 @@ def connect(cfg):
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path, timeout=30)
     con.row_factory = sqlite3.Row
-    con.executescript(SCHEMA)
+    try:
+        if con.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+            with con:
+                con.execute("BEGIN IMMEDIATE")
+                if con.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+                    for statement in SCHEMA.strip().rstrip(";").split(";"):
+                        con.execute(statement)
+                    for table, columns in (("stats", STATS_COLUMNS), ("uploads", {"publish_at": "TEXT"})):
+                        existing = {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}
+                        for name, kind in columns.items():
+                            if name not in existing:
+                                con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+                    con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    except BaseException:
+        con.close()
+        raise
     return con
+
+
+@contextmanager
+def reader(cfg):
+    path = (Path(cfg["work_dir"]) / "pipeline.db").resolve()
+    if not path.is_file():
+        yield None
+        return
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=30)) as con:
+        con.row_factory = sqlite3.Row
+        yield con
 
 
 def _check(status):
@@ -76,12 +110,15 @@ def items(cfg, status=None):
 
 
 def _store_upload(con, item_id, platform, fields, at):
-    con.execute("INSERT OR REPLACE INTO uploads (item_id, platform, remote_id, url, privacy, at) VALUES (?,?,?,?,?,?)",
-                (item_id, platform, *fields, at))
+    con.execute("""
+        INSERT INTO uploads (item_id, platform, remote_id, url, privacy, publish_at, at) VALUES (?,?,?,?,?,?,?)
+        ON CONFLICT (item_id, platform) DO UPDATE SET remote_id=excluded.remote_id, url=excluded.url,
+            privacy=excluded.privacy, publish_at=excluded.publish_at, at=excluded.at
+        """, (item_id, platform, *fields, at))
 
 
 def _upload_fields(result):
-    return result.get("id") or result.get("publish_id"), result.get("url"), result.get("privacy")
+    return result.get("id") or result.get("publish_id"), result.get("url"), result.get("privacy"), result.get("publish_at")
 
 
 def record_upload(cfg, item_id, platform, result):
@@ -95,8 +132,14 @@ def uploads(cfg, item_id=None):
     sql, args = "SELECT * FROM uploads", ()
     if item_id:
         sql, args = sql + " WHERE item_id=?", (item_id,)
-    with closing(connect(cfg)) as con:
+    with reader(cfg) as con:
+        if con is None or not has_table(con, "uploads"):
+            return []
         return [dict(r) for r in con.execute(sql, args)]
+
+
+def has_table(con, name):
+    return con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
 
 
 def _file_changes(cfg, con):
@@ -146,8 +189,10 @@ def _file_changes(cfg, con):
             if prior and prior["remote_id"]:
                 if not fields[0]:
                     continue
+                if fields[0] == prior["remote_id"] and not fields[-1]:
+                    fields = (*fields[:-1], prior["publish_at"])
             at = result.get("at") or (prior["at"] if prior else None) or now()
-            if prior is None or (*fields, at) != tuple(prior[k] for k in ("remote_id", "url", "privacy", "at")):
+            if prior is None or (*fields, at) != tuple(prior[k] for k in ("remote_id", "url", "privacy", "publish_at", "at")):
                 uploads.append((item_id, platform, fields, at))
                 notices.append(f"{item_id}: reconciled {platform} upload in SQLite from {log.name}")
     for item_id, platform in sorted(recorded.keys() - seen):

@@ -8,29 +8,7 @@ from statistics import mean
 from storypipe import db, ingest, meme, publication, publish, voice
 from storypipe.config import posted
 
-EXTRA_COLUMNS = {
-    "comments": "INTEGER", "privacy": "TEXT", "duration_s": "REAL", "pulled_at": "TEXT",
-    "published_at": "TEXT", "youtube_title": "TEXT", "engaged_views": "INTEGER",
-    "content_type": "TEXT", "kept_3s": "REAL", "analytics_status": "TEXT",
-}
 METRICS = ("views", "avg_view_seconds", "avg_view_pct", "engaged_views", "kept_3s")
-
-
-def connect(cfg):
-    con = db.connect(cfg)
-    try:
-        with con:
-            con.execute("BEGIN IMMEDIATE")
-            columns = {row["name"] for row in con.execute("PRAGMA table_info(stats)")}
-            for name, kind in EXTRA_COLUMNS.items():
-                if name not in columns:
-                    con.execute(f"ALTER TABLE stats ADD COLUMN {name} {kind}")
-            con.execute("""CREATE TABLE IF NOT EXISTS retention (
-                item_id TEXT, day TEXT, ratio REAL, watch REAL, PRIMARY KEY (item_id, day, ratio))""")
-    except BaseException:
-        con.close()
-        raise
-    return con
 
 
 def number(value):
@@ -142,7 +120,7 @@ def pull(cfg, when=None):
     stamp = (when or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")
     total = 0
     failed = False
-    with closing(connect(cfg)) as con:
+    with closing(db.connect(cfg)) as con:
         for account, uploads in upload_accounts(cfg).items():
             try:
                 yt = publish.youtube_client(cfg, account, interactive=False)
@@ -230,15 +208,19 @@ def report(cfg, when=None):
     today = (when or datetime.now(timezone.utc)).astimezone(timezone.utc).date()
     source = features(cfg)
     result = []
-    with closing(connect(cfg)) as con:
-        latest = {r["item_id"]: dict(r) for r in con.execute("""
-            SELECT s.* FROM stats s WHERE s.day=(SELECT MAX(t.day) FROM stats t WHERE t.item_id=s.item_id)""")}
-        curves = defaultdict(list)
-        for point in con.execute("""
-            SELECT r.* FROM retention r
-            WHERE r.day=(SELECT MAX(t.day) FROM stats t WHERE t.item_id=r.item_id)
-            ORDER BY r.item_id, r.ratio"""):
-            curves[point["item_id"]].append([point["ratio"], point["watch"]])
+    latest = {}
+    curves = defaultdict(list)
+    with db.reader(cfg) as con:
+        if con is not None and db.has_table(con, "stats"):
+            con.execute("BEGIN")
+            latest = {r["item_id"]: dict(r) for r in con.execute("""
+                SELECT s.* FROM stats s WHERE s.day=(SELECT MAX(t.day) FROM stats t WHERE t.item_id=s.item_id)""")}
+            if db.has_table(con, "retention"):
+                for point in con.execute("""
+                    SELECT r.* FROM retention r
+                    WHERE r.day=(SELECT MAX(t.day) FROM stats t WHERE t.item_id=r.item_id)
+                    ORDER BY r.item_id, r.ratio"""):
+                    curves[point["item_id"]].append([point["ratio"], point["watch"]])
     for account, uploads in upload_accounts(cfg).items():
         for item_id, upload in uploads.items():
             row = {"item_id": item_id, **latest.get(item_id, {})}

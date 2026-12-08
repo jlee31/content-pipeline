@@ -1,13 +1,15 @@
+import sys
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-from storypipe import config, db, publication, publish, stats
+from storypipe import cli, config, db, publication, publish, stats
 
 
 def setup(tmp_path):
     cfg = {**config.load(), "work_dir": tmp_path / "work", "scripts_dir": tmp_path / "scripts",
+           "review_dir": tmp_path / "review",
            "memes_dir": tmp_path / "memes", "posted_file": tmp_path / "posted.txt"}
-    for key in ("scripts_dir", "memes_dir"):
+    for key in ("scripts_dir", "memes_dir", "review_dir"):
         cfg[key].mkdir()
     return cfg
 
@@ -135,6 +137,22 @@ def test_analytics_access_error_and_empty_data_keep_counts_and_null_retention(tm
     for row in (forbidden, fresh):
         assert row["views"] == 5 and "avg_view_pct" in row and row["avg_view_pct"] is None
         assert row["kept_3s"] is None and row["retention"] == []
+
+
+def test_report_is_read_only_even_with_unimported_files(tmp_path, monkeypatch, capsys):
+    cfg = setup(tmp_path)
+    db.upsert_item(cfg, "stale", status="draft")
+    (cfg["review_dir"] / "stale.mp4").touch()
+    config.write_json(cfg["work_dir"] / "published.json", {"from-log": {"youtube": {"id": "yt"}}})
+    monkeypatch.setattr(config, "load", lambda: cfg)
+    monkeypatch.setattr(sys, "argv", ["storypipe", "stats", "--json"])
+
+    path = cfg["work_dir"] / "pipeline.db"
+    before = path.read_bytes()
+    cli.main()
+    assert '"remote_id": "yt"' in capsys.readouterr().out
+    assert path.read_bytes() == before
+    assert db.items(cfg)[0]["status"] == "draft"
 
 
 def test_zero_duration_does_not_create_length_group():
