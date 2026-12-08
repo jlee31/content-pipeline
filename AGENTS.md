@@ -11,6 +11,14 @@ serves "does the viewer keep watching?" but the two formats earn that differentl
   in the first second. There's no narrative patience to spend; it's eye-catching, funny, or a clean failure
   (crash, ragdoll, fail) and nothing else. If it needs setup to land, it's the wrong clip.
 
+  ## Definition of done
+- Run `go test ./...` in desk/ and `.venv/bin/pytest -q` yourself; paste the real output, never a summary count.
+- Any JSON written to work/ must have a test that feeds real Python output through Go's reader. No hand-typed fixtures for cross-layer data.
+- New folder under work/ that the UI displays? Add it to the /file/ allowlist in server.go.
+- Before saying done: change one line the feature depends on, confirm a test goes red, revert.
+- UI changes need the verifier's marked-up screenshot from the running app.
+- List what the tests do NOT cover.
+
 ## Commits
 
 Prefer many small, meaningful Git commits over a few large commits. Keep each commit focused on one reviewable change.
