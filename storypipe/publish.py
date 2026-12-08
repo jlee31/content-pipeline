@@ -22,6 +22,8 @@ DEFAULTS = {
 }
 # Full youtube scope: upload + thumbnails.set + videos.list/update (upload-only can't read back or fix metadata)
 YT_SCOPES = ["https://www.googleapis.com/auth/youtube"]
+YT_ANALYTICS_SCOPES = ["https://www.googleapis.com/auth/yt-analytics.readonly",
+                       "https://www.googleapis.com/auth/youtube.readonly"]
 TT_API = "https://open.tiktokapis.com/v2"
 TT_SCOPES = "user.info.basic,video.upload,video.publish"
 
@@ -72,7 +74,7 @@ def yt_token(cfg, account):
 
 def youtube_account_status(cfg, account):
     """Storydesk's account check: {account, status, message}, never token contents. status is connected,
-    expired (no refresh token), signin (missing / unreadable / revoked login) or unknown (couldn't verify).
+    expired (no refresh token), signin (missing / unreadable / revoked login), rescope or unknown.
     An expired access token with a refresh token is refreshed and saved."""
     from google.auth.exceptions import RefreshError
     from google.auth.transport.requests import Request
@@ -80,6 +82,11 @@ def youtube_account_status(cfg, account):
 
     def out(status, message):
         return {"account": account, "status": status, "message": message}
+
+    def connected(creds, message):
+        if not creds.has_scopes(YT_ANALYTICS_SCOPES):
+            return out("rescope", "Signed in for uploads. Sign in again to allow analytics.")
+        return out("connected", message)
 
     if account not in ACCOUNTS:
         raise ValueError(f"unknown YouTube account {account!r}")
@@ -89,11 +96,11 @@ def youtube_account_status(cfg, account):
     if not token.exists():
         return out("signin", "not signed in yet")
     try:
-        creds = Credentials.from_authorized_user_file(str(token), YT_SCOPES)
+        creds = Credentials.from_authorized_user_file(str(token))
     except (ValueError, OSError):
         return out("signin", "saved login is unreadable; sign in again")
     if creds.valid:
-        return out("connected", "signed in")
+        return connected(creds, "signed in")
     if not creds.refresh_token:
         return out("expired", "login expired and can't be refreshed; sign in again")
     try:
@@ -103,22 +110,21 @@ def youtube_account_status(cfg, account):
     except Exception as e:  # network / Google outage: the login may still be fine
         return out("unknown", f"couldn't reach Google ({type(e).__name__})")
     token.write_text(creds.to_json())
-    return out("connected", "signed in (token refreshed)")
+    return connected(creds, "signed in (token refreshed)")
 
 
-def youtube_client(cfg, account="stories", interactive=True, force=False):
+def _youtube_credentials(cfg, account, interactive, force):
     """interactive=False (background callers): never open a browser login, raise SystemExit instead.
     force=True: ignore the saved login and always run the browser sign-in."""
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
     from google_auth_oauthlib.flow import InstalledAppFlow
-    from googleapiclient.discovery import build
 
     secret = yt_secret()
     if not secret.exists():
         raise SystemExit("YouTube: put your Google OAuth desktop client at secrets/youtube_client_secret.json (see README)")
     token = yt_token(cfg, account)
-    creds = Credentials.from_authorized_user_file(str(token), YT_SCOPES) if token.exists() and not force else None
+    creds = Credentials.from_authorized_user_file(str(token)) if token.exists() and not force else None
     if not creds or not creds.valid:
         if creds and creds.expired and creds.refresh_token:
             creds.refresh(Request())
@@ -126,9 +132,25 @@ def youtube_client(cfg, account="stories", interactive=True, force=False):
             raise SystemExit(f"YouTube: no saved login for '{account}' (run `youtube-auth {account}`)")
         else:
             print(f"YouTube: log in with the Google account / channel for '{account}'", flush=True)
-            creds = InstalledAppFlow.from_client_secrets_file(str(secret), YT_SCOPES).run_local_server(port=0)
+            creds = InstalledAppFlow.from_client_secrets_file(
+                str(secret), YT_SCOPES + YT_ANALYTICS_SCOPES).run_local_server(port=0, prompt="consent")
         token.write_text(creds.to_json())
-    return build("youtube", "v3", credentials=creds)
+    return creds
+
+
+def youtube_client(cfg, account="stories", interactive=True, force=False):
+    from googleapiclient.discovery import build
+
+    return build("youtube", "v3", credentials=_youtube_credentials(cfg, account, interactive, force))
+
+
+def youtube_analytics_client(cfg, account):
+    from googleapiclient.discovery import build
+
+    creds = _youtube_credentials(cfg, account, interactive=False, force=False)
+    if not creds.has_scopes(YT_ANALYTICS_SCOPES):
+        raise SystemExit(f"Sign in again to allow analytics for '{account}'.")
+    return build("youtubeAnalytics", "v2", credentials=creds)
 
 
 def upload_youtube(cfg, item_id, publish_at=None):

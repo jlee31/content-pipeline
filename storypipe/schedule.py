@@ -54,9 +54,11 @@ def _scheduled_count(log, story_ids, day):
 def run(cfg):
     """Assigns each `rendered` story its slot and uploads it to YouTube with that publishAt. Returns the
     list of (item_id, publish_at) it scheduled this run."""
+    db.check_files(cfg)
     opts = settings(cfg)
     story_ids = {r["id"] for r in db.items(cfg) if r["kind"] == "story"}
     log_path, log = _published_log(cfg)
+    youtube_uploads = {u["item_id"] for u in db.uploads(cfg) if u["platform"] == "youtube"}
     todo = []
     for r in db.items(cfg, status="rendered"):
         if r["id"] not in story_ids:
@@ -64,7 +66,8 @@ def run(cfg):
         if log.get(r["id"], {}).get("youtube"):  # already on YouTube (e.g. TikTok half failed, or re-rendered)
             db.set_status(cfg, r["id"], "scheduled")
             continue
-        todo.append(r)
+        if r["id"] not in youtube_uploads and (cfg["review_dir"] / f"{r['id']}.mp4").is_file():
+            todo.append(r)
     if not todo:
         return []
 

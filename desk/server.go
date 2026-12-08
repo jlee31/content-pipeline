@@ -53,6 +53,9 @@ type server struct {
 	slots chan struct{} // at most 3 agent drafts at once
 	durs  map[string]float64
 	token string // only the Mac app has it (appOnly)
+
+	statsMu      sync.Mutex
+	statsAttempt time.Time
 }
 
 func (s *server) start(title, key, kind string) *Job {
@@ -481,6 +484,16 @@ func (s *server) keyBusy(key string) bool {
 }
 
 func (s *server) act(a action) (string, error) {
+	switch a.Do {
+	case "stats":
+		return s.statsReport()
+	case "stats-pull":
+		if !s.startStatsPull(false) {
+			return "", fmt.Errorf("already pulling YouTube stats")
+		}
+		return "pulling YouTube stats", nil
+	}
+
 	// one job per card: a double click (or a click before the next poll greys the button) must not
 	// upload twice or start two drafts of the same script
 	if a.Key != "" && !quietActs[a.Do] && s.keyBusy(a.Key) {

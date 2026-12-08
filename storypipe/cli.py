@@ -18,7 +18,8 @@
   posted <id ...> | posted all               -> mark uploaded: delete from output/review/, never re-render
   schedule                                   -> give every rendered story a spaced YouTube publishAt slot,
                                                 capped at publish.daily_cap/day; TikTok stays manual
-  status                                     -> counts per status + the queue (imports existing files first)
+  status                                     -> counts per status + the queue, with file state warnings
+  stats [--json] | stats pull | stats link [--dry-run] -> YouTube snapshots, retention and hand-posted links
   leet "<question>" [--notes "..."]          -> narrated LeetCode animation in animations/<slug>/ (headless agent)
   leet <slug> --notes "..."                  -> revise that animation with more notes
   leet <slug> --stage                        -> copy its render to output/review/leet-<slug>.* so `upload` can post it
@@ -33,7 +34,7 @@ import time
 from pathlib import Path
 
 from storypipe import background, captions, card, clean, config, ingest, meme, render, scan, voice
-from storypipe import agent, db, fetch, grade, leet, llm, palmier, publish, schedule
+from storypipe import agent, db, fetch, grade, leet, llm, palmier, publish, schedule, stats
 
 STAGES = {
     "script": clean.run,
@@ -58,7 +59,7 @@ def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
-                                       "fetch", "auto", "automemes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "status", "leet", "llm-env", "llm"])
+                                       "fetch", "auto", "automemes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "status", "stats", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
@@ -77,8 +78,15 @@ def main():
     p.add_argument("--no-sharp", action="store_true", help="palmier: skip the sharpen/clarity stack and 4K export")
     p.add_argument("--seconds", type=float, help="grade: only the first N seconds of each clip")
     p.add_argument("--llm", help="auto/automemes/leet: claude | codex | openrouter | <provider>:<model> (default: config.yaml agents:)")
+    p.add_argument("--json", action="store_true", help="stats: print the report as JSON")
+    p.add_argument("--dry-run", action="store_true", help="stats link: preview matches")
     args = p.parse_args()
     cfg = config.load()
+    # Storydesk calls these helpers for configuration, previews and account checks.
+    if args.command not in ("llm", "llm-env", "flag-window", "meme-caption-preview",
+                            "youtube-auth", "youtube-status", "tiktok-auth", "schedule") and not (
+                                args.command == "stats" and args.source == "link" and args.dry_run):
+        db.check_files(cfg)
     if args.command == "flag-window":
         from storypipe import flag_window
         from storypipe.background import probe_duration
@@ -87,8 +95,27 @@ def main():
         flag = {"t": float(args.times[0]), "end": None, "note": args.notes or ""}
         return print(json.dumps(flag_window.resolve(cfg, args.source, flag, probe_duration(args.source), args.llm)))
     if args.command == "status":
-        db.import_existing(cfg)
         return print(db.report(cfg))
+    if args.command == "stats":
+        if args.source not in (None, "pull", "link") or args.times:
+            p.error("stats [--json] | stats pull | stats link [--dry-run]")
+        if args.source == "pull":
+            if not stats.pull(cfg):
+                raise SystemExit(1)
+            return
+        if args.source == "link":
+            stats.link(cfg, args.dry_run)
+            return
+        report = stats.report(cfg)
+        if args.json:
+            return print(json.dumps(report))
+        print(f"{'ID':<42} {'PRIVACY':<9} {'AGE':>4} {'LEN':>5} {'VIEWS':>8} {'ENGAGED':>8} {'AVG %':>6} {'LIKES':>6} {'COMMENTS':>8}")
+        for row in report["rows"]:
+            values = [row.get(key) for key in ("age_days", "duration_s", "views", "engaged_views", "avg_view_pct", "likes", "comments")]
+            values = ["—" if v is None else f"{v:g}" for v in values]
+            print(f"{row['item_id']:<42} {row.get('privacy') or '—':<9} " + " ".join(
+                f"{value:>{width}}" for value, width in zip(values, (4, 5, 8, 8, 6, 6, 8))))
+        return
     if args.command == "batch":
         return batch(cfg)
     if args.command == "fetch":

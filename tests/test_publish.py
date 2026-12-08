@@ -106,6 +106,9 @@ class FakeCreds:
     def to_json(self):
         return '{"token": "NEWTOK"}'
 
+    def has_scopes(self, scopes):
+        return True
+
 
 def yt_setup(tmp_path, monkeypatch, creds=None, secret=True, token=True):
     from google.oauth2.credentials import Credentials
@@ -135,6 +138,19 @@ def test_youtube_status_valid(tmp_path, monkeypatch):
     cfg = yt_setup(tmp_path, monkeypatch, FakeCreds(valid=True))
     assert publish.youtube_account_status(cfg, "gta")["status"] == "connected"
     assert "old" in publish.yt_token(cfg, "gta").read_text()  # untouched
+
+
+def test_legacy_youtube_token_keeps_data_access_but_needs_analytics_consent(tmp_path, monkeypatch):
+    import pytest
+    import googleapiclient.discovery
+    creds = FakeCreds(valid=True)
+    creds.has_scopes = lambda scopes: False
+    cfg = yt_setup(tmp_path, monkeypatch, creds)
+    monkeypatch.setattr(googleapiclient.discovery, "build", lambda name, version, **kw: (name, version))
+    assert publish.youtube_client(cfg, "gta", interactive=False) == ("youtube", "v3")
+    assert publish.youtube_account_status(cfg, "gta")["status"] == "rescope"
+    with pytest.raises(SystemExit, match="analytics"):
+        publish.youtube_analytics_client(cfg, "gta")
 
 
 def test_youtube_status_refreshes_and_saves(tmp_path, monkeypatch):

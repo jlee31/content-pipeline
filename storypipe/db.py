@@ -4,6 +4,7 @@ Statuses: draft -> rendered -> approved -> scheduled -> posted, plus rejected, f
 """
 import json
 import sqlite3
+import sys
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -69,12 +70,19 @@ def items(cfg, status=None):
         return [dict(r) for r in con.execute(sql + " ORDER BY created, id", args)]
 
 
+def _store_upload(con, item_id, platform, fields, at):
+    con.execute("INSERT OR REPLACE INTO uploads (item_id, platform, remote_id, url, privacy, at) VALUES (?,?,?,?,?,?)",
+                (item_id, platform, *fields, at))
+
+
+def _upload_fields(result):
+    return result.get("id") or result.get("publish_id"), result.get("url"), result.get("privacy")
+
+
 def record_upload(cfg, item_id, platform, result):
     upsert_item(cfg, item_id)
     with closing(connect(cfg)) as con, con:
-        con.execute("INSERT OR REPLACE INTO uploads (item_id, platform, remote_id, url, privacy, at) VALUES (?,?,?,?,?,?)",
-                    (item_id, platform, result.get("id") or result.get("publish_id"), result.get("url"),
-                     result.get("privacy"), result.get("at") or now()))
+        _store_upload(con, item_id, platform, _upload_fields(result), result.get("at") or now())
 
 
 def uploads(cfg, item_id=None):
@@ -86,24 +94,69 @@ def uploads(cfg, item_id=None):
 
 
 def import_existing(cfg):
-    """One-time (idempotent) import: posted.txt -> posted, output/review/*.mp4 -> rendered, published.json -> uploads.
-    Never downgrades an item that already has a later status."""
-    known = {i["id"]: i["status"] for i in items(cfg)}
+    """Reconcile file-backed state and return discrepancies found before the run."""
+    notices = []
     posted_file = Path(cfg["posted_file"])
-    for item_id in (posted_file.read_text().split() if posted_file.exists() else []):
-        if known.get(item_id) != "posted":
-            upsert_item(cfg, item_id, status="posted")
-            known[item_id] = "posted"
-    for f in sorted(Path(cfg["review_dir"]).glob("*.mp4")):
-        if f.stem not in known:
-            kind = "leet" if f.stem.startswith("leet-") else \
-                "meme" if (Path(cfg["memes_dir"]) / f"{f.stem}.md").exists() else "story"
-            upsert_item(cfg, f.stem, kind=kind, status="rendered")
-            known[f.stem] = "rendered"
+    review_dir = Path(cfg["review_dir"])
     log = Path(cfg["work_dir"]) / "published.json"
-    for item_id, platforms in (json.loads(log.read_text()) if log.exists() else {}).items():
-        for platform, result in platforms.items():
-            record_upload(cfg, item_id, platform, result)
+    with closing(connect(cfg)) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        posted = set(posted_file.read_text().split()) if posted_file.exists() else set()
+        videos = {f.stem: f for f in review_dir.glob("*.mp4") if f.is_file()}
+        known = {row["id"]: row["status"] for row in con.execute("SELECT id, status FROM items")}
+        for item_id in sorted(known.keys() | posted | videos.keys()):
+            status = known.get(item_id)
+            file_status = status
+            if item_id in posted:
+                file_status = "posted"
+                if item_id in videos:
+                    notices.append(f"{videos[item_id]} still exists for an ID in {posted_file.name}")
+            elif status == "posted":
+                notices.append(f"{item_id} is posted in SQLite but missing from {posted_file.name}")
+            elif item_id in videos and status in (None, "draft", "failed"):
+                file_status = "rendered"
+            elif item_id in videos and status == "rejected":
+                notices.append(f"{videos[item_id]} still exists for a rejected item")
+            elif item_id not in videos and status in ("rendered", "approved", "scheduled"):
+                notices.append(f"missing {review_dir / (item_id + '.mp4')} ({status} in SQLite)")
+            if file_status != status:
+                kind = "leet" if item_id.startswith("leet-") else (
+                    "meme" if (Path(cfg["memes_dir"]) / f"{item_id}.md").exists() else "story")
+                stamp = now()
+                con.execute("""
+                    INSERT INTO items (id, kind, status, created, updated) VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT (id) DO UPDATE SET status=excluded.status, error=NULL, updated=excluded.updated
+                    """, (item_id, kind, file_status, stamp, stamp))
+                notices.append(f"{item_id}: SQLite status updated from {status or 'missing'} to {file_status}")
+
+        try:
+            published = json.loads(log.read_text()) if log.exists() else {}
+        except json.JSONDecodeError as exc:
+            notices.append(f"could not read {log}: {exc.msg} (line {exc.lineno})")
+            return notices
+        recorded = {(row["item_id"], row["platform"]): row for row in con.execute("SELECT * FROM uploads")}
+        seen = set()
+        for item_id, platforms in published.items():
+            for platform, result in platforms.items():
+                key = item_id, platform
+                seen.add(key)
+                prior = recorded.get(key)
+                fields = _upload_fields(result)
+                at = result.get("at") or (prior["at"] if prior else None) or now()
+                if prior is None or (*fields, at) != (prior["remote_id"], prior["url"], prior["privacy"], prior["at"]):
+                    stamp = now()
+                    con.execute("INSERT OR IGNORE INTO items (id, created, updated) VALUES (?, ?, ?)",
+                                (item_id, stamp, stamp))
+                    _store_upload(con, item_id, platform, fields, at)
+                    notices.append(f"{item_id}: reconciled {platform} upload in SQLite from {log.name}")
+        for item_id, platform in sorted(recorded.keys() - seen):
+            notices.append(f"{item_id}: {platform} upload in SQLite is missing from {log.name}")
+    return notices
+
+
+def check_files(cfg):
+    for notice in import_existing(cfg):
+        print(f"file state: {notice}", file=sys.stderr, flush=True)
 
 
 def report(cfg):

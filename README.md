@@ -169,6 +169,22 @@ with the caption from `output/review/<id>.txt`, records the result in `work/publ
 `--yt` / `--tt` pick one platform; `--at 2026-11-20T18:00:00Z` schedules the YouTube publish time.
 Settings in `config.yaml` → `publish:`.
 
+## YouTube Stats
+
+Open **Stats** in Storydesk to sort videos by views, engaged views, or watch metrics, and compare public videos by format, voice, speed, word count, or length. Select a video with retention data to see its curve. The tab pulls on opening when the last pull is at least 20 hours old. **Pull now** refreshes it on demand.
+
+```sh
+.venv/bin/python -m storypipe stats pull
+.venv/bin/python -m storypipe stats
+.venv/bin/python -m storypipe stats link --dry-run
+```
+
+Run `stats link` after reviewing the proposed matches. It links hand-posted videos only when the local title and channel upload match uniquely.
+
+The Data API provides views, likes, comments, visibility and duration on existing logins. To add watch metrics, enable the **YouTube Analytics API** in the Google Cloud project and sign in again for each channel from **YouTube Accounts**. Fresh public videos can have empty retention reports while YouTube processes the data. Shorts views include starts and replays. **Engaged** is YouTube's engaged-views metric. **3s watch ratio** estimates audience watch ratio at three seconds and can exceed 100% with replays.
+
+### YouTube and TikTok setup
+
 **YouTube (one-time setup)**
 1. https://console.cloud.google.com → new project → *APIs & Services* → enable **YouTube Data API v3**.
 2. *OAuth consent screen*: External, add yourself as a test user.

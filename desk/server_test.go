@@ -505,6 +505,39 @@ func waitJob(t *testing.T, s *server, key string) *Job {
 	return s.jobs[len(s.jobs)-1]
 }
 
+func TestStatsRefreshesStaleReportOnce(t *testing.T) {
+	root := t.TempDir()
+	bin := filepath.Join(root, ".venv", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	py := `#!/bin/sh
+[ "$3" = stats ] || exit 1
+case "$4" in
+  --json) echo '{"rows":[{"item_id":"short"}],"last_pulled":"2020-01-01T00:00:00Z"}';;
+  pull) echo pull >> pulls;;
+  *) exit 1;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "python"), []byte(py), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{root: root}
+	msg, err := s.act(action{Do: "stats"})
+	if err != nil || !strings.Contains(msg, `"item_id":"short"`) {
+		t.Fatalf("stats report = %q, %v", msg, err)
+	}
+	if j := waitJob(t, s, "youtube-stats"); !j.OK {
+		t.Fatalf("refresh failed: %v", j.Lines)
+	}
+	if _, err := s.act(action{Do: "stats"}); err != nil {
+		t.Fatal(err)
+	}
+	if pulls, err := os.ReadFile(filepath.Join(root, "pulls")); string(pulls) != "pull\n" || err != nil {
+		t.Fatalf("expected one refresh, got %q, %v", pulls, err)
+	}
+}
+
 func TestReviseARenderedStoryRendersItBackIntoReview(t *testing.T) {
 	words := strings.Repeat("word ", 260)
 	old := "title: T\nhook: Old hook here.\nid: t1\nsource: " + storiesDir + "/s.md\n---\n" + words + "\n\nWould you?\n"

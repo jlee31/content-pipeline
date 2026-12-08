@@ -35,6 +35,7 @@ async function poll() {
       const was = new Set(S.data.jobs.filter((j) => j.running).map((j) => j.id));
       const ended = d.jobs.filter((j) => was.has(j.id) && !j.running);
       for (const j of ended) if (j.kind === "youtube-login") ytCheck(j.key.replace(/^youtube-/, ""));
+      if (S.tab === "stats" && ended.some((j) => j.kind === "stats-pull")) loadStats();
       if (ended.some((j) => !j.ok)) SFX.play("fail");
       else if (ended.some((j) => !["posted", "stage"].includes(j.kind))) SFX.play("win");
     }
@@ -75,7 +76,7 @@ async function act(body) {
 
 // YouTube logins panel (header). Checks only run when asked: opening the panel the first time, or CHECK.
 const YT_ACCOUNTS = [["stories", "Stories"], ["gta", "GTA"], ["lc", "LeetCode"]];
-const YT_LABEL = { connected: "CONNECTED", expired: "EXPIRED", signin: "NEEDS SIGN-IN", unknown: "CAN'T VERIFY", checking: "CHECKING…" };
+const YT_LABEL = { connected: "CONNECTED", expired: "EXPIRED", signin: "NEEDS SIGN-IN", rescope: "ANALYTICS SIGN-IN", unknown: "CAN'T VERIFY", checking: "CHECKING…" };
 const YT = { open: false, rows: {}, checking: new Set() };
 
 async function ytCheck(account = "") {
@@ -223,7 +224,7 @@ function renderBar() {
   const d = S.data;
   const busy = (kind) => (d?.jobs || []).some((j) => j.running && j.kind === kind);
   const acts = $("#bb-actions");
-  const want = S.tab === "stories" ? "stories" + busy("batch") + busy("auto") + busy("fetch") : S.tab === "clips" ? "clips" + busy("memes") : "leet";
+  const want = S.tab === "stories" ? "stories" + busy("batch") + busy("auto") + busy("fetch") : S.tab === "clips" ? "clips" + busy("memes") : S.tab === "stats" ? "stats" + busy("stats-pull") : "leet";
   if (acts.dataset.v !== want) {
     acts.dataset.v = want;
     acts.innerHTML =
@@ -234,7 +235,9 @@ function renderBar() {
            <button class="btn primary" data-do="auto" ${busy("batch") || busy("auto") ? "disabled" : ""}>⚡ AUTO</button>`
         : S.tab === "clips"
           ? `<button class="btn primary" data-do="memes" ${busy("memes") ? "disabled" : ""}>▶ RENDER MEMES</button>`
-          : `<button class="btn primary" data-new>+ NEW VIDEO <kbd>N</kbd></button>`;
+          : S.tab === "stats"
+            ? `<button class="btn primary" data-do="stats-pull" ${busy("stats-pull") ? "disabled" : ""}>${busy("stats-pull") ? "PULLING…" : "PULL NOW"}</button>`
+            : `<button class="btn primary" data-new>+ NEW VIDEO <kbd>N</kbd></button>`;
   }
   if (!d) return ($("#readout").innerHTML = "");
   if (S.tab === "stories") {
@@ -246,6 +249,8 @@ function renderBar() {
     const moments = d.footage.reduce((a, f) => a + f.moments.length, 0);
     const rev = d.memes.filter((m) => m.status === "rendered").length;
     $("#readout").innerHTML = statBox(d.footage.length, "recordings") + statBox(moments, "moments") + statBox(d.memes.length, "memes") + statBox(rev, "in review", "good");
+  } else if (S.tab === "stats") {
+    $("#readout").textContent = ST.report?.last_pulled ? "Updated " + ago(ST.report.last_pulled) + " ago" : "";
   } else {
     const st = d.leets.filter((l) => l.status === "staged").length;
     const mins = d.leets.reduce((a, l) => a + (l.seconds || 0), 0) / 60;
@@ -363,6 +368,10 @@ function pendingLeets() {
 function renderBoard() {
   const d = S.data;
   const board = $("#board");
+  if (d && S.tab === "stats") {
+    if (!ST.loading && !ST.report && !ST.error) loadStats();
+    return renderStats(board);
+  }
   if (!d) {
     board.innerHTML = `<div class="empty" style="grid-column:1/-1">${S.err ? "can't reach the storydesk server. Is <b>storydesk serve</b> running?" : "loading…"}</div>`;
     return;
@@ -1244,9 +1253,19 @@ document.addEventListener("click", async (e) => {
     return renderDock();
   }
   if (t.dataset.tab) {
+    if (S.tab !== "stats" && t.dataset.tab === "stats") loadStats();
     S.tab = t.dataset.tab;
     store.set("tab", S.tab);
     return render();
+  }
+  if (t.dataset.statsSort) {
+    ST.reverse = ST.sort === t.dataset.statsSort ? !ST.reverse : t.dataset.statsSort !== "name";
+    ST.sort = t.dataset.statsSort;
+    return renderBoard();
+  }
+  if (t.dataset.statsCurve) {
+    ST.curve = ST.curve === t.dataset.statsCurve ? null : t.dataset.statsCurve;
+    return renderBoard();
   }
   if (t.dataset.open) return openOverlay(t.dataset.open, t.dataset.key);
   if (t.hasAttribute("data-new")) return openOverlay("new");

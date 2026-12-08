@@ -14,6 +14,7 @@ def mk(tmp_path, n=1, kind="story", first=0):
     ids = []
     for i in range(first, first + n):
         iid = f"{kind}-{i}"
+        (cfg["review_dir"] / f"{iid}.mp4").touch()
         db.upsert_item(cfg, iid, kind=kind)
         db.set_status(cfg, iid, "rendered")
         ids.append(iid)
@@ -135,3 +136,19 @@ def test_never_reuploads_a_story_already_on_youtube(tmp_path, monkeypatch):
     monkeypatch.setattr(schedule, "now", lambda: datetime(2026, 11, 27, 6, 0, tzinfo=timezone.utc))
     assert schedule.run(cfg) == [] and calls == []
     assert db.items(cfg)[0]["status"] == "scheduled"
+
+
+def test_scheduler_skips_missing_media_and_picks_up_file_only_render(tmp_path, monkeypatch, capsys):
+    cfg, (missing, uploaded) = mk(tmp_path, n=2)
+    (cfg["review_dir"] / f"{missing}.mp4").unlink()
+    db.record_upload(cfg, uploaded, "youtube", {"id": "existing"})
+    (cfg["review_dir"] / "file-only.mp4").touch()
+    calls = []
+    monkeypatch.setattr(publish, "upload_youtube", fake_upload(calls))
+    monkeypatch.setattr(schedule, "now", lambda: datetime(2026, 11, 27, 6, 0, tzinfo=timezone.utc))
+
+    assert schedule.run(cfg) == [("file-only", "2026-11-27T09:00:00Z")]
+    assert [item_id for item_id, _ in calls] == ["file-only"]
+    warnings = capsys.readouterr().err
+    assert f"{missing}.mp4" in warnings
+    assert uploaded in warnings and "published.json" in warnings

@@ -1,8 +1,9 @@
 import json
+import sys
 
 import pytest
 
-from storypipe import config, db
+from storypipe import cli, config, db
 
 CFG = config.load()
 
@@ -82,3 +83,35 @@ def test_status_report_counts_and_queue(cfg):
     out = db.report(cfg)
     assert "rendered 2" in out and "posted 1" in out
     assert "a" in out and "b" in out
+
+
+def test_batch_startup_reports_and_reconciles_file_state(cfg, monkeypatch, capsys, tmp_path):
+    cfg["scripts_dir"] = tmp_path / "scripts"
+    db.set_status(cfg, "missing", "rendered")
+    db.set_status(cfg, "stale", "draft")
+    db.set_status(cfg, "db-only-post", "posted")
+    db.record_upload(cfg, "db-only-upload", "youtube", {"id": "old"})
+    (cfg["posted_file"]).write_text("file-only-post\n")
+    for item_id in ("new", "stale"):
+        (cfg["review_dir"] / f"{item_id}.mp4").touch()
+    config.write_json(cfg["work_dir"] / "published.json",
+                      {"file-only-upload": {"youtube": {"id": "remote"}}})
+    monkeypatch.setattr(config, "load", lambda: cfg)
+    monkeypatch.setattr(sys, "argv", ["storypipe", "batch"])
+
+    cli.main()
+
+    output = capsys.readouterr()
+    assert "missing.mp4" in output.err
+    assert "db-only-post" in output.err
+    assert "db-only-upload" in output.err
+    assert "new" in output.err and "stale" in output.err
+    assert {row["id"] for row in db.items(cfg, "rendered")} == {"missing", "new", "stale"}
+    assert {row["id"] for row in db.items(cfg, "posted")} == {"db-only-post", "file-only-post"}
+    assert db.uploads(cfg, "file-only-upload")[0]["remote_id"] == "remote"
+
+    cli.main()
+
+    warnings = capsys.readouterr().err
+    assert "missing.mp4" in warnings
+    assert "stale" not in warnings and "file-only-upload" not in warnings
