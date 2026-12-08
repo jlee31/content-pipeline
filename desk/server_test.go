@@ -538,6 +538,22 @@ esac
 	}
 }
 
+func TestStatsShowsPythonError(t *testing.T) {
+	root := t.TempDir()
+	bin := filepath.Join(root, ".venv", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	py := "#!/bin/sh\necho 'sqlite3.DatabaseError: malformed database' >&2\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "python"), []byte(py), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{root: root}
+	if _, err := s.act(action{Do: "stats"}); err == nil || !strings.Contains(err.Error(), "malformed database") {
+		t.Fatalf("expected Python diagnostic, got %v", err)
+	}
+}
+
 func TestReviseARenderedStoryRendersItBackIntoReview(t *testing.T) {
 	words := strings.Repeat("word ", 260)
 	old := "title: T\nhook: Old hook here.\nid: t1\nsource: " + storiesDir + "/s.md\n---\n" + words + "\n\nWould you?\n"
