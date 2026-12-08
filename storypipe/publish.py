@@ -74,7 +74,7 @@ def yt_token(cfg, account):
 
 def youtube_account_status(cfg, account):
     """Storydesk's account check: {account, status, message}, never token contents. status is connected,
-    expired (no refresh token), signin (missing / unreadable / revoked login), rescope or unknown.
+    expired (no refresh token), signin (missing / unreadable / revoked login), or unknown.
     An expired access token with a refresh token is refreshed and saved."""
     from google.auth.exceptions import RefreshError
     from google.auth.transport.requests import Request
@@ -85,7 +85,7 @@ def youtube_account_status(cfg, account):
 
     def connected(creds, message):
         if not creds.has_scopes(YT_ANALYTICS_SCOPES):
-            return out("rescope", "Signed in for uploads. Sign in again to allow analytics.")
+            return out("connected", "Signed in for uploads. Analytics access is optional and requires consent.")
         return out("connected", message)
 
     if account not in ACCOUNTS:

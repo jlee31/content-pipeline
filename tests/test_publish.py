@@ -148,7 +148,8 @@ def test_legacy_youtube_token_keeps_data_access_but_needs_analytics_consent(tmp_
     cfg = yt_setup(tmp_path, monkeypatch, creds)
     monkeypatch.setattr(googleapiclient.discovery, "build", lambda name, version, **kw: (name, version))
     assert publish.youtube_client(cfg, "gta", interactive=False) == ("youtube", "v3")
-    assert publish.youtube_account_status(cfg, "gta")["status"] == "rescope"
+    status = publish.youtube_account_status(cfg, "gta")
+    assert status["status"] == "connected" and "analytics" in status["message"].lower()
     with pytest.raises(SystemExit, match="analytics"):
         publish.youtube_analytics_client(cfg, "gta")
 
