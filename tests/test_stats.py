@@ -134,3 +134,8 @@ def test_analytics_access_error_and_empty_data_keep_counts_and_null_retention(tm
     for row in (forbidden, fresh):
         assert row["views"] == 5 and "avg_view_pct" in row and row["avg_view_pct"] is None
         assert row["kept_3s"] is None and row["retention"] == []
+
+
+def test_zero_duration_does_not_create_length_group():
+    rows = [{"privacy": "public", "duration_s": 0, "views": 12}]
+    assert stats.groups(rows)["duration_s"] == []

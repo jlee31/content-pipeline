@@ -207,8 +207,8 @@ def groups(rows):
         values = {d: row.get(d) for d in dims}
         if n := values["words"]:
             values["words"] = "≤250" if n <= 250 else "251–300" if n <= 300 else "301+"
-        if n := values["duration_s"]:
-            values["duration_s"] = "<45s" if n < 45 else "45–70s" if n <= 70 else ">70s"
+        n = values["duration_s"]
+        values["duration_s"] = None if n is None or n <= 0 else "<45s" if n < 45 else "45–70s" if n <= 70 else ">70s"
         for dim, label in values.items():
             if label is not None:
                 buckets[dim][str(label)].append(row)
