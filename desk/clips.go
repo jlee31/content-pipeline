@@ -67,6 +67,45 @@ func (f *Flag) UnmarshalJSON(b []byte) error {
 
 func flagsPath(root, stem string) string { return filepath.Join(root, "work", "flags", stem+".json") }
 
+// attachFinds adds description-search hits from work/find/<stem>.json. A hit is kept only while the
+// recording's modification time still matches the search, so a replaced file does not keep old times.
+func attachFinds(root, video string, ft *Footage) {
+	var found struct {
+		Mtime    int64            `json:"mtime"`
+		Duration float64          `json:"duration"`
+		Query    string           `json:"query"`
+		Matches  []map[string]any `json:"matches"`
+	}
+	b, err := os.ReadFile(filepath.Join(root, "work", "find", ft.Stem+".json"))
+	st, stErr := os.Stat(video)
+	if err != nil || stErr != nil || json.Unmarshal(b, &found) != nil || found.Mtime != st.ModTime().UnixNano() {
+		return
+	}
+	if ft.Duration == 0 {
+		ft.Duration = found.Duration
+	}
+	for _, m := range found.Matches {
+		start, ok1 := m["start"].(float64)
+		end, ok2 := m["end"].(float64)
+		if !ok1 || !ok2 || end <= start {
+			continue
+		}
+		m["kind"] = "found"
+		if found.Query != "" {
+			m["query"] = found.Query
+		}
+		if sheet, ok := m["sheet"].(string); ok {
+			if rel, err := filepath.Rel(root, sheet); err == nil {
+				m["sheet"] = rel
+			}
+			if ft.Thumb == "" {
+				ft.Thumb = m["sheet"].(string)
+			}
+		}
+		ft.Moments = append(ft.Moments, m)
+	}
+}
+
 // initialClipRange shifts the thirty-second editing window inside the recording.
 func initialClipRange(start, duration float64) (float64, float64) {
 	length := 30.0
@@ -337,6 +376,7 @@ func scanFootage(root string, memes []Meme) []Footage {
 				ft.Moments = append(ft.Moments, m)
 			}
 		}
+		attachFinds(root, f, &ft)
 		for _, m := range memes {
 			if filepath.Base(m.Clip) == ft.Name {
 				ft.Memes++

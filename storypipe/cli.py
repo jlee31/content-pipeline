@@ -6,6 +6,7 @@
   batch                                      -> make every script in content/reddit/scripts/ not rendered yet
 
   scan [file|folder] [--force]               -> find good moments + dead seconds in recordings
+  find <recording> --notes "..." [--force]   -> find stretches that match a description
   peek <file> <start> <end>                  -> frame sheet of one stretch (to fine-tune a clip)
   meme content/gta/memes/<name>.md                       -> render one captioned clip
   memes                                      -> render every meme in content/gta/memes/ not rendered yet
@@ -58,7 +59,7 @@ def resolve(cfg, source, text):
 def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "peek", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
+    p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "find", "peek", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
                                        "fetch", "auto", "automemes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "status", "stats", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
@@ -169,6 +170,11 @@ def main():
         return publish.tiktok_auth(cfg)
     if args.command == "scan":
         return scan.run(cfg, args.source, force=args.force)
+    if args.command == "find":
+        if not args.source or not (args.notes or "").strip():
+            p.error('find <recording> --notes "what to look for"')
+        from storypipe.find_clips import find
+        return find(cfg, args.source, args.notes, args.llm, force=args.force)
     if args.command == "memes":
         return meme.batch(cfg)
     if args.command == "meme":

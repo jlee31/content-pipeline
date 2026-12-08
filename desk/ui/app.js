@@ -261,8 +261,8 @@ function renderBar() {
 const statBox = (v, label, cls = "") => `<div class="stat-box ${cls}"><b>${v}</b><span>${label}</span></div>`;
 
 // a running job as an export bar: elapsed time against how long this kind of job usually takes
-const EXPECT = { scan: 600, cuts: 120, automemes: 900, memes: 120, leet: 1500, auto: 900, batch: 300, draft: 90, upload: 180, fetch: 60, stage: 20, posted: 5 };
-const VERB = { scan: "SCANNING", cuts: "CUTTING", automemes: "SCOUTING", memes: "EXPORTING", leet: "RENDERING", auto: "PRODUCING", batch: "EXPORTING", draft: "WRITING", upload: "UPLOADING", fetch: "FETCHING", stage: "STAGING", posted: "FILING" };
+const EXPECT = { scan: 600, cuts: 120, automemes: 900, find: 900, memes: 120, leet: 1500, auto: 900, batch: 300, draft: 90, upload: 180, fetch: 60, stage: 20, posted: 5 };
+const VERB = { scan: "SCANNING", cuts: "CUTTING", automemes: "SCOUTING", find: "SEARCHING", memes: "EXPORTING", leet: "RENDERING", auto: "PRODUCING", batch: "EXPORTING", draft: "WRITING", upload: "UPLOADING", fetch: "FETCHING", stage: "STAGING", posted: "FILING" };
 function exportBar(job) {
   const el = Math.max(0, (Date.now() - Date.parse(job.started)) / 1000);
   const pct = Math.min(95, (el / (EXPECT[job.kind] || 120)) * 100);
@@ -334,7 +334,8 @@ function footageCard(f) {
       <div class="over"><span class="slug">${esc(f.name)}</span></div></div>
     <div class="foot">
       <span class="chip">${esc(f.game)}</span>
-      ${f.scanned ? `<span class="chip ok">${f.moments.length} moments</span>` : ""}
+      ${f.moments.some((m) => m.kind === "found") ? `<span class="chip">${f.moments.filter((m) => m.kind === "found").length} match${f.moments.filter((m) => m.kind === "found").length === 1 ? "" : "es"}</span>` : ""}
+      ${f.scanned ? `<span class="chip ok">${f.moments.filter((m) => m.kind !== "found").length} moments</span>` : ""}
       ${f.memes ? `<span class="chip">${f.memes} memes</span>` : ""}
       <span class="status" style="--sc:${STATUS_C[st]}">${st}</span>
     </div>
@@ -545,9 +546,9 @@ function momentCards(moments) {
   return sorted.map((m) => `<div class="moment" data-seek="${m.start}" data-seek-end="${m.end}">
       <img src="${file(m.sheet)}" loading="lazy" alt="">
       <div class="moment-meta"><b>${hms(m.start)} - ${hms(m.end)}</b><button class="btn tiny" title="Play this moment" aria-label="Play this moment">▶</button>
-        ${m.kind ? `<span class="chip bad">${esc(m.kind)}</span>` : ""}${m.clip_score != null ? `<span class="chip">Rubric ${m.clip_score}/100</span>` : ""}<button class="btn tiny" data-moment-start="${m.start}" data-moment-end="${m.end}">ADD CLIP TO EDIT</button></div>
+        ${m.kind === "found" ? `<span class="chip">match</span>` : m.kind ? `<span class="chip bad">${esc(m.kind)}</span>` : ""}${m.clip_score != null ? `<span class="chip">Rubric ${m.clip_score}/100</span>` : ""}<button class="btn tiny" data-moment-start="${m.start}" data-moment-end="${m.end}">ADD CLIP TO EDIT</button></div>
       ${m.clip_reason ? `<p class="moment-score-reason">${esc(m.clip_reason)}</p>` : ""}
-      ${m.clip_score == null ? '<p class="moment-score-reason">Awaiting footage review</p>' : ""}</div>`).join("");
+      ${m.clip_score == null && m.kind !== "found" ? '<p class="moment-score-reason">Awaiting footage review</p>' : ""}</div>`).join("");
 }
 
 function footagePanel(key) {
@@ -577,13 +578,20 @@ function footagePanel(key) {
         </div>
         <div class="block"><div class="sec">ACTIONS · ${esc(f.file)} · ${hms(f.duration)}${f.cuts ? ` · ${f.cuts} raw cuts` : ""}</div><div class="actions" id="ov-actions"></div></div>
         <div class="block" id="ov-log"></div>
+        <div class="block">
+          <div class="sec">DESCRIBE THE CLIP</div>
+          <div class="flag-controls">
+            <input id="findq" maxlength="400" placeholder="timelapse of how long it took to find the cocaine under the sea">
+          </div>
+        </div>
+        ${f.moments.some((m) => m.kind === "found") ? `<div class="block"><div class="sec">MATCHES · ${esc(f.moments.find((m) => m.kind === "found").query || "")}</div><div class="moments" id="found-moments">${momentCards(f.moments.filter((m) => m.kind === "found"))}</div></div>` : ""}
         <div class="block"><div class="moments-header">
-          <div class="sec">MOMENTS · ${f.moments.length}${f.scanned && f.moments.some((m) => m.clip_score == null) ? " · Run AI: Score & Find Clips to review the candidates" : ""}</div>
-          ${f.moments.length ? `<select id="moment-sort" class="cc-select" aria-label="Sort moments">
+          <div class="sec">MOMENTS · ${f.moments.filter((m) => m.kind !== "found").length}${f.scanned && f.moments.some((m) => m.kind !== "found" && m.clip_score == null) ? " · Run AI: Score & Find Clips to review the candidates" : ""}</div>
+          ${f.moments.some((m) => m.kind !== "found") ? `<select id="moment-sort" class="cc-select" aria-label="Sort moments">
             <option value="time"${S.momentSort === "time" ? " selected" : ""}>Chronological</option>
             <option value="score"${S.momentSort === "score" ? " selected" : ""}>Score: high to low</option>
           </select>` : ""}</div>
-          ${f.scanned ? `<div class="moments">${momentCards(f.moments)}</div>` : `<div class="empty" style="padding:40px 0">scan it to find the moments worth clipping</div>`}</div>
+          ${f.scanned ? `<div class="moments" id="scored-moments">${momentCards(f.moments.filter((m) => m.kind !== "found"))}</div>` : `<div class="empty" style="padding:40px 0">scan it to find the moments worth clipping, or describe the clip above</div>`}</div>
       </div>
     </div></div>`;
 }
@@ -923,7 +931,7 @@ function renderOverlayLive() {
   const playing = $("#overlay video");
   // don't yank a playing video: rebuild on a later poll, but still refresh the actions, status and log below
   if (sig !== S.open.sig && !(playing && !playing.paused)) { // e.g. a draft wrote the script, or a render finished: rebuild, keep typed text
-    const typed = [...$("#overlay").querySelectorAll("textarea, #fnote")].map((t) => [t.id, t.value, t === document.activeElement, t.defaultValue]);
+    const typed = [...$("#overlay").querySelectorAll("textarea, #fnote, #findq")].map((t) => [t.id, t.value, t === document.activeElement, t.defaultValue]);
     const vid = playing;
     S.open.sig = sig;
     const at = vid ? [vid.currentTime, vid.getAttribute("src")] : null;
@@ -961,7 +969,8 @@ function renderOverlayLive() {
     if (!f) return;
     status = f.scanned ? "scanned" : "unscanned";
     actions = [
-      !f.scanned && `<button class="btn primary" data-do="scan" ${live ? "disabled" : ""}>◎ SCAN FOR MOMENTS</button>`,
+      `<button class="btn primary" data-find ${live ? "disabled" : ""}>⌕ FIND THIS CLIP</button>`,
+      !f.scanned && `<button class="btn" data-do="scan" ${live ? "disabled" : ""}>◎ SCAN FOR MOMENTS</button>`,
       f.flags.length > 0 && `<button class="btn primary" data-do="automemes-flags" ${live ? "disabled" : ""}>✦ AI: CLIP MY ${f.flags.length} FLAG${f.flags.length > 1 ? "S" : ""}</button>`,
       f.scanned && `<button class="btn ${f.flags.length ? "" : "primary"}" data-do="automemes" ${live ? "disabled" : ""}>✦ AI: SCORE &amp; FIND CLIPS</button>`,
       `<button class="btn" data-reveal="${esc(f.file)}">⌕ REVEAL</button>`,
@@ -1087,12 +1096,20 @@ document.addEventListener("change", (e) => {
   if (!f) return;
   S.momentSort = e.target.value;
   store.set("momentSort", S.momentSort);
-  $("#overlay .moments").innerHTML = momentCards(f.moments);
+  const scored = $("#scored-moments");
+  if (scored) scored.innerHTML = momentCards(f.moments.filter((m) => m.kind !== "found"));
 });
 
 document.addEventListener("click", async (e) => {
   const play = e.target.closest("[data-playsound]");
   if (play) return playSound(play.dataset.playsound);
+  const find = e.target.closest("[data-find]");
+  if (find) {
+    if (find.disabled) return;
+    const q = $("#findq")?.value.trim() || "";
+    if (!q) return $("#findq")?.focus();
+    return void act({ do: "find-clips", key: S.open.key, text: q });
+  }
   const moment = e.target.closest("[data-moment-start]");
   if (moment) return void act({ do: "meme-make", key: S.open.key, text: JSON.stringify({
     t: +moment.dataset.momentStart, end: +moment.dataset.momentEnd,

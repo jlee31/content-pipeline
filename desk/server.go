@@ -980,6 +980,24 @@ func (s *server) act(a action) (string, error) {
 			return "CapCut isn't installed as \"CapCut\"; revealed the cut clip in Finder instead", nil
 		}
 		return "opened in CapCut: " + filepath.Base(dest), nil
+	case "find-clips":
+		f, err := footage()
+		if err != nil {
+			return "", err
+		}
+		query := strings.Join(strings.Fields(a.Text), " ")
+		if query == "" {
+			return "", fmt.Errorf("describe the clip you want")
+		}
+		if len(query) > 400 {
+			return "", fmt.Errorf("keep the description under 400 characters")
+		}
+		title := query
+		if len(title) > 80 {
+			title = title[:80]
+		}
+		s.storypipe("find: "+title, a.Key, "find", "find", f, "--notes", query)
+		return "searching " + filepath.Base(f) + " for that clip", nil
 	case "scan", "cuts", "automemes", "cuts-flags", "automemes-flags":
 		f, err := footage()
 		if err != nil {

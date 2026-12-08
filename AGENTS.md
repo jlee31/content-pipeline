@@ -202,6 +202,7 @@ No real people's names, no slurs, nothing about real tragedies.
 - `.venv/bin/python -m storypipe make --text content/reddit/scripts/<file>.md`: one script
 - Single stages: `script|voice|bg|captions|card|render <id>` (ids are in `work/`); `bg <id>` re-rolls footage/music
 - `scan [file|folder] [--force]`: find moments in recordings; `peek <file> <start> <end>`: one frame sheet
+- `find <recording> --notes "..."`: search that recording for a described moment (Storydesk: FIND THIS CLIP). A long activity stays one range. The same description on an unchanged file reuses the last result; `--force` searches again.
 - `memes`: render all new memes; `meme content/gta/memes/<name>.md`: one
 - `automemes <recording>`: a headless agent does steps 2-5 of "GTA 6 clips" for one scanned recording (reads the
   sheets, peeks, writes `content/gta/memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. Storydesk uses

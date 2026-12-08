@@ -80,14 +80,29 @@ func TestScanClips(t *testing.T) {
 	os.WriteFile(filepath.Join(root, memesDir, "a.md"), []byte("clip: content/gta/recordings/rec.mov\nstart: 0:50\nend: 1:00\nspeed: 0.5\ncaption: me when\n---\n2 | BRO\n"), 0o644)
 	os.WriteFile(filepath.Join(root, memesDir, "b.md"), []byte("clip: content/gta/recordings/rec.mov\nstart: 10\nend: 20\n"), 0o644)
 	os.WriteFile(filepath.Join(root, reviewDir, "b.mp4"), nil, 0o644)
+	rec := filepath.Join(root, recordingsDir, "rec.mov")
+	st, err := os.Stat(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sheet := filepath.Join(root, "work", "find", "rec", "match.jpg")
+	os.MkdirAll(filepath.Dir(sheet), 0o755)
+	os.WriteFile(sheet, nil, 0o644)
+	os.WriteFile(filepath.Join(root, "work", "find", "rec.json"), []byte(fmt.Sprintf(
+		`{"mtime":%d,"duration":600,"query":"cocaine under the sea","matches":[{"start":80,"end":200,"clip_reason":"swimming the seabed","sheet":%q}]}`,
+		st.ModTime().UnixNano(), sheet)), 0o644)
 
 	memes := scanMemes(root)
 	if len(memes) != 2 || memes[0].Seconds != 20 || memes[0].Status != "new" || len(memes[0].Beats) != 1 || memes[1].Status != "rendered" {
 		t.Fatalf("memes: %+v", memes)
 	}
 	ft := scanFootage(root, memes)
-	if len(ft) != 1 || !ft[0].Scanned || ft[0].Memes != 2 || ft[0].Thumb != "work/scan/rec/m02.jpg" || len(ft[0].Moments) != 2 {
+	if len(ft) != 1 || !ft[0].Scanned || ft[0].Memes != 2 || ft[0].Thumb != "work/scan/rec/m02.jpg" || len(ft[0].Moments) != 3 {
 		t.Fatalf("footage: %+v", ft)
+	}
+	found := ft[0].Moments[2]
+	if found["kind"] != "found" || found["query"] != "cocaine under the sea" || found["start"].(float64) != 80 {
+		t.Fatalf("find: %+v", found)
 	}
 }
 
