@@ -155,6 +155,23 @@ def test_report_is_read_only_even_with_unimported_files(tmp_path, monkeypatch, c
     assert db.items(cfg)[0]["status"] == "draft"
 
 
+def test_stats_link_uses_archived_uploaded_captions_and_title_limit(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    for n in (1, 2):
+        item_id = f"story-p{n}"
+        (cfg["scripts_dir"] / f"{item_id}.md").write_text(
+            f"title: Same original title\nid: {item_id}\npart: {n}/2\n---\nStory")
+        (cfg["review_dir"] / f"{item_id}.txt").write_text(f"Edited part {n} " + "x" * 120)
+        config.mark_posted(cfg, [item_id])
+    yt = SimpleNamespace(channels=lambda: endpoint(lambda **_: {"items": [
+        {"contentDetails": {"relatedPlaylists": {"uploads": "uploads"}}}]}),
+        playlistItems=lambda: endpoint(lambda **_: {"items": [
+            {"snippet": {"title": f"Edited part {n} " + "x" * 77 + " #Shorts"},
+             "contentDetails": {"videoId": f"remote{n}"}} for n in (1, 2)]}))
+    monkeypatch.setattr(publish, "youtube_client", lambda *a, **k: yt)
+    assert stats.link(cfg, dry_run=True) == {"story-p1": "remote1", "story-p2": "remote2"}
+
+
 def test_zero_duration_does_not_create_length_group():
     rows = [{"privacy": "public", "duration_s": 0, "views": 12}]
     assert stats.groups(rows)["duration_s"] == []
@@ -163,7 +180,7 @@ def test_zero_duration_does_not_create_length_group():
 def test_link_rechecks_upload_log_after_matching(tmp_path, monkeypatch):
     cfg = setup(tmp_path)
     cfg["posted_file"].write_text("old\n")
-    (cfg["scripts_dir"] / "old.md").write_text("title: Uploaded title\nid: old\n---\nstory")
+    (cfg["review_dir"] / "old.txt").write_text("Uploaded title")
 
     def uploads(**_):
         with publication.locked(cfg) as log:

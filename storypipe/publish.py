@@ -6,6 +6,7 @@ one token per account (stories, gta, lc) in work/youtube_token_<account>.json. V
 TikTok: TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET / TIKTOK_REDIRECT_URI in .env; run `tiktok-auth` once (it
 needs a terminal). Unaudited apps can only upload to your drafts (`mode: inbox`) or post SELF_ONLY."""
 import os
+import re
 import time
 import webbrowser
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -34,18 +35,27 @@ def settings(cfg):
 
 # ---- metadata --------------------------------------------------------------------------------------------
 
+def youtube_title(cfg, item_id, title):
+    tagged = settings(cfg)["youtube"]["shorts_tag"] and "#shorts" not in title.lower() and not item_id.startswith("leet-")
+    limit = 91 if tagged else 100
+    if len(title) > limit:
+        match = re.search(r" \(Part \d+\)$", title)
+        title = title[:limit - len(match[0])].rstrip() + match[0] if match else title[:limit].rstrip()
+    return f"{title} #Shorts" if tagged else title
+
+
+def caption_paragraphs(text):
+    return [p.strip() for p in text.split("\n\n") if p.strip()]
+
+
 def metadata(cfg, item_id):
     """Title, description, tags and a TikTok caption from output/review/<id>.txt (title, hashtag line, credits)."""
     txt = (cfg["review_dir"] / f"{item_id}.txt").read_text()
-    paras = [p.strip() for p in txt.split("\n\n") if p.strip()]
+    paras = caption_paragraphs(txt)
     title = paras[0].replace("\n", " ")
     tags = [w.lstrip("#") for p in paras[1:] for w in p.split() if w.startswith("#")]
     rest = [p for p in paras[1:] if not p.startswith("#")]
-    yt = settings(cfg)["youtube"]
-    yt_title = title
-    if yt["shorts_tag"] and "#shorts" not in title.lower() and not item_id.startswith("leet-"):  # leet: landscape
-        yt_title = f"{title[:91].rstrip()} #Shorts" if len(title) > 91 else f"{title} #Shorts"
-    yt_title = yt_title[:100]
+    yt_title = youtube_title(cfg, item_id, title)
     description = "\n\n".join([title, " ".join(f"#{t}" for t in tags), *rest]).strip()
     caption = f"{title} " + " ".join(f"#{t}" for t in tags)
     return {"title": yt_title, "description": description[:5000], "tags": tags, "caption": caption[:2200]}

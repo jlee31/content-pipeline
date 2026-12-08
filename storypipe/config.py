@@ -1,4 +1,5 @@
 import json
+import shutil
 from pathlib import Path
 
 import yaml
@@ -40,9 +41,19 @@ def done(cfg, item_id):
     return item_id in posted(cfg) or (cfg["review_dir"] / f"{item_id}.mp4").exists()
 
 
+def archived_caption(cfg, item_id):
+    return Path(cfg["work_dir"]) / "posted-captions" / f"{item_id}.txt"
+
+
 def mark_posted(cfg, ids):
     """Add ids to posted.txt and delete their output/review/ files. Returns the ids marked."""
     new = [i for i in ids if i not in posted(cfg)]
+    for i in ids:
+        caption = cfg["review_dir"] / f"{i}.txt"
+        if caption.is_file():
+            archive = archived_caption(cfg, i)
+            archive.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(caption, archive)
     with cfg["posted_file"].open("a") as f:
         f.writelines(f"{i}\n" for i in new)
     for i in ids:

@@ -6,7 +6,8 @@ from datetime import datetime, timezone
 from statistics import mean
 
 from storypipe import db, ingest, meme, publication, publish, voice
-from storypipe.config import posted
+from storypipe.clean import human
+from storypipe.config import archived_caption, posted
 
 METRICS = ("views", "avg_view_seconds", "avg_view_pct", "engaged_views", "kept_3s")
 
@@ -262,33 +263,48 @@ def channel_titles(yt):
             return titles
 
 
+def caption_titles(cfg, item_id, fallback):
+    for path in (archived_caption(cfg, item_id), cfg["review_dir"] / f"{item_id}.txt"):
+        if path.is_file() and (paragraphs := publish.caption_paragraphs(path.read_text())):
+            title = paragraphs[0].replace("\n", " ")
+            break
+    else:
+        title = human(fallback) if fallback else ""
+    if not title:
+        return set()
+    return {normalized_title(t) for t in (title, title[:100], publish.youtube_title(cfg, item_id, title))}
+
+
 def link(cfg, dry_run=False):
-    uploads = db.uploads(cfg)
-    linked = {u["item_id"] for u in uploads if u["platform"] == "youtube" and u["remote_id"]}
-    used = {u["remote_id"] for u in uploads if u["platform"] == "youtube" and u["remote_id"]}
+    uploads = {i: u["remote_id"] for account in upload_accounts(cfg).values() for i, u in account.items()}
+    used = set(uploads.values())
     posted_ids = posted(cfg)
-    pending = posted_ids - linked
+    pending = posted_ids - uploads.keys()
     source = features(cfg)
-    lookups = defaultdict(lambda: defaultdict(list))
-    for item_id in posted_ids:
-        title = normalized_title(source.get(item_id, {}).get("title"))
-        if title:
-            lookups[publish.yt_account(cfg, item_id)][title].append(item_id)
+    lookups = defaultdict(dict)
+    for item_id in pending:
+        titles = caption_titles(cfg, item_id, source.get(item_id, {}).get("title"))
+        if titles:
+            lookups[publish.yt_account(cfg, item_id)][item_id] = titles
     matches = {}
-    for account, titles in lookups.items():
-        if not any(i in pending for ids in titles.values() for i in ids):
-            continue
+    for account, candidates in lookups.items():
         try:
             available = channel_titles(publish.youtube_client(cfg, account, interactive=False))
         except (Exception, SystemExit) as exc:
             print(f"{account}: could not list channel uploads ({api_error(exc)})", flush=True)
             continue
-        for title, ids in titles.items():
-            remotes = available.get(title, set())
-            if len(ids) == 1 and ids[0] in pending and len(remotes) == 1 and not remotes & used:
+        possible = {i: set().union(*(available.get(t, set()) for t in titles)) - used
+                    for i, titles in candidates.items()}
+        reverse = defaultdict(set)
+        for i, remotes in possible.items():
+            for remote in remotes:
+                reverse[remote].add(i)
+        for i, remotes in possible.items():
+            if len(remotes) == 1:
                 remote = next(iter(remotes))
-                matches[ids[0]] = remote
-                used.add(remote)
+                if len(reverse[remote]) == 1:
+                    matches[i] = remote
+                    used.add(remote)
     if matches and not dry_run:
         with publication.locked(cfg) as log:
             current = {i: u["remote_id"] for account in upload_accounts(cfg).values() for i, u in account.items()}
