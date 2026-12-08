@@ -37,10 +37,10 @@ def test_pull_and_report_shorts_snapshots(tmp_path, monkeypatch):
 
     def query(**params):
         assert params["filters"] == "video==yt0"
-        if params["dimensions"] == "creatorContentType":
+        if params["dimensions"] == "video,creatorContentType":
             return {"columnHeaders": [{"name": n} for n in (
-                "creatorContentType", "engagedViews", "averageViewDuration", "averageViewPercentage")],
-                    "rows": [["SHORTS", 60, 30, 75]]}
+                "video", "creatorContentType", "engagedViews", "averageViewDuration", "averageViewPercentage")],
+                    "rows": [["yt0", "SHORTS", 60, 30, 75]]}
         assert params["metrics"] == "audienceWatchRatio"
         return {"columnHeaders": [{"name": "elapsedVideoTimeRatio"}, {"name": "audienceWatchRatio"}],
                 "rows": [[0.07, 1.2], [0.08, 0.8]]}
@@ -122,12 +122,16 @@ def test_analytics_access_error_and_empty_data_keep_counts_and_null_retention(tm
         {"id": item_id, "status": {"privacyStatus": "public"}, "statistics": {"viewCount": "5"},
          "contentDetails": {"duration": "PT40S"}} for item_id in ids]}))
 
+    playback = []
     fail_retention = False
 
     def query(**params):
-        if params["dimensions"] == "elapsedVideoTimeRatio" and params["filters"] == "video==forbidden" and fail_retention:
+        if params["dimensions"] == "video,creatorContentType":
+            playback.append(params["filters"])
+            return {"rows": []}
+        if params["filters"] == "video==forbidden" and fail_retention:
             raise HttpError(Response({"status": "403"}), b'{"error":{"message":"Scope or API disabled"}}')
-        if params["dimensions"] == "elapsedVideoTimeRatio" and params["filters"] == "video==forbidden":
+        if params["filters"] == "video==forbidden":
             return {"columnHeaders": [{"name": "elapsedVideoTimeRatio"}, {"name": "audienceWatchRatio"}],
                     "rows": [[.05, .8], [.1, .7]]}
         return {"rows": []}
@@ -140,6 +144,7 @@ def test_analytics_access_error_and_empty_data_keep_counts_and_null_retention(tm
     assert abs(stats.report(cfg)["rows"][0]["kept_3s"] - .75) < 1e-6
     fail_retention = True
     assert stats.pull(cfg)
+    assert playback == ["video==forbidden,fresh"] * 2
     forbidden, fresh = stats.report(cfg)["rows"]
     assert forbidden["analytics_status"] == "HTTP 403"
     assert fresh["analytics_status"] == "pending"

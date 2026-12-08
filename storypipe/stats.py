@@ -10,6 +10,7 @@ from storypipe.clean import human
 from storypipe.config import archived_caption, posted
 
 METRICS = ("views", "avg_view_seconds", "avg_view_pct", "engaged_views", "kept_3s")
+PLAYBACK_METRICS = "engagedViews,averageViewDuration,averageViewPercentage"
 
 
 def number(value):
@@ -46,10 +47,10 @@ def api_error(error):
     return f"HTTP {status}" + (f" ({reason})" if reason else "")
 
 
-def report_rows(analytics, remote_id, day, dimension, metrics):
+def report_rows(analytics, remote_ids, day, dimension, metrics, **kwargs):
     result = analytics.reports().query(
-        ids="channel==MINE", startDate="2005-01-01", endDate=day, filters=f"video=={remote_id}",
-        dimensions=dimension, metrics=metrics).execute()
+        ids="channel==MINE", startDate="2013-01-01", endDate=day, filters=f"video=={remote_ids}",
+        dimensions=dimension, metrics=metrics, **kwargs).execute()
     names = [header["name"] for header in result.get("columnHeaders", [])]
     return [dict(zip(names, row, strict=True)) for row in result.get("rows", [])]
 
@@ -67,7 +68,27 @@ def at_three_seconds(curve, seconds):
     return None
 
 
-def snapshot(con, item_id, remote, stamp, analytics, remote_id):
+def playback_reports(analytics, remote, day):
+    public = sorted(remote_id for remote_id, video in remote.items()
+                    if video.get("status", {}).get("privacyStatus") == "public")
+    playback = defaultdict(list)
+    errors = {}
+    # The channel report allows 200 rows, with up to five content types per video.
+    for start in range(0, len(public), 40):
+        batch = public[start:start + 40]
+        try:
+            rows = report_rows(analytics, ",".join(batch), day, "video,creatorContentType", PLAYBACK_METRICS,
+                               sort="-views", maxResults=200)
+            for row in rows:
+                playback[row["video"]].append(row)
+        except Exception as exc:
+            reason = api_error(exc)
+            errors.update(dict.fromkeys(batch, reason))
+            print(f"  playback report unavailable ({reason})", flush=True)
+    return playback, errors
+
+
+def snapshot(con, item_id, remote, stamp, analytics, remote_id, playback, playback_error):
     day = stamp[:10]
     status = remote.get("status", {})
     privacy = status.get("privacyStatus") if remote else "gone"
@@ -80,21 +101,18 @@ def snapshot(con, item_id, remote, stamp, analytics, remote_id):
         "privacy": privacy, "duration_s": seconds, "pulled_at": stamp,
         "published_at": snippet.get("publishedAt"), "youtube_title": snippet.get("title"),
         "analytics_status": "unavailable" if privacy == "public" else None,
+        "avg_view_seconds": None, "avg_view_pct": None, "engaged_views": None, "content_type": None, "kept_3s": None,
     }
-    row['kept_3s'] = None
     curve = []
     if analytics and privacy == "public":
+        if len(playback) == 1:
+            entry = playback[0]
+            row.update(engaged_views=entry.get("engagedViews"), avg_view_seconds=entry.get("averageViewDuration"),
+                       avg_view_pct=entry.get("averageViewPercentage"), content_type=entry.get("creatorContentType"))
+            row["analytics_status"] = "available"
+        else:
+            row["analytics_status"] = playback_error or ("mixed content" if playback else "pending")
         try:
-            playback = report_rows(analytics, remote_id, day, "creatorContentType",
-                                   "engagedViews,averageViewDuration,averageViewPercentage")
-            if len(playback) == 1:
-                entry = playback[0]
-                row.update(engaged_views=entry.get("engagedViews"), avg_view_seconds=entry.get("averageViewDuration"),
-                           avg_view_pct=entry.get("averageViewPercentage"), content_type=entry.get("creatorContentType"))
-                row["analytics_status"] = "available"
-            else:
-                row["analytics_status"] = "pending" if not playback else "mixed content"
-                row.update(engaged_views=None, avg_view_seconds=None, avg_view_pct=None, content_type=None)
             points = report_rows(analytics, remote_id, day, "elapsedVideoTimeRatio", "audienceWatchRatio")
             curve = sorted((p["elapsedVideoTimeRatio"], p["audienceWatchRatio"]) for p in points)
             row["kept_3s"] = at_three_seconds(curve, seconds)
@@ -102,10 +120,6 @@ def snapshot(con, item_id, remote, stamp, analytics, remote_id):
             reason = api_error(exc)
             row["analytics_status"] = reason
             print(f"  {item_id}: analytics unavailable ({reason})", flush=True)
-    elif privacy != "public":
-        curve = []
-        row.update(avg_view_seconds=None, avg_view_pct=None, engaged_views=None, content_type=None, kept_3s=None)
-
     keys = ", ".join(row)
     values = ", ".join("?" for _ in row)
     updates = ", ".join(f"{key}=excluded.{key}" for key in row if key not in ("item_id", "day"))
@@ -148,10 +162,12 @@ def pull(cfg, when=None):
                 completed.update(batch)
                 remote.update((v["id"], v) for v in response.get("items", []))
             print(f"{account}: {len(remote)} videos returned, {len(completed - remote.keys())} unavailable", flush=True)
+            playback, errors = playback_reports(analytics, remote, stamp[:10]) if analytics else ({}, {})
             for item_id, upload in uploads.items():
                 remote_id = upload["remote_id"]
                 if remote_id in completed:
-                    snapshot(con, item_id, remote.get(remote_id, {}), stamp, analytics, remote_id)
+                    snapshot(con, item_id, remote.get(remote_id, {}), stamp, analytics, remote_id,
+                             playback.get(remote_id, []), errors.get(remote_id))
                     total += 1
     print(f"Stored {total} YouTube snapshots.", flush=True)
     return not failed
