@@ -1366,6 +1366,10 @@ document.addEventListener("keydown", (e) => {
     return btn?.click();
   }
   if (e.key === "Enter" && document.activeElement?.id === "fnote") return e.preventDefault(), addFlag();
+  if (e.key === "Enter" && document.activeElement?.id === "findq") {
+    e.preventDefault();
+    return $("[data-find]")?.click();
+  }
   if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && S.open?.type === "footage" && playerKey(e)) return;
   if (typing || e.metaKey || e.ctrlKey || e.altKey || S.open) return;
   if (e.key === "/") {

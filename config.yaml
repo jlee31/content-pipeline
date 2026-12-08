@@ -154,6 +154,7 @@ agents:
     # model: gpt-5          # default: your Codex CLI default model
   openrouter:
     model: z-ai/glm-5.3     # default OpenRouter model (ids at openrouter.ai/models)
+    vision: z-ai/glm-5.3-flash  # frame search: the text model above cannot read contact sheets
     max_output_tokens: 16000  # per reply; OpenRouter needs credit for this much up front
 
 publish:                    # `upload <id ...> [--yt] [--tt] [--at 2026-11-20T18:00:00Z]` | `schedule`

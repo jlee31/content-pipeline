@@ -996,7 +996,9 @@ func (s *server) act(a action) (string, error) {
 		if len(title) > 80 {
 			title = title[:80]
 		}
-		s.storypipe("find: "+title, a.Key, "find", "find", f, "--notes", query)
+		// One argv. A separate --notes value that starts with "-" is parsed as a flag, so
+		// "- timelapse ..." never reaches the search.
+		s.storypipe("find: "+title, a.Key, "find", "find", f, "--notes="+query)
 		return "searching " + filepath.Base(f) + " for that clip", nil
 	case "scan", "cuts", "automemes", "cuts-flags", "automemes-flags":
 		f, err := footage()

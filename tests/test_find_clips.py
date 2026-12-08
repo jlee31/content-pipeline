@@ -65,6 +65,71 @@ def test_search_keeps_a_long_activity_and_reuses_it(tmp_path, monkeypatch):
     assert again["matches"][0]["end"] == 236
 
 
+def test_a_description_that_looks_like_a_command_is_searched_as_text(tmp_path, monkeypatch):
+    video = tmp_path / "rec.mov"
+    video.write_bytes(b"x")
+    cfg = {"work_dir": tmp_path / "work"}
+    monkeypatch.setattr(find_clips, "probe_duration", lambda p: 30)
+    monkeypatch.setattr(scan, "contact_sheet", lambda *a, **k: Path(a[3]))
+    prompts = []
+
+    def run(cmd, **kwargs):
+        prompts.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, "[]", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    query = "- timelapse --keep the whole dive; rm -rf /"
+    data = find_clips.find(cfg, video, query, "codex")
+    assert data["matches"] == []
+    assert data["query"] == query
+    assert query in prompts[0]
+    assert prompts[0].startswith("The editor is looking for footage")
+
+
+def test_text_only_openrouter_reads_sheets_with_the_vision_model(tmp_path, monkeypatch):
+    video = tmp_path / "rec.mov"
+    video.write_bytes(b"x")
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "llm.txt").write_text("openrouter\n")
+    cfg = {"work_dir": work, "agents": {"openrouter": {
+        "model": "z-ai/glm-5.3", "vision": "z-ai/glm-5.3-flash"}}}
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    monkeypatch.setattr(find_clips, "probe_duration", lambda p: 30)
+    monkeypatch.setattr(scan, "contact_sheet", lambda *a, **k: Path(a[3]))
+    cmds = []
+
+    def run(cmd, **kwargs):
+        cmds.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, "[]", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    find_clips.find(cfg, video, "- timelapse --keep the dive", None)
+    assert cmds[0][cmds[0].index("--model") + 1] == "z-ai/glm-5.3-flash"
+    find_clips.find(cfg, video, "a different moment", "codex")
+    assert cmds[-1][0] == "codex"
+
+
+def test_cli_keeps_a_dash_description_for_the_search(tmp_path, monkeypatch):
+    video = tmp_path / "rec.mov"
+    video.write_bytes(b"x")
+    seen = {}
+
+    def fake_find(cfg, source, notes, use, force=False):
+        seen["notes"] = notes
+        seen["source"] = source
+
+    monkeypatch.setattr("storypipe.find_clips.find", fake_find)
+    monkeypatch.setattr("storypipe.db.check_files", lambda cfg: None)
+    from storypipe.cli import main
+    monkeypatch.setattr("sys.argv", [
+        "storypipe", "find", str(video), "--notes=- timelapse --keep the whole dive",
+    ])
+    main()
+    assert seen["notes"] == "- timelapse --keep the whole dive"
+    assert seen["source"] == str(video)
+
+
 def test_a_miss_is_saved_and_a_broken_review_is_reported(tmp_path, monkeypatch):
     video = tmp_path / "rec.mov"
     video.write_bytes(b"x")
