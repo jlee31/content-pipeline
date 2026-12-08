@@ -584,7 +584,7 @@ function footagePanel(key) {
             <input id="findq" maxlength="400" placeholder="timelapse of how long it took to find the cocaine under the sea">
           </div>
         </div>
-        ${f.moments.some((m) => m.kind === "found") ? `<div class="block"><div class="sec">MATCHES · ${esc(f.moments.find((m) => m.kind === "found").query || "")}</div><div class="moments" id="found-moments">${momentCards(f.moments.filter((m) => m.kind === "found"))}</div></div>` : ""}
+        ${f.moments.some((m) => m.kind === "found") ? `<div class="block"><div class="sec">MATCHES · ${esc(f.moments.find((m) => m.kind === "found").query || "")}</div><div class="moments" id="found-moments">${momentCards(f.moments.filter((m) => m.kind === "found"))}</div></div>` : (f.find_query ? `<div class="block"><div class="sec">MATCHES</div><div class="empty" style="padding:18px 0">No matching footage for “${esc(f.find_query)}”</div></div>` : "")}
         <div class="block"><div class="moments-header">
           <div class="sec">MOMENTS · ${f.moments.filter((m) => m.kind !== "found").length}${f.scanned && f.moments.some((m) => m.kind !== "found" && m.clip_score == null) ? " · Run AI: Score & Find Clips to review the candidates" : ""}</div>
           ${f.moments.some((m) => m.kind !== "found") ? `<select id="moment-sort" class="cc-select" aria-label="Sort moments">

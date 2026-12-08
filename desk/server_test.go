@@ -101,8 +101,26 @@ func TestScanClips(t *testing.T) {
 		t.Fatalf("footage: %+v", ft)
 	}
 	found := ft[0].Moments[2]
-	if found["kind"] != "found" || found["query"] != "cocaine under the sea" || found["start"].(float64) != 80 {
+	if found["kind"] != "found" || found["query"] != "cocaine under the sea" || found["start"].(float64) != 80 || ft[0].FindQuery != "cocaine under the sea" {
 		t.Fatalf("find: %+v", found)
+	}
+}
+
+func TestFindMissKeepsTheDescription(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, recordingsDir), 0o755)
+	rec := filepath.Join(root, recordingsDir, "rec.mov")
+	os.WriteFile(rec, nil, 0o644)
+	st, err := os.Stat(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Join(root, "work", "find"), 0o755)
+	os.WriteFile(filepath.Join(root, "work", "find", "rec.json"), []byte(fmt.Sprintf(
+		`{"mtime":%d,"duration":30,"query":"- timelapse --keep","matches":[]}`, st.ModTime().UnixNano())), 0o644)
+	ft := scanFootage(root, nil)
+	if len(ft) != 1 || ft[0].FindQuery != "- timelapse --keep" || len(ft[0].Moments) != 0 {
+		t.Fatalf("miss: %+v", ft)
 	}
 }
 

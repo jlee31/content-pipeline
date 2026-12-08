@@ -16,18 +16,19 @@ import (
 // memes made from them (content/gta/memes/*.md -> output/review/<id>.mp4).
 
 type Footage struct {
-	File     string           `json:"file"` // root-relative
-	Name     string           `json:"name"`
-	Game     string           `json:"game"`
-	Stem     string           `json:"stem"`
-	Scanned  bool             `json:"scanned"`
-	Duration float64          `json:"duration"`
-	Moments  []map[string]any `json:"moments"`
-	Memes    int              `json:"memes"`
-	Cuts     int              `json:"cuts"`
-	Thumb    string           `json:"thumb,omitempty"` // best moment's frame sheet
-	Flags    []Flag           `json:"flags"`           // moments flagged by hand while watching
-	Modified int64            `json:"modified"`
+	File      string           `json:"file"` // root-relative
+	Name      string           `json:"name"`
+	Game      string           `json:"game"`
+	Stem      string           `json:"stem"`
+	Scanned   bool             `json:"scanned"`
+	Duration  float64          `json:"duration"`
+	Moments   []map[string]any `json:"moments"`
+	Memes     int              `json:"memes"`
+	Cuts      int              `json:"cuts"`
+	Thumb     string           `json:"thumb,omitempty"`      // best moment's frame sheet
+	Flags     []Flag           `json:"flags"`                // moments flagged by hand while watching
+	FindQuery string           `json:"find_query,omitempty"` // last description search, including a miss
+	Modified  int64            `json:"modified"`
 }
 
 // CCPresets maps a color-correction preset name to the ffmpeg video filter it applies. Keep in sync with
@@ -84,6 +85,7 @@ func attachFinds(root, video string, ft *Footage) {
 	if ft.Duration == 0 {
 		ft.Duration = found.Duration
 	}
+	ft.FindQuery = found.Query
 	for _, m := range found.Matches {
 		start, ok1 := m["start"].(float64)
 		end, ok2 := m["end"].(float64)
