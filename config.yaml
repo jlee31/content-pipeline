@@ -165,5 +165,8 @@ publish:                    # `upload <id ...> [--yt] [--tt] [--at 2026-11-20T18
     category: "22"          # 22 People & Blogs, 24 Entertainment
     shorts_tag: true        # append #Shorts to the title
   tiktok:
-    mode: inbox             # inbox: lands in your TikTok drafts (works unaudited) | direct: posts straight away (needs app audit)
+    mode: direct            # direct: posts to the account | inbox: expiring app notification (old default)
+    privacy: PUBLIC_TO_EVERYONE  # unaudited apps: use SELF_ONLY (posts private, flip it public in-app)
+  instagram:
+    share_to_feed: true     # Reels also appear in the main profile grid
     privacy: SELF_ONLY      # direct only; PUBLIC_TO_EVERYONE once the app is audited

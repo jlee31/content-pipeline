@@ -1,10 +1,17 @@
-"""`upload <id ...> [--yt] [--tt] [--at ISO8601]`: post output/review/<id>.mp4 to YouTube and/or TikTok with the caption
-from output/review/<id>.txt, then mark it posted. Each result is recorded in work/published.json.
+"""`upload <id ...> [--yt] [--tt] [--ig] [--at ISO8601]`: post output/review/<id>.mp4 to YouTube, TikTok
+and/or Instagram with the caption from output/review/<id>.txt, then mark it posted. No platform flag posts
+to all three. Each result is recorded in work/published.json.
 
 YouTube: a Google OAuth desktop client at secrets/youtube_client_secret.json; the first run opens a browser,
 one token per account (stories, gta, lc) in work/youtube_token_<account>.json. Videos from an unverified API app are forced private by Google.
 TikTok: TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET / TIKTOK_REDIRECT_URI in .env; run `tiktok-auth` once (it
-needs a terminal). Unaudited apps can only upload to your drafts (`mode: inbox`) or post SELF_ONLY."""
+needs a terminal). `mode: direct` posts to the account at `tiktok.privacy` (unaudited apps only allow
+SELF_ONLY; the post lands private and you flip it public in-app). `mode: inbox` only sends an expiring
+app notification.
+Instagram: a Meta app using "Instagram API with Instagram Login" (no Facebook Page needed) with a
+professional/Creator account added as an Instagram Tester; IG_APP_ID / IG_APP_SECRET / IG_REDIRECT_URI in
+.env; run `instagram-auth` once (needs a terminal). Instagram pulls the video from a public URL, so this
+serves the mp4 through a short-lived Cloudflare tunnel (`brew install cloudflared`) while publishing."""
 import os
 import time
 import webbrowser
@@ -13,12 +20,13 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import requests
 
-from storypipe import db
+from storypipe import db, tunnel
 from storypipe.config import ROOT, mark_posted, read_json, write_json
 
 DEFAULTS = {
     "youtube": {"privacy": "private", "category": "22", "shorts_tag": True},
-    "tiktok": {"mode": "inbox", "privacy": "SELF_ONLY"},
+    "tiktok": {"mode": "direct", "privacy": "PUBLIC_TO_EVERYONE"},
+    "instagram": {"share_to_feed": True},
 }
 # Full youtube scope: upload + thumbnails.set + videos.list/update (upload-only can't read back or fix metadata)
 YT_SCOPES = ["https://www.googleapis.com/auth/youtube"]
@@ -26,6 +34,11 @@ YT_ANALYTICS_SCOPES = ["https://www.googleapis.com/auth/yt-analytics.readonly",
                        "https://www.googleapis.com/auth/youtube.readonly"]
 TT_API = "https://open.tiktokapis.com/v2"
 TT_SCOPES = "user.info.basic,video.upload,video.publish"
+IG_GRAPH = "https://graph.instagram.com"
+IG_API = f"{IG_GRAPH}/v22.0"
+IG_OAUTH = "https://api.instagram.com/oauth/access_token"
+IG_SCOPES = "instagram_business_basic,instagram_business_content_publish"
+IG_DEFAULT_REDIRECT = "https://localhost/ig-callback"
 
 
 def settings(cfg):
@@ -50,6 +63,12 @@ def metadata(cfg, item_id):
     description = "\n\n".join([title, " ".join(f"#{t}" for t in tags), *rest]).strip()
     caption = f"{title} " + " ".join(f"#{t}" for t in tags)
     return {"title": yt_title, "description": description[:5000], "tags": tags, "caption": caption[:2200]}
+
+
+def ig_caption(meta):
+    """Instagram caption: title plus up to 30 hashtags (Instagram's per-post limit), under 2200 chars."""
+    title, tags = meta["title"].replace(" #Shorts", ""), meta["tags"][:30]
+    return (f"{title} " + " ".join(f"#{t}" for t in tags)).strip()[:2200]
 
 
 # ---- YouTube ---------------------------------------------------------------------------------------------
@@ -242,6 +261,30 @@ def tiktok_token(cfg):
     return save_token(cfg, data)["access_token"]
 
 
+def tiktok_creator_info(headers):
+    """Required before a direct post: the creator's allowed privacy levels and interaction toggles.
+    Unaudited apps only get SELF_ONLY back, so we check against this instead of letting TikTok reject."""
+    r = requests.post(f"{TT_API}/post/publish/creator_info/query/", headers=headers, timeout=30).json()
+    if r.get("error", {}).get("code", "ok") != "ok":
+        raise SystemExit(f"TikTok creator info failed: {r['error']}")
+    return r["data"]
+
+
+def _tiktok_direct_post_info(cfg, item_id, info):
+    """Build post_info for a direct post, honoring the creator's privacy options and interaction locks."""
+    privacy = settings(cfg)["tiktok"]["privacy"]
+    allowed = info.get("privacy_level_options", [])
+    if privacy not in allowed:
+        raise SystemExit(
+            f"TikTok: '{privacy}' not allowed for this account (allowed: {', '.join(allowed) or 'none'}). "
+            f"Unaudited apps only allow SELF_ONLY; set publish.tiktok.privacy accordingly in config.yaml.")
+    return {"title": metadata(cfg, item_id)["caption"], "privacy_level": privacy,
+            "disable_comment": info.get("comment_disabled", False),
+            "disable_duet": info.get("duet_disabled", False),
+            "disable_stitch": info.get("stitch_disabled", False),
+            "video_cover_timestamp_ms": 1000}
+
+
 def upload_tiktok(cfg, item_id):
     s = settings(cfg)["tiktok"]
     token = tiktok_token(cfg)
@@ -250,9 +293,7 @@ def upload_tiktok(cfg, item_id):
     size = video.stat().st_size
     source = {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": size, "total_chunk_count": 1}
     if s["mode"] == "direct":
-        meta = metadata(cfg, item_id)
-        body = {"post_info": {"title": meta["caption"], "privacy_level": s["privacy"], "disable_duet": False,
-                              "disable_comment": False, "disable_stitch": False, "video_cover_timestamp_ms": 1000},
+        body = {"post_info": _tiktok_direct_post_info(cfg, item_id, tiktok_creator_info(headers)),
                 "source_info": source}
         init = requests.post(f"{TT_API}/post/publish/video/init/", json=body, headers=headers, timeout=30).json()
     else:
@@ -278,6 +319,151 @@ def upload_tiktok(cfg, item_id):
     return {"publish_id": data["publish_id"], "status": status, "mode": s["mode"]}
 
 
+# ---- Instagram -------------------------------------------------------------------------------------------
+
+def instagram_env():
+    app_id, secret = os.getenv("IG_APP_ID"), os.getenv("IG_APP_SECRET")
+    redirect = os.getenv("IG_REDIRECT_URI") or IG_DEFAULT_REDIRECT
+    if not (app_id and secret):
+        raise SystemExit("Instagram: add IG_APP_ID and IG_APP_SECRET to .env (see README)")
+    return app_id, secret, redirect
+
+
+def instagram_token_path(cfg):
+    return cfg["work_dir"] / "instagram_token.json"
+
+
+def instagram_auth_url(app_id, redirect, state):
+    return "https://www.instagram.com/oauth/authorize?" + urlencode(
+        {"client_id": app_id, "redirect_uri": redirect, "response_type": "code",
+         "scope": IG_SCOPES, "state": state})
+
+
+def _ig_save_token(cfg, access_token, user_id, expires_in):
+    data = {"access_token": access_token, "ig_user_id": str(user_id),
+            "expires_at": time.time() + int(expires_in) - 3600}
+    write_json(instagram_token_path(cfg), data)
+    return data
+
+
+def instagram_auth(cfg):
+    """One-time login: open the consent page, paste the redirect URL back. Needs a terminal.
+    Exchanges the code for a long-lived (~60 day) token and stores it with the Instagram user id."""
+    app_id, secret, redirect = instagram_env()
+    url = instagram_auth_url(app_id, redirect, str(int(time.time())))
+    print("Open this URL, log in to Instagram, approve, then paste the URL you were redirected to:\n\n" + url + "\n")
+    webbrowser.open(url)
+    code = code_from(input("redirect URL or code: "))
+    short = requests.post(IG_OAUTH, data={
+        "client_id": app_id, "client_secret": secret, "grant_type": "authorization_code",
+        "redirect_uri": redirect, "code": code}, timeout=30).json()
+    if "access_token" not in short:
+        raise SystemExit(f"Instagram auth failed: {short}")
+    longlived = requests.get(f"{IG_GRAPH}/access_token", params={
+        "grant_type": "ig_exchange_token", "client_secret": secret,
+        "access_token": short["access_token"]}, timeout=30).json()
+    if "access_token" not in longlived:
+        raise SystemExit(f"Instagram long-lived token exchange failed: {longlived}")
+    user_id = short.get("user_id") or _ig_me(longlived["access_token"])
+    _ig_save_token(cfg, longlived["access_token"], user_id, longlived.get("expires_in", 5184000))
+    print(f"instagram: logged in as user {user_id}; token saved")
+
+
+def _ig_me(token):
+    r = requests.get(f"{IG_API}/me", params={"fields": "user_id", "access_token": token}, timeout=30).json()
+    if "user_id" not in r:
+        raise SystemExit(f"Instagram: couldn't read account id ({r})")
+    return r["user_id"]
+
+
+def instagram_token(cfg):
+    """A valid (token, ig_user_id), refreshing the long-lived token when it's within a day of expiry."""
+    _, secret, _ = instagram_env()
+    path = instagram_token_path(cfg)
+    if not path.exists():
+        raise SystemExit("Instagram: run `.venv/bin/python -m storypipe instagram-auth` once in a terminal")
+    tok = read_json(path)
+    if time.time() < tok.get("expires_at", 0):
+        return tok["access_token"], tok["ig_user_id"]
+    refreshed = requests.get(f"{IG_GRAPH}/refresh_access_token", params={
+        "grant_type": "ig_refresh_token", "access_token": tok["access_token"]}, timeout=30).json()
+    if "access_token" not in refreshed:
+        raise SystemExit(f"Instagram token refresh failed ({refreshed}); run instagram-auth again")
+    data = _ig_save_token(cfg, refreshed["access_token"], tok["ig_user_id"], refreshed.get("expires_in", 5184000))
+    return data["access_token"], data["ig_user_id"]
+
+
+def instagram_account_status(cfg):
+    """Storydesk's account check: {status, message}, never the token itself. status is connected,
+    signin (missing / unreadable token), expired (can't refresh) or unknown (couldn't reach Instagram)."""
+    def out(status, message):
+        return {"status": status, "message": message}
+
+    if not (os.getenv("IG_APP_ID") and os.getenv("IG_APP_SECRET")):
+        return out("unknown", "add IG_APP_ID and IG_APP_SECRET to .env")
+    path = instagram_token_path(cfg)
+    if not path.exists():
+        return out("signin", "not signed in yet")
+    try:
+        tok = read_json(path)
+    except (ValueError, OSError):
+        return out("signin", "saved login is unreadable; sign in again")
+    if time.time() < tok.get("expires_at", 0):
+        return out("connected", "signed in")
+    try:
+        instagram_token(cfg)
+    except SystemExit:
+        return out("expired", "login expired and can't be refreshed; sign in again")
+    except Exception as e:  # network / Instagram outage: the login may still be fine
+        return out("unknown", f"couldn't reach Instagram ({type(e).__name__})")
+    return out("connected", "signed in (token refreshed)")
+
+
+def _ig_post(path, token, **data):
+    r = requests.post(f"{IG_API}/{path}", data={**data, "access_token": token}, timeout=60).json()
+    if "error" in r:
+        raise SystemExit(f"Instagram: {r['error'].get('message', r['error'])}")
+    return r
+
+
+def upload_instagram(cfg, item_id):
+    token, ig_user_id = instagram_token(cfg)
+    s = settings(cfg)["instagram"]
+    caption = ig_caption(metadata(cfg, item_id))
+    video = cfg["review_dir"] / f"{item_id}.mp4"
+    with tunnel.public_url(video) as url:
+        container = _ig_post(ig_user_id + "/media", token, media_type="REELS", video_url=url,
+                             caption=caption, share_to_feed=str(s["share_to_feed"]).lower())
+        creation_id = container["id"]
+        _ig_wait_finished(creation_id, token)
+        media = _ig_post(ig_user_id + "/media_publish", token, creation_id=creation_id)
+    media_id = media["id"]
+    return {"id": media_id, "url": _ig_permalink(media_id, token), "status": "PUBLISH_COMPLETE"}
+
+
+def _ig_wait_finished(creation_id, token, tries=40):
+    """Poll the container until Instagram finishes fetching/transcoding the video."""
+    status = "IN_PROGRESS"
+    for _ in range(tries):
+        r = requests.get(f"{IG_API}/{creation_id}", params={
+            "fields": "status_code,status", "access_token": token}, timeout=30).json()
+        status = r.get("status_code", status)
+        if status == "FINISHED":
+            return
+        if status in ("ERROR", "EXPIRED"):
+            raise SystemExit(f"Instagram: container {status} ({r.get('status', '')})")
+        time.sleep(5)
+    raise SystemExit(f"Instagram: container still {status} after waiting; try again")
+
+
+def _ig_permalink(media_id, token):
+    try:
+        r = requests.get(f"{IG_API}/{media_id}", params={"fields": "permalink", "access_token": token}, timeout=30).json()
+        return r.get("permalink") or f"https://www.instagram.com/reel/{media_id}/"
+    except Exception:
+        return f"https://www.instagram.com/reel/{media_id}/"
+
+
 # ---- command ---------------------------------------------------------------------------------------------
 
 YT_ERRORS = {  # Google error reason -> what to tell the user
@@ -295,14 +481,14 @@ def explain(e):
     return text
 
 
-def run(cfg, ids, yt=True, tt=True, publish_at=None, *, keep_review_until_both=False):
+def run(cfg, ids, yt=True, tt=True, ig=True, publish_at=None, *, keep_review_until_both=False):
     if ids == ["all"]:
         ids = sorted(f.stem for f in cfg["review_dir"].glob("*.mp4"))
     if not ids:
         raise SystemExit("upload <id ...> | upload all   (ids are the output/review/ file names)")
     log_path = cfg["work_dir"] / "published.json"
     log = read_json(log_path) if log_path.exists() else {}
-    required = {name for name, selected in (("youtube", yt), ("tiktok", tt))
+    required = {name for name, selected in (("youtube", yt), ("tiktok", tt), ("instagram", ig))
                 if selected or keep_review_until_both}
     summary = []
     for item_id in ids:
@@ -312,7 +498,8 @@ def run(cfg, ids, yt=True, tt=True, publish_at=None, *, keep_review_until_both=F
         entry = log.setdefault(item_id, {})
         ok = True
         for name, on, fn in (("youtube", yt, lambda: upload_youtube(cfg, item_id, publish_at)),
-                             ("tiktok", tt, lambda: upload_tiktok(cfg, item_id))):
+                             ("tiktok", tt, lambda: upload_tiktok(cfg, item_id)),
+                             ("instagram", ig, lambda: upload_instagram(cfg, item_id))):
             if not on or name in entry:
                 continue
             print(f"{item_id}: uploading to {name}...", flush=True)

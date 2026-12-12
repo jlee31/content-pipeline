@@ -60,14 +60,15 @@ def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "find", "peek", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
-                                       "fetch", "auto", "automemes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "status", "stats", "leet", "llm-env", "llm"])
+                                       "fetch", "auto", "automemes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-auth", "instagram-status", "status", "stats", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
     p.add_argument("--force", action="store_true", help="scan: rescan files already scanned | youtube-auth: sign in again even if logged in")
     p.add_argument("--yt", action="store_true", help="upload: YouTube only")
-    p.add_argument("--keep-review-until-both", action="store_true", help="upload: keep the review files until both platforms succeed")
+    p.add_argument("--keep-review-until-both", action="store_true", help="upload: keep the review files until every platform succeeds")
     p.add_argument("--tt", action="store_true", help="upload: TikTok only")
+    p.add_argument("--ig", action="store_true", help="upload: Instagram only")
     p.add_argument("--notes", help="leet or meme-revise: instructions for the agent")
     p.add_argument("--draft", help="meme-revise: current draft text, including unsaved edits")
     p.add_argument("--stage", action="store_true", help="leet: just stage an existing render for upload")
@@ -85,7 +86,8 @@ def main():
     cfg = config.load()
     # Storydesk calls these helpers for configuration, previews and account checks.
     if args.command not in ("llm", "llm-env", "flag-window", "meme-caption-preview",
-                            "youtube-auth", "youtube-status", "tiktok-auth", "schedule") and not (
+                            "youtube-auth", "youtube-status", "tiktok-auth",
+                            "instagram-auth", "instagram-status", "schedule") and not (
                                 args.command == "stats" and args.source == "link" and args.dry_run):
         db.check_files(cfg)
     if args.command == "flag-window":
@@ -145,9 +147,9 @@ def main():
                                  "args": extra, "set": add, "unset": drop, "label": llm.label(cfg, task, args.llm)}))
     if args.command == "upload":
         ids = [args.source, *args.times] if args.source else []
-        both = args.yt == args.tt  # neither or both flags -> both platforms
-        summary = publish.run(cfg, ids, yt=both or args.yt, tt=both or args.tt, publish_at=args.at,
-                              keep_review_until_both=args.keep_review_until_both)
+        none = not (args.yt or args.tt or args.ig)  # no platform flag -> all platforms
+        summary = publish.run(cfg, ids, yt=none or args.yt, tt=none or args.tt, ig=none or args.ig,
+                              publish_at=args.at, keep_review_until_both=args.keep_review_until_both)
         if any(line.lstrip().startswith(("FAIL", "MISSING")) for line in summary):
             raise SystemExit(1)  # so Storydesk marks the job failed
         return
@@ -168,6 +170,10 @@ def main():
         return print("\n".join(f"  scheduled  {i}  {at}" for i, at in scheduled))
     if args.command == "tiktok-auth":
         return publish.tiktok_auth(cfg)
+    if args.command == "instagram-auth":
+        return publish.instagram_auth(cfg)
+    if args.command == "instagram-status":  # for storydesk: {status, message}
+        return print(json.dumps(publish.instagram_account_status(cfg)))
     if args.command == "scan":
         return scan.run(cfg, args.source, force=args.force)
     if args.command == "find":
