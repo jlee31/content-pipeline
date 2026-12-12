@@ -913,7 +913,7 @@ function memePanel(id) {
 }
 
 function postButtons(action, live) {
-  return [["tiktok", "TikTok"], ["youtube", "YouTube"]].map(([platform, label]) =>
+  return [["tiktok", "TikTok"], ["youtube", "YouTube"], ["instagram", "Instagram"]].map(([platform, label]) =>
     `<button class="btn publish" data-do="${action}" data-platform="${platform}" ${live ? "disabled" : ""}>▶ Post on ${label}</button>`
   ).join("");
 }

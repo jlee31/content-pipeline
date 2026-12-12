@@ -391,7 +391,7 @@ var errBusy = fmt.Errorf("a batch / auto run is already going")
 // recording has a scan / automemes / cuts job running.
 var quietActs = map[string]bool{"edit": true, "meme-edit": true, "leet-folder": true, "reveal": true, "flags": true, "llm": true,
 	"meme-make": true, "meme-save": true, "meme-preview": true, "meme-caption-preview": true, "cc-preview": true, "open-capcut": true,
-	"rank-label": true, "youtube-status": true}
+	"rank-label": true, "youtube-status": true, "instagram-status": true}
 
 // llmSwitch is the app-wide LLM choice (work/llm.txt, storypipe/llm.py); "" = config.yaml decides (Claude).
 func (s *server) llmSwitch() string {
@@ -455,6 +455,26 @@ func (s *server) youtubeStatus(account string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// instagramStatus runs `storypipe instagram-status`, which checks the saved login (refreshing an expired
+// token) and prints only {status, message}, never the token itself.
+func (s *server) instagramStatus() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(s.root, ".venv/bin/python"), "-m", "storypipe", "instagram-status")
+	cmd.Dir = s.root
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if i := strings.LastIndex(msg, "\n"); i >= 0 {
+			msg = msg[i+1:] // last line only: a traceback could carry request details
+		}
+		return "", fmt.Errorf("instagram status check failed: %s", msg)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 // ffmpegTo runs ffmpeg with args, writing to a temp file next to dest and renaming it into place, so a failed or
 // concurrent encode never leaves a truncated mp4 at dest for the "already cut" cache check to serve forever.
 func ffmpegTo(dest string, args ...string) error {
@@ -509,6 +529,8 @@ func (s *server) act(a action) (string, error) {
 			args = append(args, "--yt", "--keep-review-until-both")
 		case "tiktok":
 			args = append(args, "--tt", "--keep-review-until-both")
+		case "instagram":
+			args = append(args, "--ig", "--keep-review-until-both")
 		case "":
 		default:
 			return "", fmt.Errorf("unknown upload platform %q", a.Platform)
@@ -722,6 +744,10 @@ func (s *server) act(a action) (string, error) {
 		return s.setLLM(a.Text)
 	case "youtube-status": // the header's YouTube panel: a.Text = one account, or "" for all; returns JSON
 		return s.youtubeStatus(a.Text)
+	case "instagram-status": // the header's Instagram panel: returns {status, message} JSON
+		// instagram-auth needs a terminal (paste the redirect URL), like tiktok-auth, so there's no
+		// browser-flow login job here — the user runs `instagram-auth` once in a terminal.
+		return s.instagramStatus()
 	case "youtube-login": // browser sign-in for one account, as a job (Google's consent screen opens in the browser)
 		if !youtubeAccounts[a.Text] {
 			return "", fmt.Errorf("unknown YouTube account %q", a.Text)
