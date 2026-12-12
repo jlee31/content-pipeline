@@ -213,9 +213,15 @@ No real people's names, no slurs, nothing about real tragedies.
   `posted.txt` so `batch`/`memes` never re-render them. Tell the user to use this instead of deleting review files.
 - `schedule`: gives every `rendered` story (fetch-scored stories already filtered by `auto.min_score`) a
   spaced YouTube `publishAt` slot, capped at `publish.daily_cap`/day (default 10, window `publish.window`).
-  Safe to re-run; never exceeds the cap or double-books a slot. TikTok stays fully manual
-  (`upload <id> --tt`) and `output/review/` files are never touched, so the video is still there to TikTok-upload
-  by hand. Cron it roughly daily to keep pushing newly rendered stories into the queue.
+  Safe to re-run; never exceeds the cap or double-books a slot. Only YouTube has API scheduling; TikTok and
+  Instagram publish immediately, so `schedule` leaves them alone and `output/review/` files are untouched —
+  post those by hand (`upload <id> --tt` / `--ig`). Cron it roughly daily to keep pushing newly rendered stories
+  into the queue.
+- `upload <id ...> [--yt|--tt|--ig] [--at ISO8601]`: post `output/review/<id>.mp4` to YouTube, TikTok and/or
+  Instagram (no flag = all three) with the `<id>.txt` caption, record in `work/published.json`, mark posted.
+  One-time setup per platform in README. Instagram needs `cloudflared` (`brew install cloudflared`) — it serves
+  the mp4 over a temporary Cloudflare tunnel because Instagram pulls the video from a public URL. TikTok's
+  `mode: direct` posts to the account at `publish.tiktok.privacy` (unaudited apps only allow `SELF_ONLY`).
 - Tests: `.venv/bin/python -m pytest -q tests`
 
 ## Layout
