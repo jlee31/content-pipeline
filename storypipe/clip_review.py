@@ -113,6 +113,20 @@ def save_review(path, data, reviewed, fingerprint, ranges=None):
     return data
 
 
+def loads_review(text):
+    """The model is asked for a JSON array. It sometimes leads with a sentence and a fence."""
+    text = (text or "").strip()
+    fenced = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
+    blob = fenced.group(1).strip() if fenced else text
+    try:
+        return json.loads(blob)
+    except json.JSONDecodeError:
+        start, end = blob.find("["), blob.rfind("]")
+        if 0 <= start < end:
+            return json.loads(blob[start:end + 1])
+        raise
+
+
 def review(cfg, video, data, use=None):
     """Score frame sheets with this checkout's primary (Claude here, Codex on the other machine).
     A usage-limit exit retries the batch once on OpenRouter's vision model."""
@@ -148,9 +162,8 @@ Return a JSON array only. If images cannot be inspected, report an error.
         result = llm.run(cfg, "automemes", prompt, use, ("Read",), read_only=True, vision=True, timeout=900)
         if result.returncode:
             raise SystemExit(f"Rubric review failed: {(result.stderr or result.stdout)[-500:]}")
-        reply = re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$", "", result.stdout.strip())
         try:
-            reviewed.extend(grade(batch, json.loads(reply)))
+            reviewed.extend(grade(batch, loads_review(result.stdout)))
         except (ValueError, KeyError, TypeError) as exc:
             raise SystemExit(f"Incomplete rubric review of peaks {[m['peak'] for m in batch]}: {exc}") from exc
     return save_review(scan.scan_path(cfg, video), data, reviewed, fingerprint, ranges)

@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from storypipe.clip_review import grade, review, save_review
+from storypipe.clip_review import grade, loads_review, review, save_review
 
 
 def test_rubric_controls_selection_even_when_the_loudest_clip_loses(tmp_path):
@@ -24,6 +24,12 @@ def test_rubric_controls_selection_even_when_the_loudest_clip_loses(tmp_path):
     rows[0]["points"]["surprise"] = 41
     with pytest.raises(ValueError):
         grade(candidates, rows)
+
+
+def test_loads_review_accepts_a_fenced_array_after_prose():
+    raw = "Inspected all 8 sheets.\n\n```json\n[{\"peak\": 126}]\n```\nBottom line."
+    assert loads_review(raw) == [{"peak": 126}]
+    assert loads_review("[{\"peak\": 70}]") == [{"peak": 70}]
 
 
 def test_review_keeps_codex_and_retries_a_usage_limit_on_openrouter(tmp_path, monkeypatch):
