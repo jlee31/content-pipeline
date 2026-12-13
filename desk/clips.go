@@ -39,6 +39,8 @@ var CCPresets = map[string]string{
 	"punchy":  "eq=contrast=1.2:saturation=1.3:gamma=0.95",
 	"warm":    "eq=contrast=1.1:saturation=1.15,colorbalance=rs=0.08:gs=0.02:bs=-0.08",
 	"crisp":   "hqdn3d=4:6:6:6,unsharp=7:7:0.7:3:3:0,unsharp=3:3:1.0:3:3:0,eq=contrast=1.12:saturation=1.2,curves=all='0/0 0.06/0.035 0.5/0.53 1/1',colorbalance=rm=0.03:bm=-0.03:rh=0.03:bh=-0.04,vignette=PI/6",
+	// ultra matches storypipe/meme.py: exposure 0.10, crushed blacks, red + blue highlights, sharpen/clarity.
+	"ultra": "curves=preset=increase_contrast,exposure=exposure=0.10:black=0.04,selectivecolor=correction_method=absolute:reds=-0.35 0.05 0.25 0.04:whites=0.12 0 -0.2 0,format=gbrp,cas=strength=1,unsharp=7:7:0.9:7:7:0,unsharp=3:3:1.2:3:3:0",
 }
 
 // Flag is a moment the person marked in the player: work/flags/<stem>.json (storypipe/flags.py reads it).
@@ -46,7 +48,8 @@ type Flag struct {
 	T      float64  `json:"t"`
 	End    *float64 `json:"end"`
 	Note   string   `json:"note"`
-	Preset string   `json:"preset,omitempty"` // "", "natural", "punchy", "warm", "crisp": bake this color correction in at render
+	Preset string   `json:"preset,omitempty"` // "", "natural", "punchy", "warm", "crisp", "ultra": bake this color correction in at render
+	Size   int      `json:"size,omitempty"`   // caption font size in px; 0 uses config.yaml memes.size
 }
 
 // UnmarshalJSON reads the old `"cc": true/false` field (pre-preset flags) as the "natural" preset, so
@@ -133,9 +136,12 @@ func uniqueMemeID(root, base string) string {
 // memeMarkdown builds a memes/<id>.md body (storypipe/meme.py's format) for a flag turned into a clip
 // straight from the Storydesk UI: sfx lines come from any sfx-noted flags that fall inside [start, end).
 // preset, if set, bakes that color-correction look into the final render (storypipe/meme.py's "cc:" key).
-func memeMarkdown(clipRel string, start, end float64, caption, preset string, sfx []Flag) string {
+func memeMarkdown(clipRel string, start, end float64, caption, preset string, size int, sfx []Flag) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "clip: %s\nstart: %.2f\nend: %.2f\ncaption: %s\n", clipRel, start, end, caption)
+	if size > 0 {
+		fmt.Fprintf(&b, "size: %d\n", size)
+	}
 	if preset != "" {
 		fmt.Fprintf(&b, "cc: %s\n", preset)
 	}
@@ -173,6 +179,9 @@ func writeFlags(root, stem string, flags []Flag) error {
 		f.Note = strings.TrimSpace(f.Note)
 		if _, ok := CCPresets[f.Preset]; !ok {
 			f.Preset = ""
+		}
+		if f.Size != 0 && (f.Size < 36 || f.Size > 160) {
+			f.Size = 0
 		}
 		clean = append(clean, f)
 	}

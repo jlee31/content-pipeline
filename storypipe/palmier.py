@@ -24,6 +24,10 @@ LOOKS = {
              "shadows": 0.08},
     "crisp": {"contrast": 1.12, "saturation": 1.2, "blacks": -0.03, "temperature": 6800, "highsHue": 40,
               "highsAmount": 0.08},
+    # Palmier's apply_color approximation of the CapCut ultra pass: more contrast, crushed blacks,
+    # stronger color, and cooler highlights. The ffmpeg filter in meme.CC_PRESETS is the exact grade.
+    "ultra": {"contrast": 1.22, "saturation": 1.35, "vibrance": 0.3, "blacks": -0.1,
+              "temperature": 5600, "highsHue": 210, "highsAmount": 0.18},
 }
 # Free "4K look": Palmier's own denoise + clarity/dehaze + sharpen, then a 4K export. (Its AI upscale_media is
 # paid and needs a Palmier subscription, so it isn't used.)
