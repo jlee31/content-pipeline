@@ -148,5 +148,48 @@ def launch(cfg, task, prompt, override=None, allow=(), deny=(), extra_deny=(), *
     return cmd, env, "claude"
 
 
+# A story that mentions a "rate limit" must not count. Only the CLI's own limit report, and only on failure.
+_LIMIT = re.compile(
+    r"usage limit|rate limit|hit your (?:session |weekly |5-hour )?limit|you'?ve hit your|"
+    r"too many requests|out of (?:extra )?usage|\b429\b",
+    re.I)
+
+
+def exhausted(text):
+    """True when Claude or Codex reported that the login's usage limit was reached."""
+    return bool(_LIMIT.search(text or ""))
+
+
+def backup_model(cfg, *, vision=False):
+    """OpenRouter model for a retry. Sheet review uses the vision model; the text model cannot see frames."""
+    route = (cfg.get("agents") or {}).get("openrouter") or {}
+    model = (route.get("vision") if vision else None) or route.get("model")
+    if not model:
+        raise SystemExit("openrouter: set agents.openrouter.model in config.yaml or pass --llm openrouter:<model>")
+    return f"openrouter:{model}"
+
+
+def run(cfg, task, prompt, override=None, allow=(), deny=(), extra_deny=(), *,
+        read_only=False, vision=False, timeout=None):
+    """Run one agent. If Claude or Codex exits because its usage limit was reached, retry the same prompt
+    once on OpenRouter. An explicit OpenRouter choice is not retried."""
+    provider, _ = choice(cfg, task, override)
+
+    def once(use):
+        cmd, env, which = launch(cfg, task, prompt, use, allow, deny, extra_deny, read_only=read_only)
+        try:
+            return subprocess.run(cmd, cwd=ROOT, env=env, text=True, capture_output=True, timeout=timeout)
+        except FileNotFoundError:
+            raise missing(which) from None
+
+    result = once(override)
+    blob = f"{result.stderr or ''}\n{result.stdout or ''}"
+    if provider != "openrouter" and result.returncode and exhausted(blob):
+        backup = backup_model(cfg, vision=vision)
+        print(f"{provider} usage limit; retrying on {label(cfg, task, backup)}", flush=True)
+        result = once(backup)
+    return result
+
+
 def missing(cli):
     return SystemExit(f"`{cli}` CLI not found; install {'Codex' if cli == 'codex' else 'Claude Code'} and log in first")

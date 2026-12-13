@@ -1,3 +1,5 @@
+import subprocess
+
 import pytest
 
 from storypipe import llm
@@ -77,6 +79,37 @@ def test_deny_list_is_last_and_does_not_swallow_tools_or_model():
     assert cmd[model + 1] == "claude-sonnet-5-5" and cmd[tools + 1] == "Read"
     assert model < tools < allowed < denied
     assert cmd[denied + 1:] == ["Edit(config.yaml)"]
+
+
+def test_usage_limit_retries_openrouter_once_and_stops_there(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append((cmd, kwargs["env"].get("ANTHROPIC_BASE_URL")))
+        if len(calls) == 1:
+            return subprocess.CompletedProcess(cmd, 1, "", "You've hit your usage limit")
+        return subprocess.CompletedProcess(cmd, 1, "", "You've hit your usage limit")
+
+    monkeypatch.setattr(llm.subprocess, "run", run)
+    cfg = {"agents": {"provider": "claude", "openrouter": {"model": "text-model", "vision": "vision-model"}}}
+    result = llm.run(cfg, "automemes", "score", None, ("Read",), read_only=True, vision=True)
+    assert result.returncode == 1 and len(calls) == 2
+    assert calls[0][1] is None and calls[0][0][calls[0][0].index("--tools") + 1] == "Read"
+    assert calls[1][1] == "https://openrouter.ai/api"
+    assert calls[1][0][calls[1][0].index("--model") + 1] == "vision-model"
+    calls.clear()
+    llm.run(cfg, "automemes", "score", "openrouter", ("Read",), read_only=True, vision=True)
+    assert len(calls) == 1 and calls[0][0][calls[0][0].index("--model") + 1] == "text-model"
+
+
+def test_other_failures_do_not_fall_back(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    calls = []
+    monkeypatch.setattr(llm.subprocess, "run", lambda cmd, **kwargs: calls.append(cmd) or subprocess.CompletedProcess(cmd, 1, "", "boom"))
+    cfg = {"agents": {"openrouter": {"model": "text-model", "vision": "vision-model"}}}
+    llm.run(cfg, "automemes", "score", "claude", ("Read",), read_only=True, vision=True)
+    assert len(calls) == 1
 
 
 def test_allowed_tools_omitted_when_allow_is_empty():

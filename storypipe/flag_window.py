@@ -1,7 +1,6 @@
 """Locate the event near a point flag before choosing its initial editing window."""
 import json
 import math
-import subprocess
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -26,8 +25,7 @@ def save(cfg, video, flag, start, duration):
 
 
 def resolve(cfg, video, flag, duration, use=None):
-    """Find the event on a contact sheet. Always Claude: see clip_review.review."""
-    del use
+    """Find the event on a contact sheet with this checkout's primary. A usage limit retries on OpenRouter."""
     if flag["end"] is not None:
         return flags.window(flag, duration)
     video = Path(video)
@@ -50,8 +48,7 @@ Find the setup, event and immediate reaction, even if the flag falls outside tha
 Choose the best continuous 30 seconds for editing. Reply with only JSON {{"start": <absolute seconds>}}.
 If the event extends beyond the sheet, reply {{"search": "earlier"}} or {{"search": "later"}}.
 If the event is unidentifiable, reply {{"search": "missing"}}. Sheet labels are minutes:seconds."""
-        cmd, env, _ = llm.launch(cfg, "automemes", prompt, "claude", ("Read",), read_only=True)
-        result = subprocess.run(cmd, cwd=ROOT, env=env, text=True, capture_output=True, timeout=300)
+        result = llm.run(cfg, "automemes", prompt, use, ("Read",), read_only=True, vision=True, timeout=300)
         if result.returncode:
             raise SystemExit(f"Flag review failed: {(result.stderr or result.stdout)[-400:]}")
         reply = json.loads(result.stdout.strip().removeprefix("```json").removesuffix("```").strip())

@@ -82,9 +82,6 @@ def test_point_flag_searches_earlier_and_reuses_found_event(tmp_path, monkeypatc
     for _ in range(2):
         assert flag_window.resolve(cfg, video, flag, 300, "codex") == (65, 95)
     assert windows == [(90, 195), (0, 110)]
-    assert cmds[0][0] == "claude"
-    assert cmds[0].index("--tools") < cmds[0].index("--allowedTools")
-    assert cmds[0][cmds[0].index("--tools") + 1] == "Read"
-    assert "--disallowedTools" not in cmds[0]
+    assert cmds[0][0] == "codex"
     assert flags.initial_window(91, 100) == (70, 100)
     assert flags.initial_window(-5, 12) == (0, 12)

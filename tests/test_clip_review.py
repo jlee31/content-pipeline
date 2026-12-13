@@ -26,27 +26,34 @@ def test_rubric_controls_selection_even_when_the_loudest_clip_loses(tmp_path):
         grade(candidates, rows)
 
 
-def test_review_uses_claude_read_when_the_switch_says_codex(tmp_path, monkeypatch):
+def test_review_keeps_codex_and_retries_a_usage_limit_on_openrouter(tmp_path, monkeypatch):
     video = tmp_path / "rec.mov"
     video.write_bytes(b"x")
     work = tmp_path / "work"
-    work.mkdir()
+    (work / "scan").mkdir(parents=True)
     (work / "llm.txt").write_text("codex\n")
-    cfg = {"work_dir": work, "agents": {"automemes": "codex", "provider": "codex"}}
+    cfg = {"work_dir": work, "agents": {
+        "automemes": "codex", "provider": "codex",
+        "openrouter": {"model": "text-model", "vision": "vision-model"}}}
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
     monkeypatch.setattr("storypipe.clip_review.flags.load", lambda *a, **k: [])
     monkeypatch.setattr("storypipe.clip_review.candidates", lambda *a, **k: [
         {"peak": 70, "start": 60, "end": 80, "sheet": str(tmp_path / "s.jpg")}])
-    seen = {}
+    calls = []
+    row = {"peak": 70, "reason": "nothing landed", "must_flag": False,
+           "points": {"entertainment": 0, "surprise": 0, "visual": 0, "payoff": 0, "shareability": 0}}
 
     def run(cmd, **kwargs):
-        seen["cmd"] = cmd
-        return subprocess.CompletedProcess(cmd, 1, "", "stopped")
+        calls.append(cmd)
+        if len(calls) == 1:
+            return subprocess.CompletedProcess(cmd, 1, "", "You've hit your usage limit")
+        return subprocess.CompletedProcess(cmd, 0, json.dumps([row]), "")
 
-    monkeypatch.setattr("storypipe.clip_review.subprocess.run", run)
-    with pytest.raises(SystemExit, match="Rubric review failed"):
-        review(cfg, video, {"moments": [], "duration": 100}, "codex")
-    cmd = seen["cmd"]
-    assert cmd[0] == "claude"
-    assert cmd.index("--tools") < cmd.index("--allowedTools")
-    assert cmd[cmd.index("--tools") + 1] == "Read"
-    assert "--disallowedTools" not in cmd
+    monkeypatch.setattr(subprocess, "run", run)
+    review(cfg, video, {"moments": [], "duration": 100, "scan_candidates": []}, "codex")
+    assert calls[0][0] == "codex"
+    backup = calls[1]
+    assert backup[0] == "claude"
+    assert backup[backup.index("--model") + 1] == "vision-model"
+    assert backup[backup.index("--tools") + 1] == "Read"
+    assert "--disallowedTools" not in backup

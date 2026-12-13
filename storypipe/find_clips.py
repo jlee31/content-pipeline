@@ -6,7 +6,6 @@ work/find/<stem>.json for Storydesk. The same description on an unchanged file r
 """
 import json
 import math
-import subprocess
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -120,8 +119,8 @@ def reviewer(cfg, use):
 
 
 def _ask(cfg, prompt, use):
-    cmd, env, _ = llm.launch(cfg, "automemes", prompt, reviewer(cfg, use), ("Read",), read_only=True)
-    result = subprocess.run(cmd, cwd=ROOT, env=env, text=True, capture_output=True, timeout=300)
+    result = llm.run(cfg, "automemes", prompt, reviewer(cfg, use), ("Read",), read_only=True,
+                     vision=True, timeout=300)
     if result.returncode:
         raise SystemExit(f"Clip search failed: {(result.stderr or result.stdout)[-400:]}")
     try:
