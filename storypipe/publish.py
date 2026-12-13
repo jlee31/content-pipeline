@@ -376,12 +376,19 @@ class _IgBatchTunnel:
     down at the end. trycloudflare rate-limits tunnel creation, so a 32-video batch must not open 32."""
 
     def __init__(self, directory):
-        self.directory, self._cm, self._base = directory, None, None
+        self.directory, self._cm, self._base, self._failed = directory, None, None, None
 
     def url(self, name):
+        if self._failed is not None:
+            raise self._failed  # one tunnel attempt per run: don't hammer trycloudflare on each item
         if self._cm is None:
-            self._cm = tunnel.public_dir(self.directory)
-            self._base = self._cm.__enter__()
+            cm = tunnel.public_dir(self.directory)
+            try:
+                self._base = cm.__enter__()
+            except SystemExit as e:
+                self._failed = e
+                raise
+            self._cm = cm
         return f"{self._base}/{name}"
 
     def close(self):
