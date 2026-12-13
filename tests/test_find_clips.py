@@ -105,7 +105,10 @@ def test_text_only_openrouter_reads_sheets_with_the_vision_model(tmp_path, monke
 
     monkeypatch.setattr(subprocess, "run", run)
     find_clips.find(cfg, video, "- timelapse --keep the dive", None)
-    assert cmds[0][cmds[0].index("--model") + 1] == "z-ai/glm-5.3-flash"
+    cmd = cmds[0]
+    assert cmd[cmd.index("--model") + 1] == "z-ai/glm-5.3-flash"
+    assert cmd.index("--model") < cmd.index("--tools") < cmd.index("--allowedTools")
+    assert cmd[cmd.index("--tools") + 1] == "Read" and "--disallowedTools" not in cmd
     find_clips.find(cfg, video, "a different moment", "codex")
     assert cmds[-1][0] == "codex"
 

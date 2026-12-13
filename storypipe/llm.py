@@ -5,9 +5,12 @@ AGENTS.md the way Claude reads CLAUDE.md (which just imports AGENTS.md). `openro
 Anthropic-compatible endpoint with OPENROUTER_API_KEY from .env and billed per token there.
 A choice is `claude`, `codex`, `openrouter`, or any with a model: `openrouter:moonshotai/kimi-k3`, `claude:claude-opus-5-5`, `codex:gpt-5`.
 Precedence: `--llm` on a run > the app-wide switch (work/llm.txt, set by Storydesk's LLM button or `llm <choice>`)
-> config.yaml `agents:` per task > agents.provider > claude. Claude is the default; OpenRouter is the backup."""
+> config.yaml `agents:` per task > agents.provider > claude.
+Each checkout picks its primary in work/llm.txt (not committed): Claude on this machine, Codex on the other.
+OpenRouter is the backup for either login when that usage limit is reached."""
 import os
 import re
+import subprocess
 
 from storypipe.config import ROOT
 
@@ -118,8 +121,10 @@ def guard(deny):
 
 def launch(cfg, task, prompt, override=None, allow=(), deny=(), extra_deny=(), *, read_only=False):
     """-> (command, environment, cli name) for one headless agent run in the project root.
-    Claude: `claude -p` with the allow/deny tool lists. Codex: `codex exec` in the workspace-write sandbox
-    (network only when the task needs WebFetch), deny list given as instructions."""
+    Claude: `claude -p`. `--allowedTools` and `--disallowedTools` are variadic and consume every
+    following token, so `--tools` and `--model` come first, an empty list is omitted, and a deny
+    list is last. Codex: `codex exec` in the workspace-write sandbox (network only when the task
+    needs WebFetch), deny list given as instructions."""
     provider, model = choice(cfg, task, override)
     deny = [*deny, *extra_deny]
     if provider == "codex":
@@ -131,10 +136,15 @@ def launch(cfg, task, prompt, override=None, allow=(), deny=(), extra_deny=(), *
             cmd += ["--model", model]
         return cmd + [prompt + guard(deny)], dict(os.environ), "codex"
     extra, env = env_for(cfg, task, override)
-    cmd = ["claude", "-p", prompt, "--output-format", "text", "--permission-mode", "acceptEdits",
-           "--allowedTools", *allow, "--disallowedTools", *deny, *extra]
+    # `--tools` enables the named tools. It has to precede the variadic lists or an empty
+    # `--disallowedTools` swallows it and Read is present but not enabled.
+    cmd = ["claude", "-p", prompt, "--output-format", "text", "--permission-mode", "acceptEdits", *extra]
     if read_only:
         cmd += ["--tools", ",".join(allow)]
+    if allow:
+        cmd += ["--allowedTools", *allow]
+    if deny:
+        cmd += ["--disallowedTools", *deny]
     return cmd, env, "claude"
 
 
