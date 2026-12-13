@@ -16,7 +16,7 @@
     3.5 | WAIT FOR IT          # punchline text over the clip at 3.5s (output time) for 2s
     8-10 | BRO WHAT            # ...or from 8s to 10s
     6.2 | sfx:vine-boom.mp3    # mixes trending/vine-boom.mp3 in at 6.2s instead of drawing text
-    cc: punchy         # optional: bakes a color-correction preset (natural | punchy | warm) into the render
+    cc: ultra          # optional: bakes a color-correction preset (natural | punchy | warm | ultra) into the render
 
 The top caption is white text with a black stroke over the gameplay, for fit, crop, and half.
 sfx beats come from Storydesk's trending sidebar (desk/ui/app.js): dragging a sound onto a footage timeline there writes
@@ -41,10 +41,15 @@ PAD = 44
 
 # Keep in sync with desk/clips.go's CCPresets -- Go uses these for the instant cc-preview cut in Storydesk,
 # this applies the same filter to the final render so the preview you saw is what actually gets published.
+# ultra is the issue-10 grade, the CapCut pass: exposure slider at 10, deeper blacks,
+# red saturation and blue highlights, then sharpen, clarity, and smart sharpen.
+# format=gbrp is required: exposure emits float frames, and cas/unsharp blow out
+# flat areas on that format.
 CC_PRESETS = {
     "natural": "eq=contrast=1.08:brightness=0.02:saturation=1.05",
     "punchy": "eq=contrast=1.2:saturation=1.3:gamma=0.95",
     "warm": "eq=contrast=1.1:saturation=1.15,colorbalance=rs=0.08:gs=0.02:bs=-0.08",
+    "ultra": "curves=preset=increase_contrast,exposure=exposure=0.10:black=0.04,selectivecolor=correction_method=absolute:reds=-0.35 0.05 0.25 0.04:whites=0.12 0 -0.2 0,format=gbrp,cas=strength=1,unsharp=7:7:0.9:7:7:0,unsharp=3:3:1.2:3:3:0",
 }
 
 

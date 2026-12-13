@@ -37,6 +37,8 @@ var CCPresets = map[string]string{
 	"natural": "eq=contrast=1.08:brightness=0.02:saturation=1.05",
 	"punchy":  "eq=contrast=1.2:saturation=1.3:gamma=0.95",
 	"warm":    "eq=contrast=1.1:saturation=1.15,colorbalance=rs=0.08:gs=0.02:bs=-0.08",
+	// ultra matches storypipe/meme.py: exposure 0.10, crushed blacks, red + blue highlights, sharpen/clarity.
+	"ultra": "curves=preset=increase_contrast,exposure=exposure=0.10:black=0.04,selectivecolor=correction_method=absolute:reds=-0.35 0.05 0.25 0.04:whites=0.12 0 -0.2 0,format=gbrp,cas=strength=1,unsharp=7:7:0.9:7:7:0,unsharp=3:3:1.2:3:3:0",
 }
 
 // Flag is a moment the person marked in the player: work/flags/<stem>.json (storypipe/flags.py reads it).
@@ -44,7 +46,7 @@ type Flag struct {
 	T      float64  `json:"t"`
 	End    *float64 `json:"end"`
 	Note   string   `json:"note"`
-	Preset string   `json:"preset,omitempty"` // "", "natural", "punchy", "warm": bake this color correction in at render
+	Preset string   `json:"preset,omitempty"` // "", "natural", "punchy", "warm", "ultra": bake this color correction in at render
 	Size   int      `json:"size,omitempty"`   // caption font size in px; 0 uses config.yaml memes.size
 }
 

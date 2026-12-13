@@ -158,9 +158,11 @@ drops a hand flag noting which sound and when (`sfx: <file>`). Click a flag with
 "🔍 ZOOM TO FLAG" above the timeline first — it narrows the bar to just that flag's range so the drop
 lands on the right second instead of fighting a 30-minute-wide bar; "⤢ FULL VIEW" zooms back out.
 
-**Color correction:** each flag has a preset picker (`natural` / `punchy` / `warm` / none) instead of a
-plain marker. Picking one immediately cuts that range and shows a before/after preview right there in the
-flag list — `desk/server.go`'s `cc-preview` action, `desk/clips.go`'s `CCPresets` for the ffmpeg filters.
+**Color correction:** each flag has a preset picker (`natural` / `punchy` / `warm` / `ultra` / none) instead of a
+plain marker. `ultra` is the grade that stands in for the CapCut pass: higher contrast, deeper blacks, hotter
+reds, blue in the highlights, and a real sharpen. Picking one immediately cuts that range and shows a
+before/after preview right there in the flag list — `desk/server.go`'s `cc-preview` action, `desk/clips.go`'s
+`CCPresets` for the ffmpeg filters.
 The chosen preset is stored as `preset: "<name>"` in `work/flags/<stem>.json` (old `cc: true` flags from
 before presets existed are read as `preset: "natural"` automatically). "✂ MAKE MEME" bakes the preset into
 the final render as a `cc: <preset>` key in the generated `.md` (see the format above; `storypipe/meme.py`'s
