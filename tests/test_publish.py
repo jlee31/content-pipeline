@@ -38,7 +38,7 @@ def test_run_records_results_and_marks_posted(tmp_path, monkeypatch):
     cfg["work_dir"].mkdir()
     monkeypatch.setattr(publish, "upload_youtube", lambda c, i, at=None: {"id": "y1", "url": "https://youtu.be/y1"})
     monkeypatch.setattr(publish, "upload_tiktok", lambda c, i: {"publish_id": "t1", "status": "SEND_TO_USER_INBOX"})
-    monkeypatch.setattr(publish, "upload_instagram", lambda c, i: {"id": "i1", "url": "https://instagram.com/reel/i1"})
+    monkeypatch.setattr(publish, "upload_instagram", lambda c, i, g=None: {"id": "i1", "url": "https://instagram.com/reel/i1"})
 
     out = publish.run(cfg, ["vid", "missing"])
     log = json.loads((cfg["work_dir"] / "published.json").read_text())
@@ -54,7 +54,7 @@ def test_run_keeps_review_when_a_platform_fails(tmp_path, monkeypatch):
     cfg = review(tmp_path, "vid", "Title\n\n#reddit\n")
     cfg["work_dir"].mkdir()
     monkeypatch.setattr(publish, "upload_youtube", lambda c, i, at=None: {"id": "y1", "url": "https://youtu.be/y1"})
-    monkeypatch.setattr(publish, "upload_instagram", lambda c, i: {"id": "i1", "url": "https://instagram.com/reel/i1"})
+    monkeypatch.setattr(publish, "upload_instagram", lambda c, i, g=None: {"id": "i1", "url": "https://instagram.com/reel/i1"})
 
     def boom(c, i):
         raise SystemExit("TikTok: no token")
@@ -82,7 +82,7 @@ def test_separate_posts_keep_review_until_all_platforms_succeed(tmp_path, monkey
         calls.append("tiktok")
         return {"publish_id": "t1"}
 
-    def instagram(cfg, item_id):
+    def instagram(cfg, item_id, get_url=None):
         calls.append("instagram")
         return {"id": "i1"}
 

@@ -352,12 +352,16 @@ def _ig_post(path, token, **data):
     return r
 
 
-def upload_instagram(cfg, item_id):
+def upload_instagram(cfg, item_id, get_url=None):
+    """Publish the Reel. `get_url(filename) -> public URL` lets a batch share one tunnel; without it this
+    opens its own single-file tunnel (trycloudflare rate-limits creation, so batches pass get_url)."""
+    import contextlib
     token, ig_user_id = instagram_creds()
     s = settings(cfg)["instagram"]
     caption = ig_caption(metadata(cfg, item_id))
-    video = cfg["review_dir"] / f"{item_id}.mp4"
-    with tunnel.public_url(video) as url:
+    name = f"{item_id}.mp4"
+    source = contextlib.nullcontext(get_url(name)) if get_url else tunnel.public_url(cfg["review_dir"] / name)
+    with source as url:
         container = _ig_post(ig_user_id + "/media", token, media_type="REELS", video_url=url,
                              caption=caption, share_to_feed=str(s["share_to_feed"]).lower())
         creation_id = container["id"]
@@ -365,6 +369,25 @@ def upload_instagram(cfg, item_id):
         media = _ig_post(ig_user_id + "/media_publish", token, creation_id=creation_id)
     media_id = media["id"]
     return {"id": media_id, "url": _ig_permalink(media_id, token), "status": "PUBLISH_COMPLETE"}
+
+
+class _IgBatchTunnel:
+    """One Cloudflare tunnel shared across a run's Instagram uploads, opened lazily on first use and torn
+    down at the end. trycloudflare rate-limits tunnel creation, so a 32-video batch must not open 32."""
+
+    def __init__(self, directory):
+        self.directory, self._cm, self._base = directory, None, None
+
+    def url(self, name):
+        if self._cm is None:
+            self._cm = tunnel.public_dir(self.directory)
+            self._base = self._cm.__enter__()
+        return f"{self._base}/{name}"
+
+    def close(self):
+        if self._cm is not None:
+            self._cm.__exit__(None, None, None)
+            self._cm = None
 
 
 def _ig_wait_finished(creation_id, token, tries=40):
@@ -417,28 +440,32 @@ def run(cfg, ids, yt=True, tt=True, ig=True, publish_at=None, *, keep_review_unt
     required = {name for name, selected in (("youtube", yt), ("tiktok", tt), ("instagram", ig))
                 if selected or keep_review_until_both}
     summary = []
-    for item_id in ids:
-        if not (cfg["review_dir"] / f"{item_id}.mp4").exists():
-            summary.append(f"  MISSING  {item_id}: no output/review/{item_id}.mp4")
-            continue
-        entry = log.setdefault(item_id, {})
-        ok = True
-        for name, on, fn in (("youtube", yt, lambda: upload_youtube(cfg, item_id, publish_at)),
-                             ("tiktok", tt, lambda: upload_tiktok(cfg, item_id)),
-                             ("instagram", ig, lambda: upload_instagram(cfg, item_id))):
-            if not on or name in entry:
+    ig_tunnel = _IgBatchTunnel(cfg["review_dir"])  # one shared tunnel for all Instagram posts this run
+    try:
+        for item_id in ids:
+            if not (cfg["review_dir"] / f"{item_id}.mp4").exists():
+                summary.append(f"  MISSING  {item_id}: no output/review/{item_id}.mp4")
                 continue
-            print(f"{item_id}: uploading to {name}...", flush=True)
-            try:
-                entry[name] = {**fn(), "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-                db.record_upload(cfg, item_id, name, entry[name])
-                summary.append(f"  ok       {item_id} -> {name} {entry[name].get('url') or entry[name].get('status')}")
-            except (Exception, SystemExit) as e:
-                ok = False
-                summary.append(f"  FAIL     {item_id} -> {name}: {explain(e)}")
-            write_json(log_path, log)
-        if ok and required.issubset(entry):
-            mark_posted(cfg, [item_id])
-            summary.append(f"  posted   {item_id}")
+            entry = log.setdefault(item_id, {})
+            ok = True
+            for name, on, fn in (("youtube", yt, lambda: upload_youtube(cfg, item_id, publish_at)),
+                                 ("tiktok", tt, lambda: upload_tiktok(cfg, item_id)),
+                                 ("instagram", ig, lambda: upload_instagram(cfg, item_id, ig_tunnel.url))):
+                if not on or name in entry:
+                    continue
+                print(f"{item_id}: uploading to {name}...", flush=True)
+                try:
+                    entry[name] = {**fn(), "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+                    db.record_upload(cfg, item_id, name, entry[name])
+                    summary.append(f"  ok       {item_id} -> {name} {entry[name].get('url') or entry[name].get('status')}")
+                except (Exception, SystemExit) as e:
+                    ok = False
+                    summary.append(f"  FAIL     {item_id} -> {name}: {explain(e)}")
+                write_json(log_path, log)
+            if ok and required.issubset(entry):
+                mark_posted(cfg, [item_id])
+                summary.append(f"  posted   {item_id}")
+    finally:
+        ig_tunnel.close()
     print("\nupload done:\n" + "\n".join(summary))
     return summary

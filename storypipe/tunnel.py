@@ -1,8 +1,9 @@
-"""Expose one local file at a temporary public HTTPS URL via a Cloudflare quick tunnel.
+"""Expose local files at a temporary public HTTPS URL via a Cloudflare quick tunnel.
 
 Instagram's publish API fetches the video from a public URL instead of accepting a file upload, so
-`upload_instagram` serves the mp4 through `public_url` for the few seconds Meta needs to pull it, then
-tears the tunnel down. Needs `cloudflared` on PATH (`brew install cloudflared`)."""
+`upload_instagram` serves the mp4 through a tunnel for the few seconds Meta needs to pull it, then tears
+it down. trycloudflare rate-limits tunnel *creation*, so a batch of uploads shares ONE tunnel
+(`public_dir`) rather than opening one per file. Needs `cloudflared` on PATH (`brew install cloudflared`)."""
 import re
 import shutil
 import subprocess
@@ -16,13 +17,13 @@ from urllib.parse import unquote, urlparse
 TUNNEL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 
 
-def _only(filename):
-    """A request handler that serves `filename` from its directory and 404s everything else, so a
-    tunnel over output/review/ never exposes the other videos sitting next to the one being posted."""
+def _handler(only):
+    """Serve files from the directory; if `only` is set, 404 everything except that one filename so a
+    single-file tunnel over output/review/ never exposes the other videos next to it."""
 
     class Handler(SimpleHTTPRequestHandler):
         def do_GET(self):
-            if unquote(urlparse(self.path).path).lstrip("/") != filename:
+            if only is not None and unquote(urlparse(self.path).path).lstrip("/") != only:
                 return self.send_error(404)
             return super().do_GET()
 
@@ -33,20 +34,18 @@ def _only(filename):
 
 
 @contextmanager
-def public_url(path, timeout=30):
-    """Yield an https://<rand>.trycloudflare.com/<name> URL serving `path`, torn down on exit."""
-    path = Path(path)
+def _tunnel(directory, only, timeout):
     if shutil.which("cloudflared") is None:
         raise SystemExit("Instagram: cloudflared not found (brew install cloudflared)")
-    handler = _only(path.name)
-    httpd = HTTPServer(("127.0.0.1", 0), lambda *a: handler(*a, directory=str(path.parent)))
+    handler = _handler(only)
+    httpd = HTTPServer(("127.0.0.1", 0), lambda *a: handler(*a, directory=str(directory)))
     port = httpd.server_address[1]
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     proc = subprocess.Popen(
         ["cloudflared", "tunnel", "--url", f"http://127.0.0.1:{port}", "--no-autoupdate"],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:
-        yield f"{_await_url(proc, timeout)}/{path.name}"
+        yield _await_url(proc, timeout)
     finally:
         proc.terminate()
         try:
@@ -54,6 +53,22 @@ def public_url(path, timeout=30):
         except subprocess.TimeoutExpired:
             proc.kill()
         httpd.shutdown()
+
+
+@contextmanager
+def public_url(path, timeout=30):
+    """Yield an https://<rand>.trycloudflare.com/<name> URL serving just `path`, torn down on exit."""
+    path = Path(path)
+    with _tunnel(path.parent, path.name, timeout) as base:
+        yield f"{base}/{path.name}"
+
+
+@contextmanager
+def public_dir(directory, timeout=30):
+    """Yield the https://<rand>.trycloudflare.com base URL serving a whole directory, torn down on exit.
+    Append a filename to reach each file. Used to post a batch of videos through one tunnel."""
+    with _tunnel(Path(directory), None, timeout) as base:
+        yield base
 
 
 def _await_url(proc, timeout):
