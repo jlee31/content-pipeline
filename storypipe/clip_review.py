@@ -59,9 +59,18 @@ def candidates(cfg, video, data, ranges=None):
 
 
 def grade(batch, rows):
-    if not isinstance(rows, list) or len(rows) != len(batch):
+    if not isinstance(rows, list):
         raise ValueError("Expected one rubric review per candidate")
-    indexed = {r["peak"]: r for r in rows}
+    indexed = {}
+    for r in rows:
+        try:
+            peak = int(r["peak"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("Rubric row missing an integer peak") from None
+        indexed[peak] = r
+    wanted = [m["peak"] for m in batch]
+    if set(indexed) != set(wanted) or len(indexed) != len(wanted):
+        raise ValueError(f"Expected peaks {wanted}, got {sorted(indexed)}")
     reviewed = []
     for m in batch:
         r = indexed[m["peak"]]
@@ -159,11 +168,21 @@ Return a JSON array only. If images cannot be inspected, report an error.
 {guide}"""
         print(f"Reviewing footage {offset + 1}–{offset + len(batch)} of {len(pending)} "
               f"with {llm.label(cfg, 'automemes', use)}", flush=True)
-        result = llm.run(cfg, "automemes", prompt, use, ("Read",), read_only=True, vision=True, timeout=900)
-        if result.returncode:
-            raise SystemExit(f"Rubric review failed: {(result.stderr or result.stdout)[-500:]}")
-        try:
-            reviewed.extend(grade(batch, loads_review(result.stdout)))
-        except (ValueError, KeyError, TypeError) as exc:
-            raise SystemExit(f"Incomplete rubric review of peaks {[m['peak'] for m in batch]}: {exc}") from exc
+        peaks = [m["peak"] for m in batch]
+        error = None
+        for attempt in range(2):
+            result = llm.run(cfg, "automemes", prompt, use, ("Read",), read_only=True, vision=True, timeout=900)
+            if result.returncode:
+                raise SystemExit(f"Rubric review failed: {(result.stderr or result.stdout)[-500:]}")
+            try:
+                reviewed.extend(grade(batch, loads_review(result.stdout)))
+                break
+            except (ValueError, KeyError, TypeError) as exc:
+                error = exc
+                if attempt == 0:
+                    print(f"Incomplete rubric review of peaks {peaks}: {exc}; retrying", flush=True)
+        else:
+            raise SystemExit(f"Incomplete rubric review of peaks {peaks}: {error}")
+        # A later batch can still fail. Keep finished scores so the next run skips them.
+        save_review(scan.scan_path(cfg, video), data, reviewed, fingerprint, ranges)
     return save_review(scan.scan_path(cfg, video), data, reviewed, fingerprint, ranges)
