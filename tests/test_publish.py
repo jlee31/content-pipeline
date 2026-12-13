@@ -293,8 +293,14 @@ def test_instagram_status_signin_and_connected(monkeypatch):
 
 # ---- TikTok direct ---------------------------------------------------------------------------------------
 
+def with_tiktok_privacy(cfg, privacy):
+    """Pin publish.tiktok.privacy so the test doesn't depend on the live config.yaml value."""
+    pub = cfg.get("publish") or {}
+    return {**cfg, "publish": {**pub, "tiktok": {**(pub.get("tiktok") or {}), "privacy": privacy}}}
+
+
 def test_tiktok_direct_post_info_honors_toggles(tmp_path):
-    cfg = review(tmp_path, "vid", "A clean crash\n\n#gta6 #fail\n")
+    cfg = with_tiktok_privacy(review(tmp_path, "vid", "A clean crash\n\n#gta6 #fail\n"), "PUBLIC_TO_EVERYONE")
     info = {"privacy_level_options": ["PUBLIC_TO_EVERYONE", "SELF_ONLY"],
             "comment_disabled": True, "duet_disabled": False, "stitch_disabled": True}
     post = publish._tiktok_direct_post_info(cfg, "vid", info)
@@ -304,7 +310,7 @@ def test_tiktok_direct_post_info_honors_toggles(tmp_path):
 
 def test_tiktok_direct_rejects_disallowed_privacy(tmp_path):
     import pytest
-    cfg = review(tmp_path, "vid", "Title\n\n#gta6\n")
-    info = {"privacy_level_options": ["SELF_ONLY"]}  # unaudited app: public not allowed
+    cfg = with_tiktok_privacy(review(tmp_path, "vid", "Title\n\n#gta6\n"), "PUBLIC_TO_EVERYONE")
+    info = {"privacy_level_options": ["SELF_ONLY"]}  # account forbids the public level config asks for
     with pytest.raises(SystemExit, match="SELF_ONLY"):
         publish._tiktok_direct_post_info(cfg, "vid", info)
