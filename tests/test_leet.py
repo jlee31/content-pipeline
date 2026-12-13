@@ -25,7 +25,15 @@ def test_parse_result():
     assert leet.parse_result("FAILED: render crashed\n")["error"] == "render crashed"
 
 
-def test_agent_is_fenced_in():
+def other_video_folder(tmp_path, monkeypatch):
+    """A pretend animations/ dir holding one other video, so the test doesn't rely on local folders."""
+    anim = tmp_path / "animations"
+    (anim / "carfleet").mkdir(parents=True)
+    monkeypatch.setattr(leet, "ANIM", anim)
+
+
+def test_agent_is_fenced_in(tmp_path, monkeypatch):
+    other_video_folder(tmp_path, monkeypatch)
     cmd, _, cli = leet.command({}, "two-sum", revise=False)
     assert cli == "claude"
     denied = cmd[cmd.index("--disallowedTools") + 1:]
@@ -91,7 +99,8 @@ def test_leet_uploads_are_not_shorts(tmp_path):
     assert publish.metadata(cfg, "story")["title"].endswith("#Shorts")
 
 
-def test_codex_leet_command_gets_the_fences_as_prompt_text():
+def test_codex_leet_command_gets_the_fences_as_prompt_text(tmp_path, monkeypatch):
+    other_video_folder(tmp_path, monkeypatch)
     cmd, _, cli = leet.command({"agents": {"provider": "codex"}}, "two-sum", revise=False)
     assert cli == "codex" and cmd[:2] == ["codex", "exec"]
     for path in ("animations/common/**", "storypipe/**", "animations/carfleet/**"):
