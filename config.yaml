@@ -139,17 +139,17 @@ auto:                       # `auto [n]`: a headless agent (Claude Code or Codex
                             # via `add`/`--text`) is always eligible
   # model: claude-sonnet-5-5   # default: your Claude Code default model
 
-# Which LLM runs the headless agents. claude = your Claude Code login (flat subscription): the first choice.
-# codex = your Codex CLI login (`codex exec`, reads AGENTS.md); pick it with --llm codex, the Storydesk button, or provider: codex.
-# openrouter = the backup layer, only for when Claude usage runs out. Same agent on OpenRouter,
-# OPENROUTER_API_KEY in .env, billed per token. Keep provider: claude; switch a run with --llm openrouter.
+# Which LLM runs the headless agents. claude = Claude Code login. codex = Codex CLI login.
+# Each checkout picks its primary in work/llm.txt (not committed): claude on this machine, codex on the other.
+# openrouter = the backup for either login when that usage limit is reached. Sheet review retries it once
+# on its own. The Storydesk button and `--llm openrouter` still force it for a whole run.
+# OPENROUTER_API_KEY in .env, billed per token.
 # Per task: auto | automemes | leet | draft (storydesk w/f). Value: claude | codex | openrouter | <provider>:<model> (e.g. codex:gpt-5).
-# One run: add `--llm openrouter` (or `--llm openrouter:moonshotai/kimi-k3`) to auto/automemes/leet.
 agents:
-  provider: claude          # default for every task
+  provider: claude          # default when this checkout has no work/llm.txt
   # auto: openrouter
   # leet: openrouter:z-ai/glm-5.3
-  automemes: codex          # visual review of frame sheets against SCORING.md
+  automemes: claude         # sheet review default. The Codex checkout's work/llm.txt overrides this.
   codex:
     # model: gpt-5          # default: your Codex CLI default model
   openrouter:

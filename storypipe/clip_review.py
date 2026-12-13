@@ -2,7 +2,6 @@
 import hashlib
 import json
 import re
-import subprocess
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -115,6 +114,8 @@ def save_review(path, data, reviewed, fingerprint, ranges=None):
 
 
 def review(cfg, video, data, use=None):
+    """Score frame sheets with this checkout's primary (Claude here, Codex on the other machine).
+    A usage-limit exit retries the batch once on OpenRouter's vision model."""
     guide = GUIDE.read_text()
     fingerprint = hashlib.sha256(guide.encode()).hexdigest()
     from storypipe.flag_window import resolve
@@ -142,9 +143,9 @@ Return a JSON array only. If images cannot be inspected, report an error.
 {sheets}
 
 {guide}"""
-        cmd, env, _ = llm.launch(cfg, "automemes", prompt, use, ("Read",), read_only=True)
-        print(f"Reviewing footage {offset + 1}–{offset + len(batch)} of {len(pending)}", flush=True)
-        result = subprocess.run(cmd, cwd=ROOT, env=env, text=True, capture_output=True, timeout=900)
+        print(f"Reviewing footage {offset + 1}–{offset + len(batch)} of {len(pending)} "
+              f"with {llm.label(cfg, 'automemes', use)}", flush=True)
+        result = llm.run(cfg, "automemes", prompt, use, ("Read",), read_only=True, vision=True, timeout=900)
         if result.returncode:
             raise SystemExit(f"Rubric review failed: {(result.stderr or result.stdout)[-500:]}")
         reply = re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$", "", result.stdout.strip())
