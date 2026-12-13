@@ -149,7 +149,7 @@ agents:
   provider: claude          # default for every task
   # auto: openrouter
   # leet: openrouter:z-ai/glm-5.3
-  automemes: codex          # visual review of frame sheets against SCORING.md
+  automemes: claude         # visual review of frame sheets against SCORING.md (Claude Read; Codex is not on this machine)
   codex:
     # model: gpt-5          # default: your Codex CLI default model
   openrouter:

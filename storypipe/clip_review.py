@@ -115,10 +115,13 @@ def save_review(path, data, reviewed, fingerprint, ranges=None):
 
 
 def review(cfg, video, data, use=None):
+    """Score frame sheets with Claude. `use` does not apply: a Codex automemes default or the app
+    switch must not send this pass to a provider that cannot open the images."""
+    del use
     guide = GUIDE.read_text()
     fingerprint = hashlib.sha256(guide.encode()).hexdigest()
     from storypipe.flag_window import resolve
-    ranges = {int(f["t"]): resolve(cfg, video, f, data["duration"], use) for f in flags.load(cfg, video)}
+    ranges = {int(f["t"]): resolve(cfg, video, f, data["duration"], "claude") for f in flags.load(cfg, video)}
     items = candidates(cfg, video, data, ranges)
     prior = {}
     if data.get("rubric_version") == fingerprint:
@@ -142,7 +145,7 @@ Return a JSON array only. If images cannot be inspected, report an error.
 {sheets}
 
 {guide}"""
-        cmd, env, _ = llm.launch(cfg, "automemes", prompt, use, ("Read",), read_only=True)
+        cmd, env, _ = llm.launch(cfg, "automemes", prompt, "claude", ("Read",), read_only=True)
         print(f"Reviewing footage {offset + 1}–{offset + len(batch)} of {len(pending)}", flush=True)
         result = subprocess.run(cmd, cwd=ROOT, env=env, text=True, capture_output=True, timeout=900)
         if result.returncode:
