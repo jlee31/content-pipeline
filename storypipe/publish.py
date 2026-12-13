@@ -8,10 +8,11 @@ TikTok: TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET / TIKTOK_REDIRECT_URI in .env; 
 needs a terminal). `mode: direct` posts to the account at `tiktok.privacy` (unaudited apps only allow
 SELF_ONLY; the post lands private and you flip it public in-app). `mode: inbox` only sends an expiring
 app notification.
-Instagram: a Meta app using "Instagram API with Instagram Login" (no Facebook Page needed) with a
-professional/Creator account added as an Instagram Tester; IG_APP_ID / IG_APP_SECRET / IG_REDIRECT_URI in
-.env; run `instagram-auth` once (needs a terminal). Instagram pulls the video from a public URL, so this
-serves the mp4 through a short-lived Cloudflare tunnel (`brew install cloudflared`) while publishing."""
+Instagram: a Meta app with an Instagram-login configuration (no Facebook Page needed) and a
+professional/Creator account added as an Instagram Tester. Generate the account's non-expiring access token
+in the app's "Create an access token" step and put it with the account id in .env as IG_ACCESS_TOKEN /
+IG_USER_ID (no auth command, no refresh). Instagram pulls the video from a public URL, so this serves the
+mp4 through a short-lived Cloudflare tunnel (`brew install cloudflared`) while publishing."""
 import os
 import time
 import webbrowser
@@ -34,11 +35,7 @@ YT_ANALYTICS_SCOPES = ["https://www.googleapis.com/auth/yt-analytics.readonly",
                        "https://www.googleapis.com/auth/youtube.readonly"]
 TT_API = "https://open.tiktokapis.com/v2"
 TT_SCOPES = "user.info.basic,video.upload,video.publish"
-IG_GRAPH = "https://graph.instagram.com"
-IG_API = f"{IG_GRAPH}/v22.0"
-IG_OAUTH = "https://api.instagram.com/oauth/access_token"
-IG_SCOPES = "instagram_business_basic,instagram_business_content_publish"
-IG_DEFAULT_REDIRECT = "https://localhost/ig-callback"
+IG_API = "https://graph.facebook.com/v22.0"  # Instagram-login config publishes via the Facebook Graph
 
 
 def settings(cfg):
@@ -321,102 +318,31 @@ def upload_tiktok(cfg, item_id):
 
 # ---- Instagram -------------------------------------------------------------------------------------------
 
-def instagram_env():
-    app_id, secret = os.getenv("IG_APP_ID"), os.getenv("IG_APP_SECRET")
-    redirect = os.getenv("IG_REDIRECT_URI") or IG_DEFAULT_REDIRECT
-    if not (app_id and secret):
-        raise SystemExit("Instagram: add IG_APP_ID and IG_APP_SECRET to .env (see README)")
-    return app_id, secret, redirect
+def instagram_creds():
+    """The Instagram account id and its non-expiring access token, from IG_USER_ID / IG_ACCESS_TOKEN in
+    .env. Both are generated once in the Meta app's 'Create an access token' step (System User Token)."""
+    user_id, token = os.getenv("IG_USER_ID"), os.getenv("IG_ACCESS_TOKEN")
+    if not (user_id and token):
+        raise SystemExit("Instagram: add IG_USER_ID and IG_ACCESS_TOKEN to .env (see README)")
+    return token, user_id
 
 
-def instagram_token_path(cfg):
-    return cfg["work_dir"] / "instagram_token.json"
-
-
-def instagram_auth_url(app_id, redirect, state):
-    return "https://www.instagram.com/oauth/authorize?" + urlencode(
-        {"client_id": app_id, "redirect_uri": redirect, "response_type": "code",
-         "scope": IG_SCOPES, "state": state})
-
-
-def _ig_save_token(cfg, access_token, user_id, expires_in):
-    data = {"access_token": access_token, "ig_user_id": str(user_id),
-            "expires_at": time.time() + int(expires_in) - 3600}
-    write_json(instagram_token_path(cfg), data)
-    return data
-
-
-def instagram_auth(cfg):
-    """One-time login: open the consent page, paste the redirect URL back. Needs a terminal.
-    Exchanges the code for a long-lived (~60 day) token and stores it with the Instagram user id."""
-    app_id, secret, redirect = instagram_env()
-    url = instagram_auth_url(app_id, redirect, str(int(time.time())))
-    print("Open this URL, log in to Instagram, approve, then paste the URL you were redirected to:\n\n" + url + "\n")
-    webbrowser.open(url)
-    code = code_from(input("redirect URL or code: "))
-    short = requests.post(IG_OAUTH, data={
-        "client_id": app_id, "client_secret": secret, "grant_type": "authorization_code",
-        "redirect_uri": redirect, "code": code}, timeout=30).json()
-    if "access_token" not in short:
-        raise SystemExit(f"Instagram auth failed: {short}")
-    longlived = requests.get(f"{IG_GRAPH}/access_token", params={
-        "grant_type": "ig_exchange_token", "client_secret": secret,
-        "access_token": short["access_token"]}, timeout=30).json()
-    if "access_token" not in longlived:
-        raise SystemExit(f"Instagram long-lived token exchange failed: {longlived}")
-    user_id = short.get("user_id") or _ig_me(longlived["access_token"])
-    _ig_save_token(cfg, longlived["access_token"], user_id, longlived.get("expires_in", 5184000))
-    print(f"instagram: logged in as user {user_id}; token saved")
-
-
-def _ig_me(token):
-    r = requests.get(f"{IG_API}/me", params={"fields": "user_id", "access_token": token}, timeout=30).json()
-    if "user_id" not in r:
-        raise SystemExit(f"Instagram: couldn't read account id ({r})")
-    return r["user_id"]
-
-
-def instagram_token(cfg):
-    """A valid (token, ig_user_id), refreshing the long-lived token when it's within a day of expiry."""
-    _, secret, _ = instagram_env()
-    path = instagram_token_path(cfg)
-    if not path.exists():
-        raise SystemExit("Instagram: run `.venv/bin/python -m storypipe instagram-auth` once in a terminal")
-    tok = read_json(path)
-    if time.time() < tok.get("expires_at", 0):
-        return tok["access_token"], tok["ig_user_id"]
-    refreshed = requests.get(f"{IG_GRAPH}/refresh_access_token", params={
-        "grant_type": "ig_refresh_token", "access_token": tok["access_token"]}, timeout=30).json()
-    if "access_token" not in refreshed:
-        raise SystemExit(f"Instagram token refresh failed ({refreshed}); run instagram-auth again")
-    data = _ig_save_token(cfg, refreshed["access_token"], tok["ig_user_id"], refreshed.get("expires_in", 5184000))
-    return data["access_token"], data["ig_user_id"]
-
-
-def instagram_account_status(cfg):
+def instagram_account_status(cfg=None):
     """Storydesk's account check: {status, message}, never the token itself. status is connected,
-    signin (missing / unreadable token), expired (can't refresh) or unknown (couldn't reach Instagram)."""
+    signin (missing credentials) or unknown (couldn't reach Instagram / token rejected)."""
     def out(status, message):
         return {"status": status, "message": message}
 
-    if not (os.getenv("IG_APP_ID") and os.getenv("IG_APP_SECRET")):
-        return out("unknown", "add IG_APP_ID and IG_APP_SECRET to .env")
-    path = instagram_token_path(cfg)
-    if not path.exists():
-        return out("signin", "not signed in yet")
+    user_id, token = os.getenv("IG_USER_ID"), os.getenv("IG_ACCESS_TOKEN")
+    if not (user_id and token):
+        return out("signin", "add IG_USER_ID and IG_ACCESS_TOKEN to .env")
     try:
-        tok = read_json(path)
-    except (ValueError, OSError):
-        return out("signin", "saved login is unreadable; sign in again")
-    if time.time() < tok.get("expires_at", 0):
-        return out("connected", "signed in")
-    try:
-        instagram_token(cfg)
-    except SystemExit:
-        return out("expired", "login expired and can't be refreshed; sign in again")
-    except Exception as e:  # network / Instagram outage: the login may still be fine
+        r = requests.get(f"{IG_API}/{user_id}", params={"fields": "username", "access_token": token}, timeout=30).json()
+    except Exception as e:  # network / Instagram outage: the token may still be fine
         return out("unknown", f"couldn't reach Instagram ({type(e).__name__})")
-    return out("connected", "signed in (token refreshed)")
+    if "error" in r:
+        return out("signin", "token rejected by Instagram; generate a new one in the Meta app")
+    return out("connected", f"signed in as @{r.get('username', user_id)}")
 
 
 def _ig_post(path, token, **data):
@@ -427,7 +353,7 @@ def _ig_post(path, token, **data):
 
 
 def upload_instagram(cfg, item_id):
-    token, ig_user_id = instagram_token(cfg)
+    token, ig_user_id = instagram_creds()
     s = settings(cfg)["instagram"]
     caption = ig_caption(metadata(cfg, item_id))
     video = cfg["review_dir"] / f"{item_id}.mp4"

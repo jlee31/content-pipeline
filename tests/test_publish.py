@@ -245,7 +245,7 @@ class FakeRequests:
 def test_upload_instagram_creates_publishes_and_returns_permalink(tmp_path, monkeypatch):
     import contextlib
     cfg = review(tmp_path, "vid", "A clean crash\n\n#gta6 #fail\n")
-    monkeypatch.setattr(publish, "instagram_token", lambda c: ("TOK", "42"))
+    monkeypatch.setattr(publish, "instagram_creds", lambda: ("TOK", "42"))
     monkeypatch.setattr(publish.tunnel, "public_url",
                         lambda p: contextlib.nullcontext("https://x.trycloudflare.com/vid.mp4"))
     fake = FakeRequests({"/media_publish": {"id": "MEDIA9"},
@@ -266,7 +266,7 @@ def test_upload_instagram_raises_on_container_error(tmp_path, monkeypatch):
     import contextlib
     import pytest
     cfg = review(tmp_path, "vid", "Title\n\n#gta6\n")
-    monkeypatch.setattr(publish, "instagram_token", lambda c: ("TOK", "42"))
+    monkeypatch.setattr(publish, "instagram_creds", lambda: ("TOK", "42"))
     monkeypatch.setattr(publish.tunnel, "public_url",
                         lambda p: contextlib.nullcontext("https://x.trycloudflare.com/vid.mp4"))
     monkeypatch.setattr(publish, "requests", FakeRequests({
@@ -275,22 +275,20 @@ def test_upload_instagram_raises_on_container_error(tmp_path, monkeypatch):
         publish.upload_instagram(cfg, "vid")
 
 
-def test_instagram_status_signin_connected_and_env(tmp_path, monkeypatch):
-    cfg = {**CFG, "work_dir": tmp_path / "work"}
-    (tmp_path / "work").mkdir()
-    monkeypatch.delenv("IG_APP_ID", raising=False)
-    monkeypatch.delenv("IG_APP_SECRET", raising=False)
-    assert publish.instagram_account_status(cfg)["status"] == "unknown"
+def test_instagram_status_signin_and_connected(monkeypatch):
+    monkeypatch.delenv("IG_USER_ID", raising=False)
+    monkeypatch.delenv("IG_ACCESS_TOKEN", raising=False)
+    assert publish.instagram_account_status()["status"] == "signin"
 
-    monkeypatch.setenv("IG_APP_ID", "1")
-    monkeypatch.setenv("IG_APP_SECRET", "s")
-    assert publish.instagram_account_status(cfg)["status"] == "signin"
+    monkeypatch.setenv("IG_USER_ID", "42")
+    monkeypatch.setenv("IG_ACCESS_TOKEN", "SECRET_TOKEN")
+    monkeypatch.setattr(publish, "requests", FakeRequests({"42": {"username": "his_her_gta6"}}))
+    s = publish.instagram_account_status()
+    assert s["status"] == "connected" and "his_her_gta6" in s["message"]
+    assert "SECRET_TOKEN" not in json.dumps(s)  # never leak the token
 
-    import time
-    publish.write_json(publish.instagram_token_path(cfg),
-                       {"access_token": "T", "ig_user_id": "42", "expires_at": time.time() + 9999})
-    s = publish.instagram_account_status(cfg)
-    assert s["status"] == "connected" and "T" not in json.dumps(s)
+    monkeypatch.setattr(publish, "requests", FakeRequests({"42": {"error": {"message": "bad token"}}}))
+    assert publish.instagram_account_status()["status"] == "signin"
 
 
 # ---- TikTok direct ---------------------------------------------------------------------------------------

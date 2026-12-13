@@ -745,8 +745,8 @@ func (s *server) act(a action) (string, error) {
 	case "youtube-status": // the header's YouTube panel: a.Text = one account, or "" for all; returns JSON
 		return s.youtubeStatus(a.Text)
 	case "instagram-status": // the header's Instagram panel: returns {status, message} JSON
-		// instagram-auth needs a terminal (paste the redirect URL), like tiktok-auth, so there's no
-		// browser-flow login job here — the user runs `instagram-auth` once in a terminal.
+		// No login job: Instagram creds are a non-expiring token + user id in .env (IG_ACCESS_TOKEN /
+		// IG_USER_ID), generated once in the Meta app. Nothing to sign into from here.
 		return s.instagramStatus()
 	case "youtube-login": // browser sign-in for one account, as a job (Google's consent screen opens in the browser)
 		if !youtubeAccounts[a.Text] {

@@ -217,26 +217,25 @@ default.)
 
 **Instagram (one-time setup)**
 
-Instagram publishes through **"Instagram API with Instagram Login"** — no Facebook Page needed. It pulls the
-video from a public URL rather than a file upload, so the pipeline serves the mp4 over a short-lived Cloudflare
-tunnel while publishing: `brew install cloudflared`.
+Instagram publishes through a Meta app with an **Instagram-login configuration** — no Facebook Page needed.
+It pulls the video from a public URL rather than a file upload, so the pipeline serves the mp4 over a
+short-lived Cloudflare tunnel while publishing: `brew install cloudflared`.
 
 1. Switch the Instagram account to **professional (Creator)**: app → Settings → Account type and tools →
    Switch to professional account → Creator.
-2. https://developers.facebook.com → create an app (type **Business**) → add **Instagram** →
-   **Set up** → **Instagram API with Instagram Login**. Add permissions `instagram_business_basic` and
-   `instagram_business_content_publish`.
-3. In the Instagram product's **Business login settings**, add a redirect URI (any https you control, or the
-   default `https://localhost/ig-callback`) and put the app credentials in `.env`:
+2. https://developers.facebook.com → create an app (type **Business**) → add **Instagram** → **Set up** →
+   **API setup with Unified login** → **Create a new configuration** (this is "Instagram login compatible";
+   it includes the `instagram_content_publish` permission).
+3. App Roles → add the account as an **Instagram Tester** and accept the invite from the IG side
+   (instagram.com → Settings → Apps and websites → Tester invites). This lets the app publish in development
+   mode without Meta app review (skip the Webhooks and App review sections).
+4. In the configuration's **"Create an access token"** step, click **Add account**, log in, and copy the
+   account's **Instagram user ID** and its **non-expiring access token** into `.env`:
    ```
-   IG_APP_ID=...
-   IG_APP_SECRET=...
-   IG_REDIRECT_URI=https://localhost/ig-callback
+   IG_USER_ID=...
+   IG_ACCESS_TOKEN=...
    ```
-4. App Roles → add the account as an **Instagram Tester** and accept the invite from the IG app
-   (Settings → Apps and websites → Tester invites). This lets the app publish in development mode without
-   Meta app review.
-5. `.venv/bin/python -m storypipe instagram-auth` → log in, approve, paste the URL you land on. A long-lived
-   (~60 day) token is cached in `work/instagram_token.json` and refreshes itself.
 
-Limit: 100 API posts per 24h per account.
+That's it — no auth command and no token refresh (the token doesn't expire). `upload --ig` publishes via the
+Facebook Graph API with those two values. Check the connection any time with
+`.venv/bin/python -m storypipe instagram-status`. Limit: 100 API posts per 24h per account.
