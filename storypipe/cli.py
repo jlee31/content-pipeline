@@ -10,8 +10,11 @@
   peek <file> <start> <end>                  -> frame sheet of one stretch (to fine-tune a clip)
   meme content/gta/memes/<name>.md                       -> render one captioned clip
   memes                                      -> render every meme in content/gta/memes/ not rendered yet
-  automemes <recording> [--flags]            -> a headless agent (claude or codex) writes + renders memes from a scanned and/or
-                                                flagged recording (--flags: only your Storydesk flags)
+  automemes <recording> [--flags] [--min-score N]
+                                             -> a headless agent (claude or codex) writes + renders memes from a scanned and/or
+                                                flagged recording (--flags: only your Storydesk flags).
+                                                --min-score drafts every saved moment at or above N (0-100; default memes.min_score).
+  finish-memes [recording]                   -> caption, trim, and add one sound and one reaction to caption-less drafts
   cuts [file|folder]                         -> raw 16:9 clip of every scanned moment -> output/cuts/ (to edit yourself)
   drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> output/cuts/<stem>/drives/
   palmier <file> <start> <end> [--look punchy|natural|warm|crisp|none] [--name x]
@@ -60,7 +63,7 @@ def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "find", "peek", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
-                                       "fetch", "auto", "automemes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "leet", "llm-env", "llm"])
+                                       "fetch", "auto", "automemes", "finish-memes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
@@ -68,12 +71,13 @@ def main():
     p.add_argument("--yt", action="store_true", help="upload: YouTube only")
     p.add_argument("--keep-review-until-both", action="store_true", help="upload: keep the review files until every platform succeeds")
     p.add_argument("--tt", action="store_true", help="upload: TikTok only")
-    p.add_argument("--ig", action="store_true", help="upload: Instagram only")
+    p.add_argument("--ig", action="store_true", help="upload: Instagram (public, not in the default; must be asked for)")
     p.add_argument("--notes", help="leet or meme-revise: instructions for the agent")
     p.add_argument("--draft", help="meme-revise: current draft text, including unsaved edits")
     p.add_argument("--stage", action="store_true", help="leet: just stage an existing render for upload")
     p.add_argument("--at", help="upload: YouTube scheduled publish time, ISO 8601 UTC (e.g. 2026-11-20T18:00:00Z)")
     p.add_argument("--drafts-only", action="store_true", help="automemes: save editable clip drafts")
+    p.add_argument("--min-score", type=int, help="automemes: draft saved moments at or above this rubric score (0-100; default memes.min_score)")
     p.add_argument("--flags", action="store_true", help="automemes/cuts: only the moments flagged in Storydesk")
     p.add_argument("--look", help="grade: comma-separated looks or .cube LUTs (default: all presets) | palmier: one look or none")
     p.add_argument("--name", help="palmier: name for the timeline and export")
@@ -127,8 +131,11 @@ def main():
         return agent.run(cfg, args.source, args.llm)
     if args.command == "automemes":
         if not args.source:
-            p.error("automemes <recording> [--flags] [--drafts-only]")
-        return agent.memes(cfg, args.source, args.llm, args.flags, drafts_only=args.drafts_only)
+            p.error("automemes <recording> [--flags] [--drafts-only] [--min-score N]")
+        return agent.memes(cfg, args.source, args.llm, args.flags, drafts_only=args.drafts_only,
+                           min_score=args.min_score)
+    if args.command == "finish-memes":
+        return agent.finish_memes(cfg, args.source, args.llm)
     if args.command == "meme-revise":
         return agent.revise_meme(cfg, args.source, args.notes, args.draft, args.llm)
     if args.command == "meme-caption-preview":
@@ -147,8 +154,10 @@ def main():
                                  "args": extra, "set": add, "unset": drop, "label": llm.label(cfg, task, args.llm)}))
     if args.command == "upload":
         ids = [args.source, *args.times] if args.source else []
-        none = not (args.yt or args.tt or args.ig)  # no platform flag -> all platforms
-        summary = publish.run(cfg, ids, yt=none or args.yt, tt=none or args.tt, ig=none or args.ig,
+        # no platform flag -> YouTube + TikTok (both land private); Instagram is public-only, so it's never
+        # part of the default and must be asked for with --ig.
+        none = not (args.yt or args.tt or args.ig)
+        summary = publish.run(cfg, ids, yt=none or args.yt, tt=none or args.tt, ig=args.ig,
                               publish_at=args.at, keep_review_until_both=args.keep_review_until_both)
         if any(line.lstrip().startswith(("FAIL", "MISSING")) for line in summary):
             raise SystemExit(1)  # so Storydesk marks the job failed

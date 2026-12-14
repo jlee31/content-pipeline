@@ -244,7 +244,8 @@ type Meme struct {
 	Draft    string   `json:"draft"`
 	Beats    []string `json:"beats"`
 	Seconds  float64  `json:"seconds"`
-	Status   string   `json:"status"` // new | rendered | stale | posted
+	Score    *int     `json:"score,omitempty"` // rubric score copied onto the meme so posts can be compared with it
+	Status   string   `json:"status"`          // new | rendered | stale | posted
 	Video    string   `json:"video,omitempty"`
 	Thumb    string   `json:"thumb,omitempty"`
 	Modified int64    `json:"modified"`
@@ -296,6 +297,10 @@ func scanMemes(root string) []Meme {
 			case "speed":
 				if f, err := strconv.ParseFloat(v, 64); err == nil && f > 0 {
 					speed = f
+				}
+			case "score":
+				if n, err := strconv.Atoi(v); err == nil {
+					m.Score = &n
 				}
 			}
 		}

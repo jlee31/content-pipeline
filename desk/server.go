@@ -378,9 +378,10 @@ func (s *server) board() map[string]any {
 type action struct {
 	Platform string `json:"platform"`
 	Do       string `json:"do"`
-	Key      string `json:"key"`   // story key or leet slug
-	Text     string `json:"text"`  // revise instruction / leet question
-	Notes    string `json:"notes"` // leet notes
+	Key      string `json:"key"`       // story key or leet slug
+	Text     string `json:"text"`      // revise instruction / leet question
+	Notes    string `json:"notes"`     // leet notes
+	MinScore *int   `json:"min_score"` // automemes: draft saved moments at or above this score; nil uses config.yaml
 }
 
 var leetNumRe = regexp.MustCompile(`(?i)^\s*(leetcode\s*)?#?\d+\s*[.:)-]?\s*`)
@@ -1042,12 +1043,22 @@ func (s *server) act(a action) (string, error) {
 		}
 		if kind == "automemes" {
 			args = append(args, "--drafts-only")
+			if a.Do == "automemes" && a.MinScore != nil {
+				if *a.MinScore < 0 || *a.MinScore > 100 {
+					return "", fmt.Errorf("score must be a whole number from 0 to 100")
+				}
+				args = append(args, "--min-score", strconv.Itoa(*a.MinScore))
+			}
 		}
 		title := map[string]string{"scan": "scan ", "cuts": "cuts ", "automemes": "agent memes: ",
 			"cuts-flags": "cut flags: ", "automemes-flags": "agent memes from flags: "}[a.Do] + filepath.Base(f)
 		s.storypipe(title, a.Key, kind, args...)
+		floor := ""
+		if a.Do == "automemes" && a.MinScore != nil {
+			floor = fmt.Sprintf(" at score %d or higher", *a.MinScore)
+		}
 		return map[string]string{"scan": "scanning " + filepath.Base(f) + " for moments (~3 min per hour)",
-			"cuts": "cutting raw clips into " + cutsDir + "/", "automemes": "the agent is picking the funny moments",
+			"cuts": "cutting raw clips into " + cutsDir + "/", "automemes": "the agent is drafting moments" + floor,
 			"cuts-flags": "cutting your flagged moments into " + cutsDir + "/", "automemes-flags": "the agent is clipping your flags"}[a.Do], nil
 	case "memes":
 		if s.busy("memes") {

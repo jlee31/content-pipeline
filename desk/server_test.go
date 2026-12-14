@@ -659,6 +659,41 @@ func TestRankLabel(t *testing.T) {
 	}
 }
 
+func TestAutomemesScoreFloor(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, recordingsDir), 0o755)
+	os.MkdirAll(filepath.Join(root, ".venv", "bin"), 0o755)
+	os.WriteFile(filepath.Join(root, recordingsDir, "test.mp4"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(root, ".venv", "bin", "python"), []byte("#!/bin/sh\nprintf '%s\n' \"$@\" > argv.txt\n"), 0o755)
+	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
+	tooHigh := 101
+	if _, err := s.act(action{Do: "automemes", Key: "content/gta/recordings/test.mp4", MinScore: &tooHigh}); err == nil || !strings.Contains(err.Error(), "0 to 100") {
+		t.Fatalf("101 should be rejected, err=%v jobs=%d", err, len(s.jobs))
+	}
+	if len(s.jobs) != 0 {
+		t.Fatal("an invalid score started a job")
+	}
+	zero := 0
+	msg, err := s.act(action{Do: "automemes", Key: "content/gta/recordings/test.mp4", MinScore: &zero})
+	if err != nil || !strings.Contains(msg, "score 0 or higher") {
+		t.Fatalf("msg=%q err=%v", msg, err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for s.keyBusy("content/gta/recordings/test.mp4") {
+		if time.Now().After(deadline) {
+			t.Fatal("automemes job never finished")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	b, err := os.ReadFile(filepath.Join(root, "argv.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "--min-score\n0\n") || !strings.Contains(string(b), "--drafts-only\n") {
+		t.Fatalf("argv = %q", b)
+	}
+}
+
 func TestYouTubeActionsRejectUnknownAccounts(t *testing.T) {
 	s := &server{root: t.TempDir(), slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
 	for _, do := range []string{"youtube-status", "youtube-login"} {

@@ -39,7 +39,7 @@ from storypipe.clean import human
 from storypipe.config import ROOT, done
 from storypipe.render import thumbnail
 
-KEYS = {"clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "title", "cc", "size"}
+KEYS = {"clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "title", "cc", "size", "score"}
 BEAT_HOLD = 2.0
 PAD = 44
 
@@ -60,6 +60,19 @@ CC_PRESETS = {
 }
 # Presets that sharpen run on the gameplay *after* it's scaled to its final size, so the resize can't soften them.
 AFTER_SCALE = {"crisp", "ultra"}
+
+
+def score_value(path, raw):
+    """Rubric score kept on the meme file for later comparison. It never goes into the caption."""
+    if raw is None:
+        return None
+    try:
+        score = int(raw)
+    except ValueError:
+        raise SystemExit(f"{path}: score must be a whole number from 0 to 100")
+    if not 0 <= score <= 100:
+        raise SystemExit(f"{path}: score must be a whole number from 0 to 100")
+    return score
 
 
 def seconds(text):
@@ -97,6 +110,7 @@ def parse(path):
         "title": human(f.get("title") or f.get("caption", "")),
         "cc": f.get("cc", "").strip().lower(),
         "size": int(f["size"]) if f.get("size") else None,
+        "score": score_value(path, f.get("score")),
         "beats": [],
         "sfx": [],
         "reactions": [],
