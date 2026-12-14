@@ -121,3 +121,24 @@ def test_ultra_matches_the_capcut_pass(tmp_path):
     assert out_hi[2] - out_hi[0] > src_hi[2] - src_hi[0] + 20
     assert _sharp(out) > _sharp(src) * 3
     assert abs(out.getpixel((600, 320))[0] - src.getpixel((600, 320))[0]) < 30
+
+
+def test_reaction_plays_in_the_corner_and_sfx_ducks_the_gameplay(tmp_path):
+    gif = tmp_path / "wow.gif"
+    Image.new("P", (8, 8)).save(gif)
+    boom = tmp_path / "boom.mp3"
+    boom.write_bytes(b"not-audio")
+    m = {
+        "clip": tmp_path / "clip.mp4", "start": 0, "end": 8, "caption": "", "layout": "fit", "zoom": 1,
+        "speed": 1, "audio": "game", "title": "", "cc": "", "beats": [],
+        "sfx": [(1.2, boom)], "reactions": [(1.0, 3.0, gif)], "duration": 8,
+    }
+    cfg = {"video": {"width": 1080, "height": 1920, "fps": 30, "crf": 23},
+           "memes": {"font": "x", "size": 64, "beat_font": "x", "beat_size": 120, "loudness": -14}}
+    cmd = meme.build_cmd(cfg, m, tmp_path, tmp_path / "out.mp4")
+    graph = cmd[cmd.index("-filter_complex") + 1]
+    assert "zoompan" not in graph
+    assert f"-i {gif}" in " ".join(cmd) or str(gif) in cmd
+    assert "overlay=x=W-w-64:y=H-h-96" in graph
+    assert "sidechaincompress" in graph and "afade=t=in:d=0.012" in graph
+    assert "dropout_transition=0" in graph

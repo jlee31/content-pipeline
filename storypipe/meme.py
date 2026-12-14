@@ -16,8 +16,8 @@
     ---
     3.5 | WAIT FOR IT          # punchline text over the clip at 3.5s (output time) for 2s
     8-10 | BRO WHAT            # ...or from 8s to 10s
-    6.2 | sfx:vine-boom.mp3    # mixes in a sound effect at 6.2s
-    8-10 | reaction:son.png    # shows a reaction photo from content/gta/memes/reactions/
+    6.2 | sfx:vine-boom.mp3    # a ducked hit under the gameplay, faded in and out
+    8-10 | reaction:son.gif    # animated corner sticker; the gameplay stays visible
     cc: ultra          # optional: bakes a color-correction preset (natural | punchy | warm | crisp | ultra) into the render
 
 The default caption is white text with a black stroke over the full gameplay frame. White and badge
@@ -31,7 +31,7 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont
 
 from storypipe import db, trending
 from storypipe.background import pick_music, probe_duration
@@ -287,6 +287,15 @@ def beat_png(cfg, text, y, dest):
     img.save(dest)
 
 
+def media_duration(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                         capture_output=True, text=True).stdout.strip()
+    try:
+        return max(0.05, float(out))
+    except ValueError:
+        return 0.5
+
+
 def has_audio(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
                           "-of", "csv=p=0", str(path)], capture_output=True, text=True).stdout
@@ -345,27 +354,20 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         last = f"v{i}"
         next_in += 1
     for i, (a, b, path) in enumerate(meme.get("reactions", []), 1):
-        # Use the first frame of an animated image as a timed reaction photo.
-        still = d / f"reaction{i}.png"
-        settle_scale = 0.92
-        with Image.open(path) as image:
-            photo = ImageOps.contain(ImageOps.exif_transpose(image).convert("RGBA"),
-                                     (int(W * settle_scale), int(H * settle_scale)), Image.Resampling.LANCZOS)
-            frame = Image.new("RGB", (W, H))
-            frame.paste(photo, ((W - photo.width) // 2, (H - photo.height) // 2), photo.getchannel("A"))
-            frame.save(still)
+        # A playing sticker in the corner. The payoff stays on screen; zoompan on a frozen
+        # first frame is what made these look like they stuttered.
         length = b - a
-        ease = min(0.5, length / 2)
-        fade_out = min(0.2, length / 2)
-        fps = v["fps"]
-        inputs += ["-loop", "1", "-framerate", str(fps), "-t", f"{length:.3f}", "-i", str(still)]
+        fade = min(0.15, length / 3)
+        box = round(W * 0.38 / 2) * 2
+        inputs += ["-stream_loop", "-1", "-t", f"{length:.3f}", "-i", str(path)]
         graph.append(
-            f"[{next_in}:v]zoompan=z='1+{1/settle_scale-1:.6f}*max(0,1-on/{ease*fps:.4f})':"
-            f"x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s={W}x{H}:fps={fps},"
-            f"fade=t=out:st={length-fade_out:.3f}:d={fade_out:.3f}:color=black,"
-            f"format=yuva420p,fade=t=in:d={ease:.3f}:alpha=1,setpts=PTS+{a:.6f}/TB[reaction{i}]"
+            f"[{next_in}:v]fps={v['fps']},scale={box}:-2:flags=lanczos,format=yuva420p,"
+            f"fade=t=in:d={fade:.3f}:alpha=1,fade=t=out:st={max(0, length - fade):.3f}:d={fade:.3f}:alpha=1,"
+            f"setpts=PTS+{a:.6f}/TB[reaction{i}]"
         )
-        graph.append(f"[{last}][reaction{i}]overlay=0:0:enable='gte(t,{a:.3f})*lt(t,{b:.3f})'[rv{i}]")
+        graph.append(
+            f"[{last}][reaction{i}]overlay=x=W-w-64:y=H-h-96:enable='gte(t,{a:.3f})*lt(t,{b:.3f})'[rv{i}]"
+        )
         last = f"rv{i}"
         next_in += 1
     game = f"[0:a]asetpts=PTS-STARTPTS,{atempo(sp)}loudnorm=I={mc['loudness']}:TP=-1.5:LRA=11[game]"
@@ -387,13 +389,36 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         graph.append(f"[{next_in}:a]anull[silence]")
         next_in += 1
         beds.append("[silence]")
+    sfx_labels = []
     for i, (t, path) in enumerate(meme["sfx"], 1):
         inputs += ["-i", str(path)]
         delay_ms = max(0, round(t * 1000))
-        graph.append(f"[{next_in}:a]adelay={delay_ms}|{delay_ms},atrim=0:{dur:.3f}[sfx{i}]")
-        beds.append(f"[sfx{i}]")
+        held = min(media_duration(path), max(0.05, dur - t))
+        fade_out = min(0.08, held / 3)
+        graph.append(
+            f"[{next_in}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
+            f"atrim=0:{held:.3f},afade=t=in:d=0.012,afade=t=out:st={max(0, held - fade_out):.3f}:d={fade_out:.3f},"
+            f"volume=0.42,adelay={delay_ms}|{delay_ms},apad=whole_dur={dur:.3f}[sfx{i}]"
+        )
+        sfx_labels.append(f"[sfx{i}]")
         next_in += 1
-    graph.append(f"{''.join(beds)}amix=inputs={len(beds)}:duration=first:normalize=0[a]" if len(beds) > 1 else f"{beds[0]}anull[a]")
+    if sfx_labels:
+        joined = "".join(sfx_labels)
+        if len(sfx_labels) == 1:
+            graph.append(f"{joined}asplit=2[sfxsc][sfxmix]")
+        else:
+            graph.append(
+                f"{joined}amix=inputs={len(sfx_labels)}:duration=longest:normalize=0:dropout_transition=0,"
+                f"asplit=2[sfxsc][sfxmix]"
+            )
+        if game_audio:
+            graph.append(
+                "[game][sfxsc]sidechaincompress=threshold=0.05:ratio=2.5:attack=20:release=240:makeup=1[gamebed]"
+            )
+            beds = ["[gamebed]" if bed == "[game]" else bed for bed in beds]
+        beds.append("[sfxmix]")
+    mix = "amix=inputs={n}:duration=first:normalize=0:dropout_transition=0[a]".format(n=len(beds))
+    graph.append(f"{''.join(beds)}{mix}" if len(beds) > 1 else f"{beds[0]}anull[a]")
     return [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *inputs,
         "-filter_complex", ";".join(graph), "-map", f"[{last}]", "-map", "[a]",
