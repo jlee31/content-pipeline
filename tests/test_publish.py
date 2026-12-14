@@ -314,3 +314,89 @@ def test_tiktok_direct_rejects_disallowed_privacy(tmp_path):
     info = {"privacy_level_options": ["SELF_ONLY"]}  # account forbids the public level config asks for
     with pytest.raises(SystemExit, match="SELF_ONLY"):
         publish._tiktok_direct_post_info(cfg, "vid", info)
+
+
+def test_tiktok_privacy_defaults_to_self_only_without_config():
+    """#23.4: if config.yaml loses publish.tiktok.privacy (e.g. a merge conflict), the code default must
+    still be private, not public."""
+    assert publish.settings({})["tiktok"]["privacy"] == "SELF_ONLY"
+    assert publish.settings({"publish": {"tiktok": {"mode": "direct"}}})["tiktok"]["privacy"] == "SELF_ONLY"
+
+
+# ---- #23.1: platform defaults ----------------------------------------------------------------------------
+
+def _run_upload(monkeypatch, *argv):
+    """Run `python -m storypipe upload ...` with publish.run stubbed; return the yt/tt/ig flags it got."""
+    import sys
+
+    from storypipe import cli
+    captured = {}
+
+    def fake_run(cfg, ids, yt=True, tt=True, ig=True, publish_at=None, keep_review_until_both=False):
+        captured.update(ids=ids, yt=yt, tt=tt, ig=ig)
+        return []
+
+    monkeypatch.setattr(cli.publish, "run", fake_run)
+    monkeypatch.setattr(sys, "argv", ["storypipe", "upload", *argv])
+    cli.main()
+    return captured
+
+
+def test_plain_upload_posts_youtube_and_tiktok_not_instagram(monkeypatch):
+    """#23.1: a no-flag `upload <id>` must not publish a public Instagram Reel."""
+    assert _run_upload(monkeypatch, "vid") == {"ids": ["vid"], "yt": True, "tt": True, "ig": False}
+
+
+def test_upload_ig_flag_posts_instagram_only(monkeypatch):
+    assert _run_upload(monkeypatch, "vid", "--ig") == {"ids": ["vid"], "yt": False, "tt": False, "ig": True}
+
+
+def test_upload_yt_and_ig_together(monkeypatch):
+    assert _run_upload(monkeypatch, "vid", "--yt", "--ig") == {"ids": ["vid"], "yt": True, "tt": False, "ig": True}
+
+
+# ---- #23.3: the access token never lands in the URL or logs -----------------------------------------------
+
+def test_upload_instagram_sends_token_in_header_not_query(tmp_path, monkeypatch):
+    import contextlib
+    cfg = review(tmp_path, "vid", "A clean crash\n\n#gta6 #fail\n")
+    monkeypatch.setattr(publish, "instagram_creds", lambda: ("TOK", "42"))
+    monkeypatch.setattr(publish.tunnel, "public_url",
+                        lambda p: contextlib.nullcontext("https://x.trycloudflare.com/vid.mp4"))
+    fake = FakeRequests({"/media_publish": {"id": "MEDIA9"}, "42/media": {"id": "CREATION1"},
+                         "CREATION1": {"status_code": "FINISHED"}, "MEDIA9": {"permalink": "p"}})
+    monkeypatch.setattr(publish, "requests", fake)
+
+    publish.upload_instagram(cfg, "vid")
+    assert fake.calls  # sanity: requests were made
+    for method, url, kw in fake.calls:
+        assert kw.get("headers", {}).get("Authorization") == "Bearer TOK"  # token in the header
+        assert "access_token" not in kw.get("params", {})                  # never in the query string
+        assert "access_token" not in kw.get("data", {})                    # nor the POST body
+
+
+def test_explain_redacts_access_token():
+    """#23.3: even if a token slips into an error's text (a URL in a connection error), it's redacted."""
+    e = RuntimeError("HTTPSConnectionPool: GET /42?fields=username&access_token=SECRET123 failed")
+    out = publish.explain(e)
+    assert "SECRET123" not in out and "access_token=REDACTED" in out
+
+
+# ---- #23.5: cleanup doesn't require Instagram when it's not configured -------------------------------------
+
+def test_keep_review_marks_posted_without_instagram_when_unconfigured(tmp_path, monkeypatch):
+    """#23.5: posting YouTube + TikTok via the per-platform buttons must mark posted even if IG_* is unset."""
+    monkeypatch.delenv("IG_USER_ID", raising=False)
+    monkeypatch.delenv("IG_ACCESS_TOKEN", raising=False)
+    cfg = review(tmp_path, "vid", "Title\n")
+    cfg["work_dir"].mkdir()
+    monkeypatch.setattr(publish, "upload_youtube", lambda c, i, at=None: {"id": "y1"})
+    monkeypatch.setattr(publish, "upload_tiktok", lambda c, i: {"publish_id": "t1"})
+
+    publish.run(cfg, ["vid"], tt=False, ig=False, keep_review_until_both=True)  # YouTube button
+    assert (cfg["review_dir"] / "vid.mp4").exists()  # still waiting on TikTok
+    assert not cfg["posted_file"].exists()
+
+    publish.run(cfg, ["vid"], yt=False, ig=False, keep_review_until_both=True)  # TikTok button
+    assert "vid" in cfg["posted_file"].read_text()   # posted without Instagram
+    assert not (cfg["review_dir"] / "vid.mp4").exists()

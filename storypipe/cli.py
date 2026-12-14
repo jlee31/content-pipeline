@@ -70,7 +70,7 @@ def main():
     p.add_argument("--yt", action="store_true", help="upload: YouTube only")
     p.add_argument("--keep-review-until-both", action="store_true", help="upload: keep the review files until every platform succeeds")
     p.add_argument("--tt", action="store_true", help="upload: TikTok only")
-    p.add_argument("--ig", action="store_true", help="upload: Instagram only")
+    p.add_argument("--ig", action="store_true", help="upload: Instagram (public, not in the default; must be asked for)")
     p.add_argument("--notes", help="leet or meme-revise: instructions for the agent")
     p.add_argument("--draft", help="meme-revise: current draft text, including unsaved edits")
     p.add_argument("--stage", action="store_true", help="leet: just stage an existing render for upload")
@@ -151,8 +151,10 @@ def main():
                                  "args": extra, "set": add, "unset": drop, "label": llm.label(cfg, task, args.llm)}))
     if args.command == "upload":
         ids = [args.source, *args.times] if args.source else []
-        none = not (args.yt or args.tt or args.ig)  # no platform flag -> all platforms
-        summary = publish.run(cfg, ids, yt=none or args.yt, tt=none or args.tt, ig=none or args.ig,
+        # no platform flag -> YouTube + TikTok (both land private); Instagram is public-only, so it's never
+        # part of the default and must be asked for with --ig.
+        none = not (args.yt or args.tt or args.ig)
+        summary = publish.run(cfg, ids, yt=none or args.yt, tt=none or args.tt, ig=args.ig,
                               publish_at=args.at, keep_review_until_both=args.keep_review_until_both)
         if any(line.lstrip().startswith(("FAIL", "MISSING")) for line in summary):
             raise SystemExit(1)  # so Storydesk marks the job failed

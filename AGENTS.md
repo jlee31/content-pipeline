@@ -231,7 +231,8 @@ No real people's names, no slurs, nothing about real tragedies.
   post those by hand (`upload <id> --tt` / `--ig`). Cron it roughly daily to keep pushing newly rendered stories
   into the queue.
 - `upload <id ...> [--yt|--tt|--ig] [--at ISO8601]`: post `output/review/<id>.mp4` to YouTube, TikTok and/or
-  Instagram (no flag = all three) with the `<id>.txt` caption, record in `work/published.json`, mark posted.
+  Instagram (no flag = YouTube + TikTok, both private; Instagram is public-only, so `--ig` is required for it)
+  with the `<id>.txt` caption, record in `work/published.json`, mark posted.
   One-time setup per platform in README. Instagram needs `cloudflared` (`brew install cloudflared`) — it serves
   the mp4 over a temporary Cloudflare tunnel because Instagram pulls the video from a public URL. TikTok's
   `mode: direct` posts to the account at `publish.tiktok.privacy` (unaudited apps only allow `SELF_ONLY`).

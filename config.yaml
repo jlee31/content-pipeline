@@ -168,7 +168,6 @@ publish:                    # `upload <id ...> [--yt] [--tt] [--at 2026-11-20T18
     shorts_tag: true        # append #Shorts to the title
   tiktok:
     mode: direct            # direct: posts to the account | inbox: expiring app notification (old default)
-    privacy: SELF_ONLY           # unaudited app: posts land private, flip public in-app. PUBLIC_TO_EVERYONE once audited.
+    privacy: SELF_ONLY      # code default too; unaudited app: posts land private, flip public in-app. PUBLIC_TO_EVERYONE once audited.
   instagram:
-    share_to_feed: true     # Reels also appear in the main profile grid
-    privacy: SELF_ONLY      # direct only; PUBLIC_TO_EVERYONE once the app is audited
+    share_to_feed: true     # Reels also appear in the main profile grid (Instagram has no privacy option; posts are public)
