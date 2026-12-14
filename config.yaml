@@ -24,6 +24,8 @@ scan:
 # Captioned gameplay clips: one file per clip in content/gta/memes/ (format in AGENTS.md); `python -m storypipe memes`.
 memes:
   dir: content/gta/memes
+  min_score: 70         # automemes drafts saved moments at or above this rubric score. 0 keeps every
+                        # saved moment, including low scores, so posted performance can be compared with the rubric.
   tags: "#gta6 #gta #gtavi #gaming #fyp"
   font: /System/Library/Fonts/Supplemental/Arial Bold.ttf   # top caption (black on white)
   size: 64

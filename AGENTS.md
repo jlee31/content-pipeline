@@ -124,7 +124,9 @@ When the user adds OBS recordings to `content/gta/recordings/` (or Replay Buffer
    frame sheets from scan signals, visual activity across the timeline, notebook candidates and hand flags.
    The vision reviewer applies `docs/guides/SCORING.md`. The scan JSON stores the five criterion scores and
    reasons in `rubric_reviews`. Its `moments` list contains scores of 55+ and confirmed must-flag events.
-   Automatic edits start at 70. Raw signal values only suggest footage to inspect.
+   Automatic edits start at `memes.min_score` (default 70). `--min-score 0`, or Storydesk's Edit at score
+   field, drafts every saved moment and writes `score:` on the meme file so posted performance can be
+   compared with the rubric. Raw signal values only suggest footage to inspect.
 2. Look at every sheet (Read the .jpg). Keep only moments with a clear payoff: crash, ragdoll, explosion,
    near miss, police chaos, NPC doing something dumb, a stunt landing.
    Skip: steady driving with no incident, a menu/loading screen, a near miss so minor nothing visibly
@@ -154,6 +156,7 @@ zoom: 1.25                # fit only, 1-1.5: bigger gameplay, crops the sides
 speed: 1                  # 0.5-2; 0.5 for a slow-mo payoff clip
 audio: game               # game (default) | music | both
 title: <post text; defaults to the caption>
+score: 78                 # rubric score for this moment; kept for comparison, never read aloud or posted
 ---
 1.5 | WAIT FOR IT         # optional punchline text at 1.5s (output time), shown 2s
 9-11 | NAILED IT          # or a start-end range
@@ -213,9 +216,10 @@ No real people's names, no slurs, nothing about real tragedies.
 - `scan [file|folder] [--force]`: find moments in recordings; `peek <file> <start> <end>`: one frame sheet
 - `find <recording> --notes "..."`: search that recording for a described moment (Storydesk: FIND THIS CLIP). The description is text, including a leading dash. A long activity stays one range. The same description on an unchanged file reuses the last result; `--force` searches again. When the OpenRouter switch is a text-only model, frame search uses `agents.openrouter.vision`.
 - `memes`: render all new memes; `meme content/gta/memes/<name>.md`: one
-- `automemes <recording>`: a headless agent does steps 2-5 of "GTA 6 clips" for one scanned recording (reads the
-  sheets, peeks, writes `content/gta/memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. Storydesk uses
-  `--drafts-only` to hand the selected clips to the Memes column for editing.
+- `automemes <recording> [--min-score N]`: a headless agent does steps 2-5 of "GTA 6 clips" for one scanned recording (reads the
+  sheets, peeks, writes `content/gta/memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. N is the rubric
+  floor (default `memes.min_score`, 70). `0` drafts every saved moment, low scores included, and stamps `score:` on
+  each file. Storydesk uses `--drafts-only` to hand the selected clips to the Memes column for editing.
 - `cuts [file|folder]`: raw 16:9 clip (30s initially, source quality) of every scanned moment -> `output/cuts/<stem>/`,
   for the user to edit in Palmier Pro
 - `posted <id ...>` | `posted all`: user uploaded these: deletes their `output/review/` files and adds the ids to

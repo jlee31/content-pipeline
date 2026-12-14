@@ -194,12 +194,15 @@ def features(cfg):
             info = meme.parse(path)
         except (OSError, ValueError, SystemExit):
             continue
-        rows[info["id"]] = {"kind": "meme", **{k: info[k] for k in ("title", "caption", "layout", "speed", "audio", "cc")}}
+        score = info.get("score")
+        band = None if score is None else ("70+" if score >= 70 else "55–69" if score >= 55 else "under 55")
+        rows[info["id"]] = {"kind": "meme", "score": score, "score_band": band,
+                            **{k: info[k] for k in ("title", "caption", "layout", "speed", "audio", "cc")}}
     return rows
 
 
 def groups(rows):
-    dims = ("kind", "voice", "speed", "words", "duration_s")
+    dims = ("kind", "voice", "speed", "words", "duration_s", "score_band")
     buckets = {d: defaultdict(list) for d in dims}
     for row in rows:
         if row.get("privacy") != "public":

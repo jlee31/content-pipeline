@@ -23,6 +23,11 @@ def test_parse_reads_and_validates_cc(tmp_path):
     with pytest.raises(SystemExit, match="unknown cc preset"):
         meme.parse(bad)
 
+    scored = write(tmp_path / "scored.md", "clip: x\nstart: 0\nend: 5\nscore: 0\n---\n")
+    assert meme.parse(scored)["score"] == 0
+    with pytest.raises(SystemExit, match="score must be"):
+        meme.parse(write(tmp_path / "bad-score.md", "clip: x\nstart: 0\nend: 5\nscore: 101\n---\n"))
+
 
 @pytest.mark.parametrize("preset", sorted(meme.CC_PRESETS))
 def test_build_cmd_bakes_in_the_preset_filter(tmp_path, preset):

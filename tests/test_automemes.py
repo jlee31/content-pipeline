@@ -56,7 +56,7 @@ def test_automemes_runs_claude_with_the_meme_prompt(tmp_path, monkeypatch):
     assert results == [("RESULT", "crash-pov 12.0s")]
     prompt = seen["cmd"][2]
     assert "rec.mov" in prompt and "work/scan/rec.json" in prompt
-    assert "qualify for automatic editing: 10" in prompt
+    assert "editing floor for this run is 70" in prompt and "peak 10 score 84" in prompt
     assert "Bash(.venv/bin/python -m storypipe upload:*)" in seen["cmd"]  # denied: it never publishes
 
 
@@ -79,3 +79,50 @@ def test_automemes_on_codex_uses_exec_and_puts_the_limits_in_the_prompt(tmp_path
     cmd = seen["cmd"]
     assert cmd[:2] == ["codex", "exec"] and "workspace-write" in cmd
     assert "Never run: .venv/bin/python -m storypipe upload" in cmd[-1] and "Do not create or modify: content/reddit/scripts/**" in cmd[-1]
+
+
+def test_automemes_floor_keeps_low_scores_and_stamps_the_draft(tmp_path, monkeypatch):
+    (tmp_path / "scan").mkdir()
+    (tmp_path / "scan" / "rec.json").write_text('{"moments":[]}')
+    drafts = tmp_path / "memes"
+    drafts.mkdir()
+    video = tmp_path / "rec.mov"
+    moments = [
+        {"peak": 10, "start": 0, "end": 30, "clip_score": 84, "clip_reason": "Car flips."},
+        {"peak": 80, "start": 70, "end": 100, "clip_score": 22, "clip_reason": "Steady driving."},
+    ]
+    monkeypatch.setattr(scan, "scan", lambda *args: {})
+    monkeypatch.setattr(clip_review, "review", lambda *args: {"moments": moments})
+    seen = {}
+
+    def fake_run(cmd, stdout, **kw):
+        seen["prompt"] = cmd[-1] if cmd[0] == "codex" else cmd[2]
+        (drafts / "slow.md").write_text("clip: rec.mov\nstart: 1:15\nend: 1:30\ncaption: me just driving\n")
+        (drafts / "other.md").write_text("clip: somewhere-else.mov\nstart: 75\nend: 90\ncaption: no\n")
+        stdout.write("RESULT: slow 15s\n")
+        stdout.flush()
+        return CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(agent.subprocess, "run", fake_run)
+    cfg = {"work_dir": tmp_path, "auto": {}, "memes_dir": drafts, "memes": {"min_score": 70}}
+    assert agent.memes(cfg, video, min_score=0) == [("RESULT", "slow 15s")]
+    assert "editing floor for this run is 0" in seen["prompt"]
+    assert "peak 80 score 22" in seen["prompt"] and "Do not skip a listed peak" in seen["prompt"]
+    assert "score: 22" in (drafts / "slow.md").read_text()
+    assert "score:" not in (drafts / "other.md").read_text()
+
+    monkeypatch.setattr(clip_review, "review", lambda *args: {"moments": [moments[1]]})
+
+    def refuse_run(*args, **kwargs):
+        raise AssertionError("below the floor should not launch an agent")
+
+    monkeypatch.setattr(agent.subprocess, "run", refuse_run)
+    assert agent.memes(cfg, video) == [("SKIPPED", "No reviewed clips scored 70 or higher.")]
+
+
+def test_min_score_rejects_values_outside_0_to_100(tmp_path):
+    (tmp_path / "scan").mkdir()
+    (tmp_path / "scan" / "rec.json").write_text('{"moments":[]}')
+    cfg = {"work_dir": tmp_path, "auto": {}}
+    with pytest.raises(SystemExit, match="0 to 100"):
+        agent.memes(cfg, tmp_path / "rec.mov", min_score=101)

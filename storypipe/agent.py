@@ -82,10 +82,104 @@ def save_clip_scores(scan_file, transcript):
     temp.replace(scan_file)
 
 
-def memes(cfg, video, use=None, only_flags=False, *, drafts_only=False):
-    """`automemes <recording> [--flags]`: a headless agent picks the funny moments of one recording (scanned
-    and/or flagged by hand in Storydesk) and writes + renders memes for them. --flags: only the flagged ones.
-    Transcript: work/agent/memes-<stem>.log."""
+def edit_floor(cfg, override):
+    """Rubric score at or above which a saved moment is drafted. 0 keeps every saved moment."""
+    raw = (cfg.get("memes") or {}).get("min_score", 70) if override is None else override
+    if isinstance(raw, bool) or isinstance(raw, float):
+        raise SystemExit(f"min score must be a whole number from 0 to 100, got {raw!r}")
+    try:
+        score = int(raw)
+    except (TypeError, ValueError):
+        raise SystemExit(f"min score must be a whole number from 0 to 100, got {raw!r}")
+    if not 0 <= score <= 100:
+        raise SystemExit(f"min score must be a whole number from 0 to 100, got {raw!r}")
+    return score
+
+
+def same_recording(clip, video):
+    clip, video = Path(clip), Path(video)
+    if clip.exists() and video.exists():
+        return clip.resolve() == video.resolve()
+    return clip.name == video.name
+
+
+def moment_for(start, moments):
+    scored = [m for m in moments if m.get("clip_score") is not None and "start" in m and "end" in m]
+    inside = [m for m in scored if m["start"] - 1 <= start <= m["end"] + 1]
+    pool = inside or [m for m in scored if abs(m.get("peak", m["start"]) - start) <= 45]
+    if not pool:
+        return None
+    return min(pool, key=lambda m: abs(m.get("peak", m["start"]) - start))
+
+
+def set_score_line(text, score):
+    head, sep, body = text.partition("\n---")
+    lines, found = [], False
+    for line in head.splitlines():
+        key, _, _ = line.partition(":")
+        if key.strip().lower() == "score":
+            if not found:
+                lines.append(f"score: {score}")
+                found = True
+            continue
+        lines.append(line)
+    if not found:
+        lines.append(f"score: {score}")
+    updated = "\n".join(lines) + (sep + body if sep else "")
+    return updated if updated.endswith("\n") else updated + "\n"
+
+
+def stamp_scores(memes_dir, video, moments):
+    """Write each draft's rubric score from the moment it came from, so a later post can be compared with it."""
+    if not memes_dir or not moments:
+        return 0
+    from storypipe.meme import seconds as clock_seconds
+    folder = Path(memes_dir)
+    if not folder.is_dir():
+        return 0
+    stamped = 0
+    for path in folder.glob("*.md"):
+        text = path.read_text()
+        head = text.split("\n---", 1)[0]
+        fields = {}
+        for line in head.splitlines():
+            key, _, value = line.partition(":")
+            fields[key.strip().lower()] = value.split("  #")[0].strip()
+        if "clip" not in fields or "start" not in fields or not same_recording(fields["clip"], video):
+            continue
+        try:
+            start = clock_seconds(fields["start"])
+        except ValueError:
+            continue
+        moment = moment_for(start, moments)
+        if moment is None:
+            continue
+        current = text if text.endswith("\n") else text + "\n"
+        updated = set_score_line(current, int(moment["clip_score"]))
+        if updated != current:
+            path.write_text(updated)
+            stamped += 1
+    return stamped
+
+
+def score_list(floor, automatic):
+    lines = "\n".join(
+        f"- peak {m['peak']} score {int(m['clip_score'])}: {m.get('clip_reason') or 'no reason recorded'}"
+        for m in automatic
+    ) or "- none"
+    return f"""
+The editing floor for this run is {floor}. Write one meme for every peak listed below, including low scores.
+Do not skip a listed peak because the payoff looks weak or the score is under 70. A low score is data:
+put `score: <n>` in the file header and keep that number out of the caption and the title.
+Skip overlapping repeats of the same peak. Moments below the floor stay for manual review.
+Also honor explicit hand flags listed above.
+{lines}
+"""
+
+
+def memes(cfg, video, use=None, only_flags=False, *, drafts_only=False, min_score=None):
+    """`automemes <recording> [--flags] [--min-score N]`: a headless agent writes memes for saved moments at or
+    above the score floor (default 70). --flags: only the flagged ones. Transcript: work/agent/memes-<stem>.log."""
     from pathlib import Path
     from storypipe import flags as flagmod
     trending.remind_if_stale()
@@ -118,28 +212,26 @@ def memes(cfg, video, use=None, only_flags=False, *, drafts_only=False):
 Confirm the payoff using the frame sheets and storypipe peek. Save each automatic draft at its reviewed
 30-second initial range. For point flags locate the event in the surrounding footage before setting the 30-second range.
 Keep explicit hand-selected ranges. Leave final trimming to the editor.
-Save the selected ranges as new content/gta/memes/<name>.md drafts with clip, start, end, and an empty caption field.
+Save the selected ranges as new content/gta/memes/<name>.md drafts with clip, start, end, score, and an empty caption field.
 Leave captions, effects, and rendering for Storydesk. Never overwrite drafts or modify output/review/.
 Report RESULT: <name> <seconds>s for each draft or SKIPPED: <reason>."""
         deny += ["Edit(output/review/**)", *(
             f"Bash(.venv/bin/python -m storypipe {command}:*)"
             for command in ("meme", "memes", "render", "batch", "make")
         )]
+    floor = edit_floor(cfg, min_score)
+    scored_moments = []
     if scanned and not only_flags:
         from storypipe.clip_review import review
         from storypipe.scan import scan
 
         reviewed = review(cfg, video, scan(cfg, video), use)
-        automatic = [m for m in reviewed["moments"] if m["clip_score"] >= 70]
+        scored_moments = reviewed["moments"]
+        automatic = [m for m in scored_moments if m["clip_score"] >= floor]
         if not automatic and not marked:
-            print("SKIPPED: No reviewed clips reached editing priority.")
-            return [("SKIPPED", "No reviewed clips reached editing priority.")]
-        allowed_peaks = ", ".join(str(m["peak"]) for m in automatic) or "none"
-        prompt += f"""
-Only these SCORING.md-reviewed peaks qualify for automatic editing: {allowed_peaks}.
-Use work/scan/{video.stem}.json moments for the ranges and clip_reason. Skip overlapping repeats.
-Other moments are for manual review. Also honor explicit hand flags listed above.
-"""
+            print(f"SKIPPED: No reviewed clips scored {floor} or higher.")
+            return [("SKIPPED", f"No reviewed clips scored {floor} or higher.")]
+        prompt += score_list(floor, automatic)
         deny.append(f"Edit({scan_file})")
     cmd, env, cli = llm.launch(cfg, "automemes", prompt, use, ALLOWED, DENIED, deny)
     print(f"automemes: {llm.label(cfg, 'automemes', use)} is reading the moments of {video.name} "
@@ -156,6 +248,7 @@ Other moments are for manual review. Also honor explicit hand flags listed above
     if proc.returncode:
         raise SystemExit(f"Clip scout exited with status {proc.returncode}. See {shown}.")
     transcript = log.read_text()
+    stamp_scores(cfg.get("memes_dir"), video, scored_moments)
     results = parse_results(transcript)
     for kind, rest in results:
         print(f"  {kind}: {rest}", flush=True)

@@ -10,8 +10,10 @@
   peek <file> <start> <end>                  -> frame sheet of one stretch (to fine-tune a clip)
   meme content/gta/memes/<name>.md                       -> render one captioned clip
   memes                                      -> render every meme in content/gta/memes/ not rendered yet
-  automemes <recording> [--flags]            -> a headless agent (claude or codex) writes + renders memes from a scanned and/or
-                                                flagged recording (--flags: only your Storydesk flags)
+  automemes <recording> [--flags] [--min-score N]
+                                             -> a headless agent (claude or codex) writes + renders memes from a scanned and/or
+                                                flagged recording (--flags: only your Storydesk flags).
+                                                --min-score drafts every saved moment at or above N (0-100; default memes.min_score).
   cuts [file|folder]                         -> raw 16:9 clip of every scanned moment -> output/cuts/ (to edit yourself)
   drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> output/cuts/<stem>/drives/
   palmier <file> <start> <end> [--look punchy|natural|warm|crisp|none] [--name x]
@@ -74,6 +76,7 @@ def main():
     p.add_argument("--stage", action="store_true", help="leet: just stage an existing render for upload")
     p.add_argument("--at", help="upload: YouTube scheduled publish time, ISO 8601 UTC (e.g. 2026-11-20T18:00:00Z)")
     p.add_argument("--drafts-only", action="store_true", help="automemes: save editable clip drafts")
+    p.add_argument("--min-score", type=int, help="automemes: draft saved moments at or above this rubric score (0-100; default memes.min_score)")
     p.add_argument("--flags", action="store_true", help="automemes/cuts: only the moments flagged in Storydesk")
     p.add_argument("--look", help="grade: comma-separated looks or .cube LUTs (default: all presets) | palmier: one look or none")
     p.add_argument("--name", help="palmier: name for the timeline and export")
@@ -127,8 +130,9 @@ def main():
         return agent.run(cfg, args.source, args.llm)
     if args.command == "automemes":
         if not args.source:
-            p.error("automemes <recording> [--flags] [--drafts-only]")
-        return agent.memes(cfg, args.source, args.llm, args.flags, drafts_only=args.drafts_only)
+            p.error("automemes <recording> [--flags] [--drafts-only] [--min-score N]")
+        return agent.memes(cfg, args.source, args.llm, args.flags, drafts_only=args.drafts_only,
+                           min_score=args.min_score)
     if args.command == "meme-revise":
         return agent.revise_meme(cfg, args.source, args.notes, args.draft, args.llm)
     if args.command == "meme-caption-preview":
