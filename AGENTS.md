@@ -220,6 +220,8 @@ No real people's names, no slurs, nothing about real tragedies.
   sheets, peeks, writes `content/gta/memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. N is the rubric
   floor (default `memes.min_score`, 70). `0` drafts every saved moment, low scores included, and stamps `score:` on
   each file. Storydesk uses `--drafts-only` to hand the selected clips to the Memes column for editing.
+- `finish-memes [recording]`: a headless agent captions, trims to 8-20s, and adds one sound and one reaction
+  on every caption-less draft (or only that recording's). It does not render. Run `memes` after to move them to review.
 - `cuts [file|folder]`: raw 16:9 clip (30s initially, source quality) of every scanned moment -> `output/cuts/<stem>/`,
   for the user to edit in Palmier Pro
 - `posted <id ...>` | `posted all`: user uploaded these: deletes their `output/review/` files and adds the ids to
@@ -231,7 +233,8 @@ No real people's names, no slurs, nothing about real tragedies.
   post those by hand (`upload <id> --tt` / `--ig`). Cron it roughly daily to keep pushing newly rendered stories
   into the queue.
 - `upload <id ...> [--yt|--tt|--ig] [--at ISO8601]`: post `output/review/<id>.mp4` to YouTube, TikTok and/or
-  Instagram (no flag = all three) with the `<id>.txt` caption, record in `work/published.json`, mark posted.
+  Instagram (no flag = YouTube + TikTok, both private; Instagram is public-only, so `--ig` is required for it)
+  with the `<id>.txt` caption, record in `work/published.json`, mark posted.
   One-time setup per platform in README. Instagram needs `cloudflared` (`brew install cloudflared`) — it serves
   the mp4 over a temporary Cloudflare tunnel because Instagram pulls the video from a public URL. TikTok's
   `mode: direct` posts to the account at `publish.tiktok.privacy` (unaudited apps only allow `SELF_ONLY`).
