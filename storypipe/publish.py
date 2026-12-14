@@ -1,11 +1,21 @@
-"""`upload <id ...> [--yt] [--tt] [--at ISO8601]`: post output/review/<id>.mp4 to YouTube and/or TikTok with the caption
-from output/review/<id>.txt, then mark it posted. Each result is recorded in work/published.json.
+"""`upload <id ...> [--yt] [--tt] [--ig] [--at ISO8601]`: post output/review/<id>.mp4 to YouTube, TikTok
+and/or Instagram with the caption from output/review/<id>.txt, then mark it posted. No platform flag posts
+to YouTube and TikTok (both land private); Instagram is public-only, so it's never part of the default and
+must be asked for with --ig. Each result is recorded in work/published.json.
 
 YouTube: a Google OAuth desktop client at secrets/youtube_client_secret.json; the first run opens a browser,
 one token per account (stories, gta, lc) in work/youtube_token_<account>.json. Videos from an unverified API app are forced private by Google.
 TikTok: TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET / TIKTOK_REDIRECT_URI in .env; run `tiktok-auth` once (it
-needs a terminal). Unaudited apps can only upload to your drafts (`mode: inbox`) or post SELF_ONLY."""
+needs a terminal). `mode: direct` posts to the account at `tiktok.privacy` (unaudited apps only allow
+SELF_ONLY; the post lands private and you flip it public in-app). `mode: inbox` only sends an expiring
+app notification.
+Instagram: a Meta app with an Instagram-login configuration (no Facebook Page needed) and a
+professional/Creator account added as an Instagram Tester. Generate the account's non-expiring access token
+in the app's "Create an access token" step and put it with the account id in .env as IG_ACCESS_TOKEN /
+IG_USER_ID (no auth command, no refresh). The mp4 is uploaded to Instagram directly. A public URL fetch
+fails container processing with error 2207077."""
 import os
+import re
 import time
 import webbrowser
 from datetime import datetime, timezone
@@ -13,12 +23,13 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import requests
 
-from storypipe import db
+from storypipe import db, tunnel
 from storypipe.config import ROOT, mark_posted, read_json, write_json
 
 DEFAULTS = {
     "youtube": {"privacy": "private", "category": "22", "shorts_tag": True},
-    "tiktok": {"mode": "inbox", "privacy": "SELF_ONLY"},
+    "tiktok": {"mode": "direct", "privacy": "SELF_ONLY"},  # unaudited apps only allow SELF_ONLY; never default to public
+    "instagram": {"share_to_feed": True},
 }
 # Full youtube scope: upload + thumbnails.set + videos.list/update (upload-only can't read back or fix metadata)
 YT_SCOPES = ["https://www.googleapis.com/auth/youtube"]
@@ -26,6 +37,7 @@ YT_ANALYTICS_SCOPES = ["https://www.googleapis.com/auth/yt-analytics.readonly",
                        "https://www.googleapis.com/auth/youtube.readonly"]
 TT_API = "https://open.tiktokapis.com/v2"
 TT_SCOPES = "user.info.basic,video.upload,video.publish"
+IG_API = "https://graph.facebook.com/v22.0"  # Instagram-login config publishes via the Facebook Graph
 
 
 def settings(cfg):
@@ -50,6 +62,12 @@ def metadata(cfg, item_id):
     description = "\n\n".join([title, " ".join(f"#{t}" for t in tags), *rest]).strip()
     caption = f"{title} " + " ".join(f"#{t}" for t in tags)
     return {"title": yt_title, "description": description[:5000], "tags": tags, "caption": caption[:2200]}
+
+
+def ig_caption(meta):
+    """Instagram caption: title plus up to 30 hashtags (Instagram's per-post limit), under 2200 chars."""
+    title, tags = meta["title"].replace(" #Shorts", ""), meta["tags"][:30]
+    return (f"{title} " + " ".join(f"#{t}" for t in tags)).strip()[:2200]
 
 
 # ---- YouTube ---------------------------------------------------------------------------------------------
@@ -242,6 +260,30 @@ def tiktok_token(cfg):
     return save_token(cfg, data)["access_token"]
 
 
+def tiktok_creator_info(headers):
+    """Required before a direct post: the creator's allowed privacy levels and interaction toggles.
+    Unaudited apps only get SELF_ONLY back, so we check against this instead of letting TikTok reject."""
+    r = requests.post(f"{TT_API}/post/publish/creator_info/query/", headers=headers, timeout=30).json()
+    if r.get("error", {}).get("code", "ok") != "ok":
+        raise SystemExit(f"TikTok creator info failed: {r['error']}")
+    return r["data"]
+
+
+def _tiktok_direct_post_info(cfg, item_id, info):
+    """Build post_info for a direct post, honoring the creator's privacy options and interaction locks."""
+    privacy = settings(cfg)["tiktok"]["privacy"]
+    allowed = info.get("privacy_level_options", [])
+    if privacy not in allowed:
+        raise SystemExit(
+            f"TikTok: '{privacy}' not allowed for this account (allowed: {', '.join(allowed) or 'none'}). "
+            f"Unaudited apps only allow SELF_ONLY; set publish.tiktok.privacy accordingly in config.yaml.")
+    return {"title": metadata(cfg, item_id)["caption"], "privacy_level": privacy,
+            "disable_comment": info.get("comment_disabled", False),
+            "disable_duet": info.get("duet_disabled", False),
+            "disable_stitch": info.get("stitch_disabled", False),
+            "video_cover_timestamp_ms": 1000}
+
+
 def upload_tiktok(cfg, item_id):
     s = settings(cfg)["tiktok"]
     token = tiktok_token(cfg)
@@ -250,9 +292,7 @@ def upload_tiktok(cfg, item_id):
     size = video.stat().st_size
     source = {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": size, "total_chunk_count": 1}
     if s["mode"] == "direct":
-        meta = metadata(cfg, item_id)
-        body = {"post_info": {"title": meta["caption"], "privacy_level": s["privacy"], "disable_duet": False,
-                              "disable_comment": False, "disable_stitch": False, "video_cover_timestamp_ms": 1000},
+        body = {"post_info": _tiktok_direct_post_info(cfg, item_id, tiktok_creator_info(headers)),
                 "source_info": source}
         init = requests.post(f"{TT_API}/post/publish/video/init/", json=body, headers=headers, timeout=30).json()
     else:
@@ -278,6 +318,138 @@ def upload_tiktok(cfg, item_id):
     return {"publish_id": data["publish_id"], "status": status, "mode": s["mode"]}
 
 
+# ---- Instagram -------------------------------------------------------------------------------------------
+
+def instagram_creds():
+    """The Instagram account id and its non-expiring access token, from IG_USER_ID / IG_ACCESS_TOKEN in
+    .env. Both are generated once in the Meta app's 'Create an access token' step (System User Token)."""
+    user_id, token = os.getenv("IG_USER_ID"), os.getenv("IG_ACCESS_TOKEN")
+    if not (user_id and token):
+        raise SystemExit("Instagram: add IG_USER_ID and IG_ACCESS_TOKEN to .env (see README)")
+    return token, user_id
+
+
+def instagram_account_status(cfg=None):
+    """Storydesk's account check: {status, message}, never the token itself. status is connected,
+    signin (missing credentials) or unknown (couldn't reach Instagram / token rejected)."""
+    def out(status, message):
+        return {"status": status, "message": message}
+
+    user_id, token = os.getenv("IG_USER_ID"), os.getenv("IG_ACCESS_TOKEN")
+    if not (user_id and token):
+        return out("signin", "add IG_USER_ID and IG_ACCESS_TOKEN to .env")
+    try:
+        r = requests.get(f"{IG_API}/{user_id}", params={"fields": "username"},
+                         headers=_ig_headers(token), timeout=30).json()
+    except Exception as e:  # network / Instagram outage: the token may still be fine
+        return out("unknown", f"couldn't reach Instagram ({type(e).__name__})")
+    if "error" in r:
+        return out("signin", "token rejected by Instagram; generate a new one in the Meta app")
+    return out("connected", f"signed in as @{r.get('username', user_id)}")
+
+
+def _ig_headers(token):
+    """Send the access token in the Authorization header, never as an `access_token` query param: a
+    connection error includes the request URL (with its query string) in its message, and `explain(e)`
+    prints that to stdout and the Storydesk job log."""
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _ig_post(path, token, **data):
+    r = requests.post(f"{IG_API}/{path}", data=data, headers=_ig_headers(token), timeout=60).json()
+    if "error" in r:
+        raise SystemExit(f"Instagram: {r['error'].get('message', r['error'])}")
+    return r
+
+
+def _ig_upload_file(uri, token, path):
+    """Send the mp4 bytes to the container. Instagram's video_url fetch dies with error 2207077."""
+    host = urlparse(uri).hostname or ""
+    if host != "rupload.facebook.com":
+        raise SystemExit("Instagram: upload address was not rupload.facebook.com")
+    size = path.stat().st_size
+    with path.open("rb") as handle:
+        r = requests.post(uri, data=handle, headers={
+            "Authorization": f"OAuth {token}", "offset": "0", "file_size": str(size)}, timeout=180)
+    try:
+        body = r.json()
+    except ValueError:
+        raise SystemExit(f"Instagram: upload failed ({r.status_code})")
+    if body.get("error"):
+        raise SystemExit(f"Instagram: {body['error'].get('message', body['error'])}")
+    if not body.get("success"):
+        raise SystemExit(f"Instagram: upload failed ({body.get('message') or r.status_code})")
+
+
+def upload_instagram(cfg, item_id, get_url=None):
+    """Publish the Reel by uploading the file. `get_url` is unused; older callers passed a public tunnel."""
+    token, ig_user_id = instagram_creds()
+    s = settings(cfg)["instagram"]
+    path = cfg["review_dir"] / f"{item_id}.mp4"
+    container = _ig_post(ig_user_id + "/media", token, media_type="REELS", upload_type="resumable",
+                         caption=ig_caption(metadata(cfg, item_id)),
+                         share_to_feed=str(s["share_to_feed"]).lower())
+    creation_id = container["id"]
+    version = IG_API.rstrip("/").rsplit("/", 1)[-1]
+    uri = container.get("uri") or f"https://rupload.facebook.com/ig-api-upload/{version}/{creation_id}"
+    _ig_upload_file(uri, token, path)
+    _ig_wait_finished(creation_id, token)
+    media = _ig_post(ig_user_id + "/media_publish", token, creation_id=creation_id)
+    media_id = media["id"]
+    return {"id": media_id, "url": _ig_permalink(media_id, token), "status": "PUBLISH_COMPLETE"}
+
+
+class _IgBatchTunnel:
+    """One Cloudflare tunnel shared across a run's Instagram uploads, opened lazily on first use and torn
+    down at the end. trycloudflare rate-limits tunnel creation, so a 32-video batch must not open 32."""
+
+    def __init__(self, directory, allow):
+        self.directory, self.allow = directory, allow
+        self._cm, self._base, self._failed = None, None, None
+
+    def url(self, name):
+        if self._failed is not None:
+            raise self._failed  # one tunnel attempt per run: don't hammer trycloudflare on each item
+        if self._cm is None:
+            cm = tunnel.public_dir(self.directory, self.allow)
+            try:
+                self._base = cm.__enter__()
+            except SystemExit as e:
+                self._failed = e
+                raise
+            self._cm = cm
+        return f"{self._base}/{name}"
+
+    def close(self):
+        if self._cm is not None:
+            self._cm.__exit__(None, None, None)
+            self._cm = None
+
+
+def _ig_wait_finished(creation_id, token, tries=40):
+    """Poll the container until Instagram finishes fetching/transcoding the video."""
+    status = "IN_PROGRESS"
+    for _ in range(tries):
+        r = requests.get(f"{IG_API}/{creation_id}", params={"fields": "status_code,status"},
+                         headers=_ig_headers(token), timeout=30).json()
+        status = r.get("status_code", status)
+        if status == "FINISHED":
+            return
+        if status in ("ERROR", "EXPIRED"):
+            raise SystemExit(f"Instagram: container {status} ({r.get('status', '')})")
+        time.sleep(5)
+    raise SystemExit(f"Instagram: container still {status} after waiting; try again")
+
+
+def _ig_permalink(media_id, token):
+    try:
+        r = requests.get(f"{IG_API}/{media_id}", params={"fields": "permalink"},
+                         headers=_ig_headers(token), timeout=30).json()
+        return r.get("permalink") or f"https://www.instagram.com/reel/{media_id}/"
+    except Exception:
+        return f"https://www.instagram.com/reel/{media_id}/"
+
+
 # ---- command ---------------------------------------------------------------------------------------------
 
 YT_ERRORS = {  # Google error reason -> what to tell the user
@@ -287,45 +459,58 @@ YT_ERRORS = {  # Google error reason -> what to tell the user
 
 
 def explain(e):
-    """A failed upload's error, in plain words when it's a known YouTube refusal."""
-    text = str(e)
+    """A failed upload's error, in plain words when it's a known YouTube refusal. Any `access_token=...`
+    that slipped into the message (e.g. a URL in a connection error) is redacted before it's printed."""
+    text = re.sub(r"access_token=[^&\s'\")]+", "access_token=REDACTED", str(e))
     for reason, msg in YT_ERRORS.items():
         if reason in text:
             return msg
     return text
 
 
-def run(cfg, ids, yt=True, tt=True, publish_at=None, *, keep_review_until_both=False):
+def run(cfg, ids, yt=True, tt=True, ig=True, publish_at=None, *, keep_review_until_both=False):
     if ids == ["all"]:
         ids = sorted(f.stem for f in cfg["review_dir"].glob("*.mp4"))
     if not ids:
         raise SystemExit("upload <id ...> | upload all   (ids are the output/review/ file names)")
     log_path = cfg["work_dir"] / "published.json"
     log = read_json(log_path) if log_path.exists() else {}
-    required = {name for name, selected in (("youtube", yt), ("tiktok", tt))
-                if selected or keep_review_until_both}
+    # Which platforms must succeed before the review files are cleaned up. --keep-review-until-both (the
+    # per-platform Post buttons) holds the files until every platform is done, but only Instagram that is
+    # actually configured counts: otherwise a YouTube+TikTok post is never marked posted when IG_* is unset.
+    ig_configured = bool(os.getenv("IG_USER_ID") and os.getenv("IG_ACCESS_TOKEN"))
+    required = {name for name, selected, available in
+                (("youtube", yt, True), ("tiktok", tt, True), ("instagram", ig, ig_configured))
+                if selected or (keep_review_until_both and available)}
     summary = []
-    for item_id in ids:
-        if not (cfg["review_dir"] / f"{item_id}.mp4").exists():
-            summary.append(f"  MISSING  {item_id}: no output/review/{item_id}.mp4")
-            continue
-        entry = log.setdefault(item_id, {})
-        ok = True
-        for name, on, fn in (("youtube", yt, lambda: upload_youtube(cfg, item_id, publish_at)),
-                             ("tiktok", tt, lambda: upload_tiktok(cfg, item_id))):
-            if not on or name in entry:
+    # The shared tunnel serves only the mp4s this run posts, never the rest of output/review/.
+    ig_allow = {f"{item_id}.mp4" for item_id in ids}
+    ig_tunnel = _IgBatchTunnel(cfg["review_dir"], ig_allow)  # one shared tunnel for all Instagram posts this run
+    try:
+        for item_id in ids:
+            if not (cfg["review_dir"] / f"{item_id}.mp4").exists():
+                summary.append(f"  MISSING  {item_id}: no output/review/{item_id}.mp4")
                 continue
-            print(f"{item_id}: uploading to {name}...", flush=True)
-            try:
-                entry[name] = {**fn(), "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-                db.record_upload(cfg, item_id, name, entry[name])
-                summary.append(f"  ok       {item_id} -> {name} {entry[name].get('url') or entry[name].get('status')}")
-            except (Exception, SystemExit) as e:
-                ok = False
-                summary.append(f"  FAIL     {item_id} -> {name}: {explain(e)}")
-            write_json(log_path, log)
-        if ok and required.issubset(entry):
-            mark_posted(cfg, [item_id])
-            summary.append(f"  posted   {item_id}")
+            entry = log.setdefault(item_id, {})
+            ok = True
+            for name, on, fn in (("youtube", yt, lambda: upload_youtube(cfg, item_id, publish_at)),
+                                 ("tiktok", tt, lambda: upload_tiktok(cfg, item_id)),
+                                 ("instagram", ig, lambda: upload_instagram(cfg, item_id, ig_tunnel.url))):
+                if not on or name in entry:
+                    continue
+                print(f"{item_id}: uploading to {name}...", flush=True)
+                try:
+                    entry[name] = {**fn(), "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+                    db.record_upload(cfg, item_id, name, entry[name])
+                    summary.append(f"  ok       {item_id} -> {name} {entry[name].get('url') or entry[name].get('status')}")
+                except (Exception, SystemExit) as e:
+                    ok = False
+                    summary.append(f"  FAIL     {item_id} -> {name}: {explain(e)}")
+                write_json(log_path, log)
+            if ok and required.issubset(entry):
+                mark_posted(cfg, [item_id])
+                summary.append(f"  posted   {item_id}")
+    finally:
+        ig_tunnel.close()
     print("\nupload done:\n" + "\n".join(summary))
     return summary

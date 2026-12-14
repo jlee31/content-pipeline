@@ -19,6 +19,7 @@ const S = {
   jobOpen: new Set(),
   showAllPosted: false,
   momentSort: store.get("momentSort", "score"),
+  clipFloor: store.get("clipFloor", "70"),
 };
 
 // ---------- api ----------
@@ -261,8 +262,8 @@ function renderBar() {
 const statBox = (v, label, cls = "") => `<div class="stat-box ${cls}"><b>${v}</b><span>${label}</span></div>`;
 
 // a running job as an export bar: elapsed time against how long this kind of job usually takes
-const EXPECT = { scan: 600, cuts: 120, automemes: 900, memes: 120, leet: 1500, auto: 900, batch: 300, draft: 90, upload: 180, fetch: 60, stage: 20, posted: 5 };
-const VERB = { scan: "SCANNING", cuts: "CUTTING", automemes: "SCOUTING", memes: "EXPORTING", leet: "RENDERING", auto: "PRODUCING", batch: "EXPORTING", draft: "WRITING", upload: "UPLOADING", fetch: "FETCHING", stage: "STAGING", posted: "FILING" };
+const EXPECT = { scan: 600, cuts: 120, automemes: 900, find: 900, memes: 120, leet: 1500, auto: 900, batch: 300, draft: 90, upload: 180, fetch: 60, stage: 20, posted: 5 };
+const VERB = { scan: "SCANNING", cuts: "CUTTING", automemes: "SCOUTING", find: "SEARCHING", memes: "EXPORTING", leet: "RENDERING", auto: "PRODUCING", batch: "EXPORTING", draft: "WRITING", upload: "UPLOADING", fetch: "FETCHING", stage: "STAGING", posted: "FILING" };
 function exportBar(job) {
   const el = Math.max(0, (Date.now() - Date.parse(job.started)) / 1000);
   const pct = Math.min(95, (el / (EXPECT[job.kind] || 120)) * 100);
@@ -334,7 +335,8 @@ function footageCard(f) {
       <div class="over"><span class="slug">${esc(f.name)}</span></div></div>
     <div class="foot">
       <span class="chip">${esc(f.game)}</span>
-      ${f.scanned ? `<span class="chip ok">${f.moments.length} moments</span>` : ""}
+      ${f.moments.some((m) => m.kind === "found") ? `<span class="chip">${f.moments.filter((m) => m.kind === "found").length} match${f.moments.filter((m) => m.kind === "found").length === 1 ? "" : "es"}</span>` : ""}
+      ${f.scanned ? `<span class="chip ok">${f.moments.filter((m) => m.kind !== "found").length} moments</span>` : ""}
       ${f.memes ? `<span class="chip">${f.memes} memes</span>` : ""}
       <span class="status" style="--sc:${STATUS_C[st]}">${st}</span>
     </div>
@@ -352,6 +354,7 @@ function memeCard(m) {
       ${m.caption ? `<div class="hook">“${esc(m.caption)}”</div>` : ""}
       <div class="meta">
         ${m.beats.length ? `<span class="chip">${m.beats.length} beat${m.beats.length > 1 ? "s" : ""}</span>` : ""}
+        ${m.score != null ? `<span class="chip">Rubric ${m.score}</span>` : ""}
         <span class="status" style="--sc:${STATUS_C[m.status]}">${m.status}</span>
       </div>
     </div>
@@ -534,6 +537,14 @@ function leetPanel(slug) {
     </div></div>`;
 }
 
+function clipFloorLabel(footage, raw) {
+  const floor = Number(raw);
+  const saved = footage.moments.filter((m) => m.kind !== "found" && m.clip_score != null);
+  if (!Number.isInteger(floor) || floor < 0 || floor > 100) return "use a whole number from 0 to 100";
+  const kept = saved.filter((m) => m.clip_score >= floor).length;
+  return `${kept} of ${saved.length} saved moments`;
+}
+
 function momentCards(moments) {
   const sorted = [...moments].sort((a, b) => {
     if (S.momentSort !== "score") return a.start - b.start;
@@ -545,9 +556,9 @@ function momentCards(moments) {
   return sorted.map((m) => `<div class="moment" data-seek="${m.start}" data-seek-end="${m.end}">
       <img src="${file(m.sheet)}" loading="lazy" alt="">
       <div class="moment-meta"><b>${hms(m.start)} - ${hms(m.end)}</b><button class="btn tiny" title="Play this moment" aria-label="Play this moment">▶</button>
-        ${m.kind ? `<span class="chip bad">${esc(m.kind)}</span>` : ""}${m.clip_score != null ? `<span class="chip">Rubric ${m.clip_score}/100</span>` : ""}<button class="btn tiny" data-moment-start="${m.start}" data-moment-end="${m.end}">ADD CLIP TO EDIT</button></div>
+        ${m.kind === "found" ? `<span class="chip">match</span>` : m.kind ? `<span class="chip bad">${esc(m.kind)}</span>` : ""}${m.clip_score != null ? `<span class="chip">Rubric ${m.clip_score}/100</span>` : ""}<button class="btn tiny" data-moment-start="${m.start}" data-moment-end="${m.end}">ADD CLIP TO EDIT</button></div>
       ${m.clip_reason ? `<p class="moment-score-reason">${esc(m.clip_reason)}</p>` : ""}
-      ${m.clip_score == null ? '<p class="moment-score-reason">Awaiting footage review</p>' : ""}</div>`).join("");
+      ${m.clip_score == null && m.kind !== "found" ? '<p class="moment-score-reason">Awaiting footage review</p>' : ""}</div>`).join("");
 }
 
 function footagePanel(key) {
@@ -567,6 +578,22 @@ function footagePanel(key) {
             <span id="tl-flags"></span><b class="playhead" id="playhead"></b></div>
           <div class="flag-controls">
             <input id="fnote" placeholder="note for the agent (optional): what happens / caption idea" maxlength="300">
+            <select id="fpreset" title="color-correction preset to bake in when this flag becomes a meme">
+              <option value="">no color correction</option>
+              <option value="natural">natural</option>
+              <option value="punchy">punchy</option>
+              <option value="warm">warm</option>
+              <option value="crisp">crisp</option>
+              <option value="ultra">ultra</option>
+            </select>
+            <select id="fsize" title="caption font size in pixels. default uses memes.size in config.yaml">
+              <option value="0">font size</option>
+              <option value="48">48</option>
+              <option value="64">64</option>
+              <option value="80">80</option>
+              <option value="96">96</option>
+              <option value="120">120</option>
+            </select>
             <button class="btn primary" data-flag>⚑ FLAG HERE <kbd>F</kbd></button>
             <button class="btn" data-flagend>⇥ SET END <kbd>E</kbd></button>
             <button class="btn" data-ranklabel="1" title="tell the clip ranker you want moments like this">✓ KEEP <kbd>K</kbd></button>
@@ -575,15 +602,28 @@ function footagePanel(key) {
           </div>
           <div id="ov-flags"></div>
         </div>
-        <div class="block"><div class="sec">ACTIONS · ${esc(f.file)} · ${hms(f.duration)}${f.cuts ? ` · ${f.cuts} raw cuts` : ""}</div><div class="actions" id="ov-actions"></div></div>
+        <div class="block"><div class="sec">ACTIONS · ${esc(f.file)} · ${hms(f.duration)}${f.cuts ? ` · ${f.cuts} raw cuts` : ""}</div>
+          ${f.scanned ? `<div class="flag-controls clip-floor">
+            <label for="clip-floor">Edit at score</label>
+            <input id="clip-floor" type="number" min="0" max="100" step="1" value="${esc(S.clipFloor)}" aria-label="Lowest rubric score to edit">
+            <span class="keys" id="clip-floor-count">${esc(clipFloorLabel(f, S.clipFloor))}</span>
+          </div>` : ""}
+          <div class="actions" id="ov-actions"></div></div>
         <div class="block" id="ov-log"></div>
+        <div class="block">
+          <div class="sec">DESCRIBE THE CLIP</div>
+          <div class="flag-controls">
+            <input id="findq" maxlength="400" placeholder="timelapse of how long it took to find the cocaine under the sea">
+          </div>
+        </div>
+        ${f.moments.some((m) => m.kind === "found") ? `<div class="block"><div class="sec">MATCHES · ${esc(f.moments.find((m) => m.kind === "found").query || "")}</div><div class="moments" id="found-moments">${momentCards(f.moments.filter((m) => m.kind === "found"))}</div></div>` : (f.find_query ? `<div class="block"><div class="sec">MATCHES</div><div class="empty" style="padding:18px 0">No matching footage for “${esc(f.find_query)}”</div></div>` : "")}
         <div class="block"><div class="moments-header">
-          <div class="sec">MOMENTS · ${f.moments.length}${f.scanned && f.moments.some((m) => m.clip_score == null) ? " · Run AI: Score & Find Clips to review the candidates" : ""}</div>
-          ${f.moments.length ? `<select id="moment-sort" class="cc-select" aria-label="Sort moments">
+          <div class="sec">MOMENTS · ${f.moments.filter((m) => m.kind !== "found").length}${f.scanned && f.moments.some((m) => m.kind !== "found" && m.clip_score == null) ? " · Run AI: Score & Find Clips to review the candidates" : ""}</div>
+          ${f.moments.some((m) => m.kind !== "found") ? `<select id="moment-sort" class="cc-select" aria-label="Sort moments">
             <option value="time"${S.momentSort === "time" ? " selected" : ""}>Chronological</option>
             <option value="score"${S.momentSort === "score" ? " selected" : ""}>Score: high to low</option>
           </select>` : ""}</div>
-          ${f.scanned ? `<div class="moments">${momentCards(f.moments)}</div>` : `<div class="empty" style="padding:40px 0">scan it to find the moments worth clipping</div>`}</div>
+          ${f.scanned ? `<div class="moments" id="scored-moments">${momentCards(f.moments.filter((m) => m.kind !== "found"))}</div>` : `<div class="empty" style="padding:40px 0">scan it to find the moments worth clipping, or describe the clip above</div>`}</div>
       </div>
     </div></div>`;
 }
@@ -617,6 +657,7 @@ function playSound(path) {
 }
 
 // --- clips player: hand flags (work/flags/<stem>.json) for the agent / cuts ---
+const CC_PRESETS = ["", "natural", "punchy", "warm", "crisp", "ultra"];
 
 // tlWindow: the time range the timeline bar currently represents -- the whole recording, or (once
 // zoomed) just the selected flag's range, so dragging a sound onto a few seconds is actually precise.
@@ -649,7 +690,7 @@ let flagSaveT;
 function saveFlags() {
   clearTimeout(flagSaveT);
   const key = S.open?.key;
-  const body = JSON.stringify(S.flags.map((f) => ({ t: +f.t.toFixed(2), end: f.end == null ? null : +f.end.toFixed(2), note: f.note || "", preset: f.preset || "" })));
+  const body = JSON.stringify(S.flags.map((f) => ({ t: +f.t.toFixed(2), end: f.end == null ? null : +f.end.toFixed(2), note: f.note || "", preset: f.preset || "", size: +f.size || 0 })));
   flagSaveT = setTimeout(() => act({ do: "flags", key, text: body }), 300);
 }
 function renderFlags() {
@@ -666,6 +707,12 @@ function renderFlags() {
          <div class="flag-row">
            <button class="btn tiny" data-seek="${f.t}" data-seek-end="${f.end ?? ""}" data-sel="${i}">⚑ F${i + 1} · ${hms(f.t)}${f.end != null ? ` → ${hms(f.end)}` : ""}</button>
            <input class="flag-note" data-note="${i}" value="${esc(f.note || "")}" placeholder="note for the agent" maxlength="300">
+           <select class="cc-select" data-presetsel="${i}" title="color-correction preset">
+             ${CC_PRESETS.map((p) => `<option value="${p}"${f.preset === p ? " selected" : ""}>${p || "no cc"}</option>`).join("")}
+           </select>
+           <select class="cc-select" data-sizesel="${i}" title="caption font size in pixels. default uses memes.size in config.yaml">
+             ${[0, 48, 64, 80, 96, 120].map((n) => `<option value="${n}"${(+f.size || 0) === n ? " selected" : ""}>${n ? n : "font"}</option>`).join("")}
+           </select>
            <button class="btn tiny primary" data-makememe="${i}">ADD CLIP TO EDIT</button>
            <button class="btn tiny danger" data-unflag="${i}" title="delete flag">✕</button>
          </div>
@@ -678,7 +725,9 @@ function addFlag() {
   if (!v) return;
   const t = v.currentTime;
   const note = $("#fnote").value.trim();
-  S.flags.push({ t, end: null, note });
+  const preset = $("#fpreset")?.value || "";
+  const size = +($("#fsize")?.value || 0);
+  S.flags.push({ t, end: null, note, preset, size });
   S.flags.sort((a, b) => a.t - b.t);
   S.flagSel = S.flags.findIndex((f) => f.t === t);
   $("#fnote").value = "";
@@ -743,6 +792,10 @@ function wirePlayer() {
   $("#ov-flags").addEventListener("change", (e) => {
     const i = e.target.dataset.note;
     if (i != null && S.flags[i]) (S.flags[i].note = e.target.value.trim()), saveFlags();
+    const pi = e.target.dataset.presetsel;
+    if (pi != null && S.flags[pi]) (S.flags[pi].preset = e.target.value), saveFlags();
+    const si = e.target.dataset.sizesel;
+    if (si != null && S.flags[si]) (S.flags[si].size = +e.target.value || 0), saveFlags();
   });
   renderFlags();
 }
@@ -871,6 +924,7 @@ function memePanel(id) {
         <div class="block" id="ov-log"></div>
       </div>
       <div>
+        ${m.score != null ? `<div class="block"><div class="sec">RUBRIC ${m.score}/100</div><p class="moment-score-reason">Kept so this clip's views can be compared with the score. It is not part of the caption.</p></div>` : ""}
         ${m.status !== "posted" ? `<div class="block">
           <label class="sec" for="meme-revision-notes">AI revision notes</label>
           <textarea id="meme-revision-notes" rows="3" maxlength="4000" style="width:100%" placeholder="e.g. Start two seconds later and add son.png when she falls."></textarea>
@@ -905,7 +959,7 @@ function memePanel(id) {
 }
 
 function postButtons(action, live) {
-  return [["tiktok", "TikTok"], ["youtube", "YouTube"]].map(([platform, label]) =>
+  return [["tiktok", "TikTok"], ["youtube", "YouTube"], ["instagram", "Instagram"]].map(([platform, label]) =>
     `<button class="btn publish" data-do="${action}" data-platform="${platform}" ${live ? "disabled" : ""}>▶ Post on ${label}</button>`
   ).join("");
 }
@@ -923,7 +977,7 @@ function renderOverlayLive() {
   const playing = $("#overlay video");
   // don't yank a playing video: rebuild on a later poll, but still refresh the actions, status and log below
   if (sig !== S.open.sig && !(playing && !playing.paused)) { // e.g. a draft wrote the script, or a render finished: rebuild, keep typed text
-    const typed = [...$("#overlay").querySelectorAll("textarea, #fnote")].map((t) => [t.id, t.value, t === document.activeElement, t.defaultValue]);
+    const typed = [...$("#overlay").querySelectorAll("textarea, #fnote, #findq, #clip-floor")].map((t) => [t.id, t.value, t === document.activeElement, t.defaultValue]);
     const vid = playing;
     S.open.sig = sig;
     const at = vid ? [vid.currentTime, vid.getAttribute("src")] : null;
@@ -961,9 +1015,12 @@ function renderOverlayLive() {
     if (!f) return;
     status = f.scanned ? "scanned" : "unscanned";
     actions = [
-      !f.scanned && `<button class="btn primary" data-do="scan" ${live ? "disabled" : ""}>◎ SCAN FOR MOMENTS</button>`,
+      `<button class="btn primary" data-find ${live ? "disabled" : ""}>⌕ FIND THIS CLIP</button>`,
+      !f.scanned && `<button class="btn" data-do="scan" ${live ? "disabled" : ""}>◎ SCAN FOR MOMENTS</button>`,
       f.flags.length > 0 && `<button class="btn primary" data-do="automemes-flags" ${live ? "disabled" : ""}>✦ AI: CLIP MY ${f.flags.length} FLAG${f.flags.length > 1 ? "S" : ""}</button>`,
-      f.scanned && `<button class="btn ${f.flags.length ? "" : "primary"}" data-do="automemes" ${live ? "disabled" : ""}>✦ AI: SCORE &amp; FIND CLIPS</button>`,
+      f.scanned && `<button class="btn ${f.flags.length ? "" : "primary"}" data-do="automemes" title="Draft every saved moment at or above Edit at score. 0 keeps the low scores too." ${live ? "disabled" : ""}>✦ AI: SCORE &amp; FIND CLIPS</button>`,
+      f.flags.length > 0 && `<button class="btn" data-do="cuts-flags" title="raw clips land in cuts/ for Palmier Pro" ${live ? "disabled" : ""}>✂ CUT MY FLAGS</button>`,
+      f.scanned && `<button class="btn" data-do="cuts" title="raw clips land in cuts/ for Palmier Pro" ${live ? "disabled" : ""}>✂ CUT RAW CLIPS</button>`,
       `<button class="btn" data-reveal="${esc(f.file)}">⌕ REVEAL</button>`,
     ];
   } else if (type === "meme") {
@@ -1055,6 +1112,14 @@ document.addEventListener("drop", (e) => {
 });
 
 document.addEventListener("input", (e) => {
+  if (e.target.id === "clip-floor") {
+    S.clipFloor = e.target.value;
+    store.set("clipFloor", S.clipFloor);
+    const count = $("#clip-floor-count");
+    const footage = S.data?.footage?.find((x) => x.file === S.open?.key);
+    if (count && footage) count.textContent = clipFloorLabel(footage, e.target.value);
+    return;
+  }
   if (e.target.id === "meme-caption") {
     const draft = $("#meme-draft");
     draft.value = setMemeHeaderField(draft.value, "caption", e.target.value);
@@ -1087,12 +1152,20 @@ document.addEventListener("change", (e) => {
   if (!f) return;
   S.momentSort = e.target.value;
   store.set("momentSort", S.momentSort);
-  $("#overlay .moments").innerHTML = momentCards(f.moments);
+  const scored = $("#scored-moments");
+  if (scored) scored.innerHTML = momentCards(f.moments.filter((m) => m.kind !== "found"));
 });
 
 document.addEventListener("click", async (e) => {
   const play = e.target.closest("[data-playsound]");
   if (play) return playSound(play.dataset.playsound);
+  const find = e.target.closest("[data-find]");
+  if (find) {
+    if (find.disabled) return;
+    const q = $("#findq")?.value.trim() || "";
+    if (!q) return $("#findq")?.focus();
+    return void act({ do: "find-clips", key: S.open.key, text: q });
+  }
   const moment = e.target.closest("[data-moment-start]");
   if (moment) return void act({ do: "meme-make", key: S.open.key, text: JSON.stringify({
     t: +moment.dataset.momentStart, end: +moment.dataset.momentEnd,
@@ -1175,7 +1248,7 @@ document.addEventListener("click", async (e) => {
     }) };
     if (params.do !== "cc-preview") return void act(params);
     const preview = $("#meme-color-preview");
-    if (!values.cc) return toast("Set cc: natural, punchy, warm, or crisp in the draft first", true);
+    if (!values.cc) return toast("Set cc: natural, punchy, warm, crisp, or ultra in the draft first", true);
     preview.textContent = "Preparing color preview…";
     try {
       const response = await fetch("/api/act", {
@@ -1198,7 +1271,7 @@ document.addEventListener("click", async (e) => {
     if (!f) return;
     const key = S.open?.key || "";
     SFX.play("shoot");
-    return void act({ do: "meme-make", key, text: JSON.stringify({ t: f.t, end: f.end, note: f.note, preset: f.preset }) });
+    return void act({ do: "meme-make", key, text: JSON.stringify({ t: f.t, end: f.end, note: f.note, preset: f.preset, size: +f.size || 0 }) });
   }
   if (e.target.closest("[data-flag]")) return addFlag();
   if (e.target.closest("[data-flagend]")) return setFlagEnd();
@@ -1291,6 +1364,12 @@ document.addEventListener("click", async (e) => {
     if (draft.value !== saved && !await act({ do: "meme-save", key, text: draft.value })) return;
   }
   if (t.dataset.platform) return act({ do: t.dataset.do, key, platform: t.dataset.platform });
+  if (t.dataset.do === "automemes") {
+    const raw = $("#clip-floor")?.value ?? S.clipFloor;
+    const minScore = Number(raw);
+    if (!Number.isInteger(minScore) || minScore < 0 || minScore > 100) return toast("Score floor must be a whole number from 0 to 100", true);
+    return act({ do: "automemes", key, min_score: minScore });
+  }
   if (t.dataset.do) return act({ do: t.dataset.do, key: t.dataset.do === "memes" ? "" : key });
   if (t.dataset.arm) {
     if (S.armed !== t.dataset.arm) {
@@ -1349,6 +1428,10 @@ document.addEventListener("keydown", (e) => {
     return btn?.click();
   }
   if (e.key === "Enter" && document.activeElement?.id === "fnote") return e.preventDefault(), addFlag();
+  if (e.key === "Enter" && document.activeElement?.id === "findq") {
+    e.preventDefault();
+    return $("[data-find]")?.click();
+  }
   if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && S.open?.type === "footage" && playerKey(e)) return;
   if (typing || e.metaKey || e.ctrlKey || e.altKey || S.open) return;
   if (e.key === "/") {

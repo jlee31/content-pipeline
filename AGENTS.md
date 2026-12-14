@@ -11,6 +11,15 @@ serves "does the viewer keep watching?" but the two formats earn that differentl
   in the first second. There's no narrative patience to spend; it's eye-catching, funny, or a clean failure
   (crash, ragdoll, fail) and nothing else. If it needs setup to land, it's the wrong clip.
 
+  ## Definition of done
+- Run `go test ./...` in desk/ and `.venv/bin/pytest -q` yourself; paste the real output, never a summary count.
+- Any JSON written to work/ must have a test that feeds real Python output through Go's reader. No hand-typed fixtures for cross-layer data.
+- New folder under work/ that the UI displays? Add it to the /file/ allowlist in server.go.
+- Before saying done: change one line the feature depends on, confirm a test goes red, revert.
+- UI changes need the verifier's marked-up screenshot from the running app.
+- List what the tests do NOT cover.
+- A Cursor stop hook (`.cursor/hooks/verify-on-stop.py`) reruns both test suites when an agent finishes and sends it back if they fail.
+
 ## Commits
 
 Prefer many small, meaningful Git commits over a few large commits. Keep each commit focused on one reviewable change.
@@ -115,7 +124,9 @@ When the user adds OBS recordings to `content/gta/recordings/` (or Replay Buffer
    frame sheets from scan signals, visual activity across the timeline, notebook candidates and hand flags.
    The vision reviewer applies `docs/guides/SCORING.md`. The scan JSON stores the five criterion scores and
    reasons in `rubric_reviews`. Its `moments` list contains scores of 55+ and confirmed must-flag events.
-   Automatic edits start at 70. Raw signal values only suggest footage to inspect.
+   Automatic edits start at `memes.min_score` (default 70). `--min-score 0`, or Storydesk's Edit at score
+   field, drafts every saved moment and writes `score:` on the meme file so posted performance can be
+   compared with the rubric. Raw signal values only suggest footage to inspect.
 2. Look at every sheet (Read the .jpg). Keep only moments with a clear payoff: crash, ragdoll, explosion,
    near miss, police chaos, NPC doing something dumb, a stunt landing.
    Skip: steady driving with no incident, a menu/loading screen, a near miss so minor nothing visibly
@@ -145,6 +156,7 @@ zoom: 1.25                # fit only, 1-1.5: bigger gameplay, crops the sides
 speed: 1                  # 0.5-2; 0.5 for a slow-mo payoff clip
 audio: game               # game (default) | music | both
 title: <post text; defaults to the caption>
+score: 78                 # rubric score for this moment; kept for comparison, never read aloud or posted
 ---
 1.5 | WAIT FOR IT         # optional punchline text at 1.5s (output time), shown 2s
 9-11 | NAILED IT          # or a start-end range
@@ -168,12 +180,7 @@ sharpened after the final resize). The Sound Effects picker adds cues from `asse
 seconds relative to the output clip. Render from Memes, then watch and publish the video from Review.
 Old flag presets and sound cues still carry over when their range is added to Memes.
 
-**Captions:** a relatable setup the clip "answers", lowercase, under ~15 words. Formats that work:
-"me when…", "POV: …", "when the … says …", "nobody: / me: …", "my … after …". The joke is the
-contrast between the caption and the gameplay; never just describe what happens. Write 5, pick the best.
-Beats: at most 2, 1-3 words, ALL CAPS, timed right before or on the payoff ("WAIT FOR IT", "BRO", "NAH").
-Several memes can use the same moment with different captions; give each its own file.
-No real people's names, no slurs, nothing about real tragedies.
+**Captions:** read `docs/guides/CAPTIONS.md` and pick one format the frames support. Set `format:` to that slug. Drop the clip when none of the formats fits. Several memes can use the same moment when they are different formats; give each its own file. Beats: at most 2, 1-3 words, ALL CAPS, timed on the payoff that format is about. No real people's names, no slurs, nothing about real tragedies.
 
 ## Commands
 
@@ -202,19 +209,33 @@ No real people's names, no slurs, nothing about real tragedies.
 - `.venv/bin/python -m storypipe make --text content/reddit/scripts/<file>.md`: one script
 - Single stages: `script|voice|bg|captions|card|render <id>` (ids are in `work/`); `bg <id>` re-rolls footage/music
 - `scan [file|folder] [--force]`: find moments in recordings; `peek <file> <start> <end>`: one frame sheet
+- `find <recording> --notes "..."`: search that recording for a described moment (Storydesk: FIND THIS CLIP). The description is text, including a leading dash. A long activity stays one range. The same description on an unchanged file reuses the last result; `--force` searches again. When the OpenRouter switch is a text-only model, frame search uses `agents.openrouter.vision`.
 - `memes`: render all new memes; `meme content/gta/memes/<name>.md`: one
-- `automemes <recording>`: a headless agent does steps 2-5 of "GTA 6 clips" for one scanned recording (reads the
-  sheets, peeks, writes `content/gta/memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. Storydesk uses
-  `--drafts-only` to hand the selected clips to the Memes column for editing.
+- `winners`: rank recent GTA-clip Shorts against each account's own median and write
+  `assets/trending/briefs/<date>.md`. Accounts to reuse live in `assets/trending/accounts.md`.
+  TikTok has no Research API here, so a missing source is skipped instead of inventing counts.
+- `automemes <recording> [--min-score N]`: a headless agent does steps 2-5 of "GTA 6 clips" for one scanned recording (reads the
+  sheets, peeks, writes `content/gta/memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. N is the rubric
+  floor (default `memes.min_score`, 70). `0` drafts every saved moment, low scores included, and stamps `score:` on
+  each file. Storydesk uses `--drafts-only` to hand the selected clips to the Memes column for editing.
+- `finish-memes [recording]`: a headless agent captions, trims to 8-20s, and adds one sound and one reaction
+  on every caption-less draft (or only that recording's). It does not render. Run `memes` after to move them to review.
 - `cuts [file|folder]`: raw 16:9 clip (30s initially, source quality) of every scanned moment -> `output/cuts/<stem>/`,
   for the user to edit in Palmier Pro
 - `posted <id ...>` | `posted all`: user uploaded these: deletes their `output/review/` files and adds the ids to
   `posted.txt` so `batch`/`memes` never re-render them. Tell the user to use this instead of deleting review files.
 - `schedule`: gives every `rendered` story (fetch-scored stories already filtered by `auto.min_score`) a
   spaced YouTube `publishAt` slot, capped at `publish.daily_cap`/day (default 10, window `publish.window`).
-  Safe to re-run; never exceeds the cap or double-books a slot. TikTok stays fully manual
-  (`upload <id> --tt`) and `output/review/` files are never touched, so the video is still there to TikTok-upload
-  by hand. Cron it roughly daily to keep pushing newly rendered stories into the queue.
+  Safe to re-run; never exceeds the cap or double-books a slot. Only YouTube has API scheduling; TikTok and
+  Instagram publish immediately, so `schedule` leaves them alone and `output/review/` files are untouched —
+  post those by hand (`upload <id> --tt` / `--ig`). Cron it roughly daily to keep pushing newly rendered stories
+  into the queue.
+- `upload <id ...> [--yt|--tt|--ig] [--at ISO8601]`: post `output/review/<id>.mp4` to YouTube, TikTok and/or
+  Instagram (no flag = YouTube + TikTok, both private; Instagram is public-only, so `--ig` is required for it)
+  with the `<id>.txt` caption, record in `work/published.json`, mark posted.
+  One-time setup per platform in README. Instagram needs `cloudflared` (`brew install cloudflared`) — it serves
+  the mp4 over a temporary Cloudflare tunnel because Instagram pulls the video from a public URL. TikTok's
+  `mode: direct` posts to the account at `publish.tiktok.privacy` (unaudited apps only allow `SELF_ONLY`).
 - Tests: `.venv/bin/python -m pytest -q tests`
 
 ## Layout

@@ -45,8 +45,8 @@ MEMES_PROMPT = """Do AGENTS.md's "GTA 6 clips" workflow, steps 2-5, for ONE reco
 1. Read every sheet you were pointed to (flags have none yet: peek them). Keep only moments with a clear payoff (crash, ragdoll, explosion, near miss, police chaos,
    NPC doing something dumb, stunt landing). Skip plain driving, menus and loading screens.
 2. Tighten each keeper with `.venv/bin/python -m storypipe peek "{video}" <start> <end>` and read the sheet.
-3. Write content/gta/memes/<short-name>.md per AGENTS.md (caption rules, 8-20 seconds, at most 2 beats). Don't overwrite
-   an existing content/gta/memes/ file; pick another name. Several captions on one moment are fine (own files).
+3. Read docs/guides/CAPTIONS.md. Write content/gta/memes/<short-name>.md per AGENTS.md. Set format: to the one format the frames support. Drop the clip when none fits. 8-20 seconds, at most 2 beats. Don't overwrite
+   an existing content/gta/memes/ file; pick another name. Several formats on one moment are fine (own files).
 4. Render them: `.venv/bin/python -m storypipe memes`
 Never edit content/reddit/stories/, content/reddit/scripts/ or config.yaml.
 
@@ -82,10 +82,304 @@ def save_clip_scores(scan_file, transcript):
     temp.replace(scan_file)
 
 
-def memes(cfg, video, use=None, only_flags=False, *, drafts_only=False):
-    """`automemes <recording> [--flags]`: a headless agent picks the funny moments of one recording (scanned
-    and/or flagged by hand in Storydesk) and writes + renders memes for them. --flags: only the flagged ones.
-    Transcript: work/agent/memes-<stem>.log."""
+def edit_floor(cfg, override):
+    """Rubric score at or above which a saved moment is drafted. 0 keeps every saved moment."""
+    raw = (cfg.get("memes") or {}).get("min_score", 70) if override is None else override
+    if isinstance(raw, bool) or isinstance(raw, float):
+        raise SystemExit(f"min score must be a whole number from 0 to 100, got {raw!r}")
+    try:
+        score = int(raw)
+    except (TypeError, ValueError):
+        raise SystemExit(f"min score must be a whole number from 0 to 100, got {raw!r}")
+    if not 0 <= score <= 100:
+        raise SystemExit(f"min score must be a whole number from 0 to 100, got {raw!r}")
+    return score
+
+
+def same_recording(clip, video):
+    clip, video = Path(clip), Path(video)
+    if clip.exists() and video.exists():
+        return clip.resolve() == video.resolve()
+    return clip.name == video.name
+
+
+def moment_for(start, moments):
+    scored = [m for m in moments if m.get("clip_score") is not None and "start" in m and "end" in m]
+    inside = [m for m in scored if m["start"] - 1 <= start <= m["end"] + 1]
+    pool = inside or [m for m in scored if abs(m.get("peak", m["start"]) - start) <= 45]
+    if not pool:
+        return None
+    return min(pool, key=lambda m: abs(m.get("peak", m["start"]) - start))
+
+
+def set_score_line(text, score):
+    head, sep, body = text.partition("\n---")
+    lines, found = [], False
+    for line in head.splitlines():
+        key, _, _ = line.partition(":")
+        if key.strip().lower() == "score":
+            if not found:
+                lines.append(f"score: {score}")
+                found = True
+            continue
+        lines.append(line)
+    if not found:
+        lines.append(f"score: {score}")
+    updated = "\n".join(lines) + (sep + body if sep else "")
+    return updated if updated.endswith("\n") else updated + "\n"
+
+
+def stamp_scores(memes_dir, video, moments):
+    """Write each draft's rubric score from the moment it came from, so a later post can be compared with it."""
+    if not memes_dir or not moments:
+        return 0
+    from storypipe.meme import seconds as clock_seconds
+    folder = Path(memes_dir)
+    if not folder.is_dir():
+        return 0
+    stamped = 0
+    for path in folder.glob("*.md"):
+        text = path.read_text()
+        head = text.split("\n---", 1)[0]
+        fields = {}
+        for line in head.splitlines():
+            key, _, value = line.partition(":")
+            fields[key.strip().lower()] = value.split("  #")[0].strip()
+        if "clip" not in fields or "start" not in fields or not same_recording(fields["clip"], video):
+            continue
+        try:
+            start = clock_seconds(fields["start"])
+        except ValueError:
+            continue
+        moment = moment_for(start, moments)
+        if moment is None:
+            continue
+        current = text if text.endswith("\n") else text + "\n"
+        updated = set_score_line(current, int(moment["clip_score"]))
+        if updated != current:
+            path.write_text(updated)
+            stamped += 1
+    return stamped
+
+
+def score_list(floor, automatic):
+    lines = "\n".join(
+        f"- peak {m['peak']} score {int(m['clip_score'])}: {m.get('clip_reason') or 'no reason recorded'}"
+        for m in automatic
+    ) or "- none"
+    return f"""
+The editing floor for this run is {floor}. Write one meme for every peak listed below, including low scores.
+Do not skip a listed peak because the payoff looks weak or the score is under 70. A low score is data:
+put `score: <n>` in the file header and keep that number out of the caption and the title.
+Skip overlapping repeats of the same peak. Moments below the floor stay for manual review.
+Also honor explicit hand flags listed above.
+{lines}
+"""
+
+
+_DRAFT_BLOCK = re.compile(r'<meme-draft\s+path="([^"]+)">\r?\n(.*?)\r?\n</meme-draft>', re.S)
+_SOUND_EXT = {".mp3", ".wav", ".m4a", ".ogg"}
+_REACTION_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+
+
+def effect_library():
+    """Filenames Storydesk can drop on a meme: loose files in the sound and reaction folders."""
+    sounds = sorted({p.name for directory in ("assets/soundeffects", "assets/trending")
+                     for p in (ROOT / directory).glob("*") if p.suffix.lower() in _SOUND_EXT})
+    photos = sorted(p.name for p in (ROOT / "content/gta/memes/reactions").glob("*")
+                    if p.suffix.lower() in _REACTION_EXT)
+    return sounds, photos
+
+
+def _header_fields(text):
+    fields = {}
+    for line in text.split("\n---", 1)[0].splitlines():
+        key, _, value = line.partition(":")
+        if key.strip():
+            fields[key.strip().lower()] = value.split("  #")[0].strip()
+    return fields
+
+
+def unfinished_drafts(cfg, video=None):
+    """Caption-less meme files. With a recording, only drafts cut from that file."""
+    from storypipe.meme import is_draft
+
+    folder = Path(cfg["memes_dir"])
+    if not folder.is_dir():
+        return []
+    found = []
+    for path in folder.glob("*.md"):
+        if not is_draft(path):
+            continue
+        fields = _header_fields(path.read_text())
+        if video is not None and not same_recording(fields.get("clip", ""), video):
+            continue
+        found.append(path)
+    return sorted(found, key=lambda p: (-int(_header_fields(p.read_text()).get("score") or 0), p.name))
+
+
+def _moment_note(cfg, clip, start):
+    stem = Path(clip).stem
+    scan_file = cfg["work_dir"] / "scan" / f"{stem}.json"
+    data = read_json(scan_file) if scan_file.is_file() else {}
+    moment = moment_for(start, data.get("moments") or [])
+    if moment is None:
+        return "no scan note", ""
+    return moment.get("clip_reason") or "no reason recorded", moment.get("editing") or ""
+
+
+def finish_prompt(items, sounds, photos):
+    blocks = []
+    for path, text, reason, editing in items:
+        blocks.append(f"### {path}\nPayoff: {reason}\nEditing note: {editing or 'tighten around the payoff'}\n{text.rstrip()}")
+    return f"""Finish each meme draft below. Keep the clip path and the score line exactly as they are.
+Move start and end closer to the payoff so the clip is 8-20 seconds. Stay inside the draft's current start and end.
+Write a lowercase caption under 15 words. The caption is the joke the clip answers, not a description of the footage.
+One or two emojis only when they sell the joke. Do not describe nudity or name a real person.
+Add one `time | sfx: filename` line and one `time | reaction: filename` line. Time is seconds after the new start,
+on the payoff. Leave speed unset. At most one ALL CAPS beat of 1-3 words, or none.
+Use only these sounds: {', '.join(sounds) or 'none'}
+Use only these reactions: {', '.join(photos) or 'none'}
+Do not render anything. Return one block per file and nothing else:
+<meme-draft path="the path shown below">
+the full markdown file
+</meme-draft>
+
+{chr(10).join(blocks)}
+"""
+
+
+def apply_finished_draft(path, revised, original):
+    """Check one agent draft and return the text to save. Raises ValueError when it should be left alone."""
+    from storypipe.meme import parse, seconds as clock_seconds
+
+    before = _header_fields(original)
+    if before.get("score", "") != "":
+        revised = set_score_line(revised if revised.endswith("\n") else revised + "\n", int(before["score"]))
+    if not revised.endswith("\n"):
+        revised += "\n"
+    with NamedTemporaryFile("w", dir=path.parent, suffix=".tmp", delete=False) as temp:
+        temp.write(revised)
+        candidate = Path(temp.name)
+    try:
+        try:
+            meme = parse(candidate)
+        except (SystemExit, ValueError) as exc:
+            raise ValueError(str(exc)) from exc
+        after = _header_fields(revised)
+        if after.get("clip") != before.get("clip"):
+            raise ValueError("clip path changed")
+        if before.get("score") and after.get("score") != before.get("score"):
+            raise ValueError("score changed")
+        if not meme["caption"].strip():
+            raise ValueError("caption is empty")
+        start, end = clock_seconds(before["start"]), clock_seconds(before["end"])
+        if meme["start"] < start - 0.05 or meme["end"] > end + 0.05 or meme["end"] <= meme["start"]:
+            raise ValueError("trim left the original window")
+        if not 8 <= meme["duration"] <= 20:
+            raise ValueError(f"duration {meme['duration']:.1f}s is outside 8-20s")
+        if len(meme["sfx"]) != 1 or len(meme["reactions"]) != 1 or len(meme["beats"]) > 1:
+            raise ValueError("needs one sound and one reaction")
+        for t, _ in meme["sfx"]:
+            if t < 0 or t >= meme["duration"]:
+                raise ValueError("sound is outside the clip")
+        for t, stop, _ in meme["reactions"]:
+            if t < 0 or t >= meme["duration"] or stop <= t:
+                raise ValueError("reaction is outside the clip")
+        return revised
+    finally:
+        candidate.unlink(missing_ok=True)
+
+
+def _save_finished(path, revised, original_bytes):
+    if not path.exists() or path.read_bytes() != original_bytes:
+        raise ValueError("draft changed during editing")
+    with NamedTemporaryFile("w", dir=path.parent, suffix=".tmp", delete=False) as temp:
+        temp.write(revised)
+        candidate = Path(temp.name)
+    try:
+        candidate.chmod(path.stat().st_mode & 0o777)
+        candidate.replace(path)
+    finally:
+        candidate.unlink(missing_ok=True)
+
+
+def _finish_batch(cfg, batch, sounds, photos, use, timeout):
+    """Ask the agent to finish one batch. Returns (saved stems, paths still unfinished)."""
+    items = []
+    for path in batch:
+        text = path.read_text()
+        fields = _header_fields(text)
+        from storypipe.meme import seconds as clock_seconds
+        try:
+            start = clock_seconds(fields["start"])
+        except (ValueError, KeyError):
+            start = 0
+        reason, editing = _moment_note(cfg, fields.get("clip", path.stem), start)
+        rel = path.resolve().relative_to(ROOT) if path.resolve().is_relative_to(ROOT) else path
+        items.append((rel.as_posix(), text, reason, editing))
+    result = llm.run(cfg, "automemes", finish_prompt(items, sounds, photos), use,
+                     ("Read",), ("Edit(**)", "Write(**)", "WebSearch", "WebFetch"), read_only=True, timeout=timeout)
+    if result.returncode:
+        print(f"  batch failed ({result.returncode})", flush=True)
+        return [], list(batch)
+    saved, left = [], []
+    returned = {Path(name).name: body for name, body in _DRAFT_BLOCK.findall(result.stdout or "")}
+    for path in batch:
+        body = returned.get(path.name)
+        if body is None:
+            left.append(path)
+            print(f"  MISSING {path.stem}", flush=True)
+            continue
+        original = path.read_bytes()
+        try:
+            revised = apply_finished_draft(path, body.strip() + "\n", original.decode())
+            _save_finished(path, revised, original)
+        except ValueError as exc:
+            left.append(path)
+            print(f"  SKIP {path.stem}: {exc}", flush=True)
+            continue
+        saved.append(path.stem)
+        print(f"  OK {path.stem}", flush=True)
+    return saved, left
+
+
+def finish_memes(cfg, video=None, use=None, batch_size=5):
+    """Fill caption, trim, one sound, and one reaction on caption-less drafts, then leave rendering to `memes`."""
+    from storypipe.meme import is_draft
+
+    target = Path(video) if video else None
+    todo = [p for p in unfinished_drafts(cfg, target) if is_draft(p)]
+    if not todo:
+        print("finish-memes: no caption-less drafts")
+        return []
+    sounds, photos = effect_library()
+    print(f"finish-memes: {len(todo)} drafts, {len(sounds)} sounds, {len(photos)} reactions, "
+          f"via {llm.label(cfg, 'automemes', use)}", flush=True)
+    timeout = 60 * float((cfg.get("auto") or {}).get("timeout_min", 10))
+    pending, saved = todo, []
+    for attempt in (1, 2):
+        if not pending:
+            break
+        if attempt == 2:
+            print(f"finish-memes: retrying {len(pending)}", flush=True)
+        still = []
+        for i in range(0, len(pending), batch_size):
+            batch = pending[i:i + batch_size]
+            print(f"\n[{i + 1}-{i + len(batch)}/{len(pending)}] editing", flush=True)
+            done, left = _finish_batch(cfg, batch, sounds, photos, use, timeout)
+            saved.extend(done)
+            still.extend(left)
+        pending = still
+    summary = [f"  ok   {stem}" for stem in saved]
+    summary += [f"  SKIP {path.stem}" for path in pending]
+    print("\nfinish-memes done:\n" + "\n".join(summary))
+    return summary
+
+
+def memes(cfg, video, use=None, only_flags=False, *, drafts_only=False, min_score=None):
+    """`automemes <recording> [--flags] [--min-score N]`: a headless agent writes memes for saved moments at or
+    above the score floor (default 70). --flags: only the flagged ones. Transcript: work/agent/memes-<stem>.log."""
     from pathlib import Path
     from storypipe import flags as flagmod
     trending.remind_if_stale()
@@ -118,28 +412,26 @@ def memes(cfg, video, use=None, only_flags=False, *, drafts_only=False):
 Confirm the payoff using the frame sheets and storypipe peek. Save each automatic draft at its reviewed
 30-second initial range. For point flags locate the event in the surrounding footage before setting the 30-second range.
 Keep explicit hand-selected ranges. Leave final trimming to the editor.
-Save the selected ranges as new content/gta/memes/<name>.md drafts with clip, start, end, and an empty caption field.
+Save the selected ranges as new content/gta/memes/<name>.md drafts with clip, start, end, score, and an empty caption field.
 Leave captions, effects, and rendering for Storydesk. Never overwrite drafts or modify output/review/.
 Report RESULT: <name> <seconds>s for each draft or SKIPPED: <reason>."""
         deny += ["Edit(output/review/**)", *(
             f"Bash(.venv/bin/python -m storypipe {command}:*)"
             for command in ("meme", "memes", "render", "batch", "make")
         )]
+    floor = edit_floor(cfg, min_score)
+    scored_moments = []
     if scanned and not only_flags:
         from storypipe.clip_review import review
         from storypipe.scan import scan
 
         reviewed = review(cfg, video, scan(cfg, video), use)
-        automatic = [m for m in reviewed["moments"] if m["clip_score"] >= 70]
+        scored_moments = reviewed["moments"]
+        automatic = [m for m in scored_moments if m["clip_score"] >= floor]
         if not automatic and not marked:
-            print("SKIPPED: No reviewed clips reached editing priority.")
-            return [("SKIPPED", "No reviewed clips reached editing priority.")]
-        allowed_peaks = ", ".join(str(m["peak"]) for m in automatic) or "none"
-        prompt += f"""
-Only these SCORING.md-reviewed peaks qualify for automatic editing: {allowed_peaks}.
-Use work/scan/{video.stem}.json moments for the ranges and clip_reason. Skip overlapping repeats.
-Other moments are for manual review. Also honor explicit hand flags listed above.
-"""
+            print(f"SKIPPED: No reviewed clips scored {floor} or higher.")
+            return [("SKIPPED", f"No reviewed clips scored {floor} or higher.")]
+        prompt += score_list(floor, automatic)
         deny.append(f"Edit({scan_file})")
     cmd, env, cli = llm.launch(cfg, "automemes", prompt, use, ALLOWED, DENIED, deny)
     print(f"automemes: {llm.label(cfg, 'automemes', use)} is reading the moments of {video.name} "
@@ -156,6 +448,7 @@ Other moments are for manual review. Also honor explicit hand flags listed above
     if proc.returncode:
         raise SystemExit(f"Clip scout exited with status {proc.returncode}. See {shown}.")
     transcript = log.read_text()
+    stamp_scores(cfg.get("memes_dir"), video, scored_moments)
     results = parse_results(transcript)
     for kind, rest in results:
         print(f"  {kind}: {rest}", flush=True)

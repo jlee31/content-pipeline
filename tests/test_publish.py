@@ -38,11 +38,13 @@ def test_run_records_results_and_marks_posted(tmp_path, monkeypatch):
     cfg["work_dir"].mkdir()
     monkeypatch.setattr(publish, "upload_youtube", lambda c, i, at=None: {"id": "y1", "url": "https://youtu.be/y1"})
     monkeypatch.setattr(publish, "upload_tiktok", lambda c, i: {"publish_id": "t1", "status": "SEND_TO_USER_INBOX"})
+    monkeypatch.setattr(publish, "upload_instagram", lambda c, i, g=None: {"id": "i1", "url": "https://instagram.com/reel/i1"})
 
     out = publish.run(cfg, ["vid", "missing"])
     log = json.loads((cfg["work_dir"] / "published.json").read_text())
     assert log["vid"]["youtube"]["url"] == "https://youtu.be/y1"
     assert log["vid"]["tiktok"]["status"] == "SEND_TO_USER_INBOX"
+    assert log["vid"]["instagram"]["url"] == "https://instagram.com/reel/i1"
     assert "vid" in cfg["posted_file"].read_text()
     assert not (cfg["review_dir"] / "vid.mp4").exists()
     assert any("MISSING" in line and "missing" in line for line in out)
@@ -52,6 +54,7 @@ def test_run_keeps_review_when_a_platform_fails(tmp_path, monkeypatch):
     cfg = review(tmp_path, "vid", "Title\n\n#reddit\n")
     cfg["work_dir"].mkdir()
     monkeypatch.setattr(publish, "upload_youtube", lambda c, i, at=None: {"id": "y1", "url": "https://youtu.be/y1"})
+    monkeypatch.setattr(publish, "upload_instagram", lambda c, i, g=None: {"id": "i1", "url": "https://instagram.com/reel/i1"})
 
     def boom(c, i):
         raise SystemExit("TikTok: no token")
@@ -66,7 +69,7 @@ def test_run_keeps_review_when_a_platform_fails(tmp_path, monkeypatch):
     assert "vid" in cfg["posted_file"].read_text()
 
 
-def test_separate_posts_keep_review_until_both_platforms_succeed(tmp_path, monkeypatch):
+def test_separate_posts_keep_review_until_all_platforms_succeed(tmp_path, monkeypatch):
     cfg = review(tmp_path, "vid", "Title\n")
     cfg["work_dir"].mkdir()
     calls = []
@@ -79,17 +82,23 @@ def test_separate_posts_keep_review_until_both_platforms_succeed(tmp_path, monke
         calls.append("tiktok")
         return {"publish_id": "t1"}
 
+    def instagram(cfg, item_id, get_url=None):
+        calls.append("instagram")
+        return {"id": "i1"}
+
     monkeypatch.setattr(publish, "upload_youtube", youtube)
     monkeypatch.setattr(publish, "upload_tiktok", tiktok)
+    monkeypatch.setattr(publish, "upload_instagram", instagram)
 
-    publish.run(cfg, ["vid"], yt=False, keep_review_until_both=True)
-    publish.run(cfg, ["vid"], yt=False, keep_review_until_both=True)
-    assert calls == ["tiktok"]
-    assert (cfg["review_dir"] / "vid.mp4").exists()
+    # storydesk posts one platform per button click, each with keep_review_until_both
+    publish.run(cfg, ["vid"], yt=False, ig=False, keep_review_until_both=True)
+    publish.run(cfg, ["vid"], tt=False, ig=False, keep_review_until_both=True)
+    assert calls == ["tiktok", "youtube"]
+    assert (cfg["review_dir"] / "vid.mp4").exists()  # still waiting on instagram
     assert not cfg["posted_file"].exists()
 
-    publish.run(cfg, ["vid"], tt=False, keep_review_until_both=True)
-    assert calls == ["tiktok", "youtube"]
+    publish.run(cfg, ["vid"], yt=False, tt=False, keep_review_until_both=True)
+    assert calls == ["tiktok", "youtube", "instagram"]
     assert not (cfg["review_dir"] / "vid.mp4").exists()
     assert "vid" in cfg["posted_file"].read_text()
 
@@ -191,6 +200,204 @@ def test_upload_limit_error_is_explained(tmp_path, monkeypatch):
     def refuse(c, i, at=None):
         raise RuntimeError("<HttpError 400 ... 'reason': 'uploadLimitExceeded'}]>")
     monkeypatch.setattr(publish, "upload_youtube", refuse)
-    summary = publish.run(cfg, ["vid"], yt=True, tt=False)
+    summary = publish.run(cfg, ["vid"], yt=True, tt=False, ig=False)
     assert any("FAIL" in l and "daily upload limit" in l for l in summary)
     assert (cfg["review_dir"] / "vid.mp4").exists()
+
+
+# ---- Instagram -------------------------------------------------------------------------------------------
+
+def test_ig_caption_drops_shorts_and_caps_hashtags():
+    meta = {"title": "My wild clip #Shorts", "tags": [f"t{n}" for n in range(40)]}
+    cap = publish.ig_caption(meta)
+    assert "#Shorts" not in cap and cap.startswith("My wild clip ")
+    assert cap.count("#") == 30  # Instagram's per-post hashtag limit
+
+
+class FakeResp:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def json(self):
+        return self.payload
+
+
+class FakeRequests:
+    """Returns canned JSON per URL substring, in call order, recording what was sent."""
+    def __init__(self, by_url):
+        self.by_url, self.calls = by_url, []
+
+    def _match(self, url):
+        for key, payload in self.by_url.items():
+            if key in url:
+                return FakeResp(payload)
+        raise AssertionError(f"unexpected URL {url}")
+
+    def post(self, url, **kw):
+        self.calls.append(("POST", url, kw))
+        return self._match(url)
+
+    def get(self, url, **kw):
+        self.calls.append(("GET", url, kw))
+        return self._match(url)
+
+
+def test_upload_instagram_creates_publishes_and_returns_permalink(tmp_path, monkeypatch):
+    cfg = review(tmp_path, "vid", "A clean crash\n\n#gta6 #fail\n")
+    monkeypatch.setattr(publish, "instagram_creds", lambda: ("TOK", "42"))
+    fake = FakeRequests({"/media_publish": {"id": "MEDIA9"},
+                         "42/media": {"id": "CREATION1", "uri": "https://rupload.facebook.com/ig-api-upload/v22.0/CREATION1"},
+                         "rupload.facebook.com": {"success": True},
+                         "CREATION1": {"status_code": "FINISHED"},
+                         "MEDIA9": {"permalink": "https://www.instagram.com/reel/MEDIA9/"}})
+    monkeypatch.setattr(publish, "requests", fake)
+
+    out = publish.upload_instagram(cfg, "vid")
+    assert out == {"id": "MEDIA9", "url": "https://www.instagram.com/reel/MEDIA9/", "status": "PUBLISH_COMPLETE"}
+    media = next(c for c in fake.calls if c[1].endswith("42/media"))
+    assert media[2]["data"]["media_type"] == "REELS"
+    assert media[2]["data"]["upload_type"] == "resumable"
+    assert "video_url" not in media[2]["data"]
+    uploaded = next(c for c in fake.calls if "rupload.facebook.com" in c[1])
+    assert uploaded[2]["headers"]["Authorization"] == "OAuth TOK"
+    assert uploaded[2]["headers"]["file_size"] == "10"
+
+
+def test_upload_instagram_raises_on_container_error(tmp_path, monkeypatch):
+    import pytest
+    cfg = review(tmp_path, "vid", "Title\n\n#gta6\n")
+    monkeypatch.setattr(publish, "instagram_creds", lambda: ("TOK", "42"))
+    monkeypatch.setattr(publish, "requests", FakeRequests({
+        "42/media": {"id": "C1", "uri": "https://rupload.facebook.com/ig-api-upload/v22.0/C1"},
+        "rupload.facebook.com": {"success": True},
+        "C1": {"status_code": "ERROR", "status": "transcode failed"}}))
+    with pytest.raises(SystemExit, match="ERROR"):
+        publish.upload_instagram(cfg, "vid")
+
+
+def test_instagram_status_signin_and_connected(monkeypatch):
+    monkeypatch.delenv("IG_USER_ID", raising=False)
+    monkeypatch.delenv("IG_ACCESS_TOKEN", raising=False)
+    assert publish.instagram_account_status()["status"] == "signin"
+
+    monkeypatch.setenv("IG_USER_ID", "42")
+    monkeypatch.setenv("IG_ACCESS_TOKEN", "SECRET_TOKEN")
+    monkeypatch.setattr(publish, "requests", FakeRequests({"42": {"username": "his_her_gta6"}}))
+    s = publish.instagram_account_status()
+    assert s["status"] == "connected" and "his_her_gta6" in s["message"]
+    assert "SECRET_TOKEN" not in json.dumps(s)  # never leak the token
+
+    monkeypatch.setattr(publish, "requests", FakeRequests({"42": {"error": {"message": "bad token"}}}))
+    assert publish.instagram_account_status()["status"] == "signin"
+
+
+# ---- TikTok direct ---------------------------------------------------------------------------------------
+
+def with_tiktok_privacy(cfg, privacy):
+    """Pin publish.tiktok.privacy so the test doesn't depend on the live config.yaml value."""
+    pub = cfg.get("publish") or {}
+    return {**cfg, "publish": {**pub, "tiktok": {**(pub.get("tiktok") or {}), "privacy": privacy}}}
+
+
+def test_tiktok_direct_post_info_honors_toggles(tmp_path):
+    cfg = with_tiktok_privacy(review(tmp_path, "vid", "A clean crash\n\n#gta6 #fail\n"), "PUBLIC_TO_EVERYONE")
+    info = {"privacy_level_options": ["PUBLIC_TO_EVERYONE", "SELF_ONLY"],
+            "comment_disabled": True, "duet_disabled": False, "stitch_disabled": True}
+    post = publish._tiktok_direct_post_info(cfg, "vid", info)
+    assert post["privacy_level"] == "PUBLIC_TO_EVERYONE"
+    assert post["disable_comment"] is True and post["disable_stitch"] is True and post["disable_duet"] is False
+
+
+def test_tiktok_direct_rejects_disallowed_privacy(tmp_path):
+    import pytest
+    cfg = with_tiktok_privacy(review(tmp_path, "vid", "Title\n\n#gta6\n"), "PUBLIC_TO_EVERYONE")
+    info = {"privacy_level_options": ["SELF_ONLY"]}  # account forbids the public level config asks for
+    with pytest.raises(SystemExit, match="SELF_ONLY"):
+        publish._tiktok_direct_post_info(cfg, "vid", info)
+
+
+def test_tiktok_privacy_defaults_to_self_only_without_config():
+    """#23.4: if config.yaml loses publish.tiktok.privacy (e.g. a merge conflict), the code default must
+    still be private, not public."""
+    assert publish.settings({})["tiktok"]["privacy"] == "SELF_ONLY"
+    assert publish.settings({"publish": {"tiktok": {"mode": "direct"}}})["tiktok"]["privacy"] == "SELF_ONLY"
+
+
+# ---- #23.1: platform defaults ----------------------------------------------------------------------------
+
+def _run_upload(monkeypatch, *argv):
+    """Run `python -m storypipe upload ...` with publish.run stubbed; return the yt/tt/ig flags it got."""
+    import sys
+
+    from storypipe import cli
+    captured = {}
+
+    def fake_run(cfg, ids, yt=True, tt=True, ig=True, publish_at=None, keep_review_until_both=False):
+        captured.update(ids=ids, yt=yt, tt=tt, ig=ig)
+        return []
+
+    monkeypatch.setattr(cli.publish, "run", fake_run)
+    monkeypatch.setattr(sys, "argv", ["storypipe", "upload", *argv])
+    cli.main()
+    return captured
+
+
+def test_plain_upload_posts_youtube_and_tiktok_not_instagram(monkeypatch):
+    """#23.1: a no-flag `upload <id>` must not publish a public Instagram Reel."""
+    assert _run_upload(monkeypatch, "vid") == {"ids": ["vid"], "yt": True, "tt": True, "ig": False}
+
+
+def test_upload_ig_flag_posts_instagram_only(monkeypatch):
+    assert _run_upload(monkeypatch, "vid", "--ig") == {"ids": ["vid"], "yt": False, "tt": False, "ig": True}
+
+
+def test_upload_yt_and_ig_together(monkeypatch):
+    assert _run_upload(monkeypatch, "vid", "--yt", "--ig") == {"ids": ["vid"], "yt": True, "tt": False, "ig": True}
+
+
+# ---- #23.3: the access token never lands in the URL or logs -----------------------------------------------
+
+def test_upload_instagram_sends_token_in_header_not_query(tmp_path, monkeypatch):
+    cfg = review(tmp_path, "vid", "A clean crash\n\n#gta6 #fail\n")
+    monkeypatch.setattr(publish, "instagram_creds", lambda: ("TOK", "42"))
+    fake = FakeRequests({"/media_publish": {"id": "MEDIA9"},
+                         "42/media": {"id": "CREATION1", "uri": "https://rupload.facebook.com/ig-api-upload/v22.0/CREATION1"},
+                         "rupload.facebook.com": {"success": True},
+                         "CREATION1": {"status_code": "FINISHED"}, "MEDIA9": {"permalink": "p"}})
+    monkeypatch.setattr(publish, "requests", fake)
+
+    publish.upload_instagram(cfg, "vid")
+    assert fake.calls
+    for method, url, kw in fake.calls:
+        auth = kw.get("headers", {}).get("Authorization", "")
+        assert auth in ("Bearer TOK", "OAuth TOK")
+        assert "access_token" not in kw.get("params", {})
+        data = kw.get("data")
+        assert not isinstance(data, dict) or "access_token" not in data
+
+
+def test_explain_redacts_access_token():
+    """#23.3: even if a token slips into an error's text (a URL in a connection error), it's redacted."""
+    e = RuntimeError("HTTPSConnectionPool: GET /42?fields=username&access_token=SECRET123 failed")
+    out = publish.explain(e)
+    assert "SECRET123" not in out and "access_token=REDACTED" in out
+
+
+# ---- #23.5: cleanup doesn't require Instagram when it's not configured -------------------------------------
+
+def test_keep_review_marks_posted_without_instagram_when_unconfigured(tmp_path, monkeypatch):
+    """#23.5: posting YouTube + TikTok via the per-platform buttons must mark posted even if IG_* is unset."""
+    monkeypatch.delenv("IG_USER_ID", raising=False)
+    monkeypatch.delenv("IG_ACCESS_TOKEN", raising=False)
+    cfg = review(tmp_path, "vid", "Title\n")
+    cfg["work_dir"].mkdir()
+    monkeypatch.setattr(publish, "upload_youtube", lambda c, i, at=None: {"id": "y1"})
+    monkeypatch.setattr(publish, "upload_tiktok", lambda c, i: {"publish_id": "t1"})
+
+    publish.run(cfg, ["vid"], tt=False, ig=False, keep_review_until_both=True)  # YouTube button
+    assert (cfg["review_dir"] / "vid.mp4").exists()  # still waiting on TikTok
+    assert not cfg["posted_file"].exists()
+
+    publish.run(cfg, ["vid"], yt=False, ig=False, keep_review_until_both=True)  # TikTok button
+    assert "vid" in cfg["posted_file"].read_text()   # posted without Instagram
+    assert not (cfg["review_dir"] / "vid.mp4").exists()
