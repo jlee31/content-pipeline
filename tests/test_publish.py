@@ -358,21 +358,22 @@ def test_upload_yt_and_ig_together(monkeypatch):
 # ---- #23.3: the access token never lands in the URL or logs -----------------------------------------------
 
 def test_upload_instagram_sends_token_in_header_not_query(tmp_path, monkeypatch):
-    import contextlib
     cfg = review(tmp_path, "vid", "A clean crash\n\n#gta6 #fail\n")
     monkeypatch.setattr(publish, "instagram_creds", lambda: ("TOK", "42"))
-    monkeypatch.setattr(publish.tunnel, "public_url",
-                        lambda p: contextlib.nullcontext("https://x.trycloudflare.com/vid.mp4"))
-    fake = FakeRequests({"/media_publish": {"id": "MEDIA9"}, "42/media": {"id": "CREATION1"},
+    fake = FakeRequests({"/media_publish": {"id": "MEDIA9"},
+                         "42/media": {"id": "CREATION1", "uri": "https://rupload.facebook.com/ig-api-upload/v22.0/CREATION1"},
+                         "rupload.facebook.com": {"success": True},
                          "CREATION1": {"status_code": "FINISHED"}, "MEDIA9": {"permalink": "p"}})
     monkeypatch.setattr(publish, "requests", fake)
 
     publish.upload_instagram(cfg, "vid")
-    assert fake.calls  # sanity: requests were made
+    assert fake.calls
     for method, url, kw in fake.calls:
-        assert kw.get("headers", {}).get("Authorization") == "Bearer TOK"  # token in the header
-        assert "access_token" not in kw.get("params", {})                  # never in the query string
-        assert "access_token" not in kw.get("data", {})                    # nor the POST body
+        auth = kw.get("headers", {}).get("Authorization", "")
+        assert auth in ("Bearer TOK", "OAuth TOK")
+        assert "access_token" not in kw.get("params", {})
+        data = kw.get("data")
+        assert not isinstance(data, dict) or "access_token" not in data
 
 
 def test_explain_redacts_access_token():
