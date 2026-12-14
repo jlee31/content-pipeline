@@ -29,6 +29,17 @@ def test_parse_reads_and_validates_cc(tmp_path):
         meme.parse(write(tmp_path / "bad-score.md", "clip: x\nstart: 0\nend: 5\nscore: 101\n---\n"))
 
 
+def test_parse_keeps_format_label_and_defaults_blank(tmp_path):
+    labeled = write(tmp_path / "labeled.md", "clip: x\nstart: 0\nend: 5\nformat: event-hook\n---\n")
+    assert meme.parse(labeled)["format"] == "event-hook"
+
+    missing = write(tmp_path / "missing.md", "clip: x\nstart: 0\nend: 5\n---\n")
+    assert meme.parse(missing)["format"] == ""
+
+    blank = write(tmp_path / "blank.md", "clip: x\nstart: 0\nend: 5\nformat:\n---\n")
+    assert meme.parse(blank)["format"] == ""
+
+
 @pytest.mark.parametrize("preset", sorted(meme.CC_PRESETS))
 def test_build_cmd_bakes_in_the_preset_filter(tmp_path, preset):
     m = {

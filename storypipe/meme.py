@@ -39,7 +39,7 @@ from storypipe.clean import human
 from storypipe.config import ROOT, done
 from storypipe.render import thumbnail
 
-KEYS = {"clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "title", "cc", "size", "score"}
+KEYS = {"clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "title", "cc", "size", "score", "format"}
 BEAT_HOLD = 2.0
 PAD = 44
 
@@ -109,6 +109,7 @@ def parse(path):
         "audio": f.get("audio", "game").lower(),
         "title": human(f.get("title") or f.get("caption", "")),
         "cc": f.get("cc", "").strip().lower(),
+        "format": f.get("format", ""),
         "size": int(f["size"]) if f.get("size") else None,
         "score": score_value(path, f.get("score")),
         "beats": [],
