@@ -243,34 +243,34 @@ class FakeRequests:
 
 
 def test_upload_instagram_creates_publishes_and_returns_permalink(tmp_path, monkeypatch):
-    import contextlib
     cfg = review(tmp_path, "vid", "A clean crash\n\n#gta6 #fail\n")
     monkeypatch.setattr(publish, "instagram_creds", lambda: ("TOK", "42"))
-    monkeypatch.setattr(publish.tunnel, "public_url",
-                        lambda p: contextlib.nullcontext("https://x.trycloudflare.com/vid.mp4"))
     fake = FakeRequests({"/media_publish": {"id": "MEDIA9"},
-                         "42/media": {"id": "CREATION1"},
+                         "42/media": {"id": "CREATION1", "uri": "https://rupload.facebook.com/ig-api-upload/v22.0/CREATION1"},
+                         "rupload.facebook.com": {"success": True},
                          "CREATION1": {"status_code": "FINISHED"},
                          "MEDIA9": {"permalink": "https://www.instagram.com/reel/MEDIA9/"}})
     monkeypatch.setattr(publish, "requests", fake)
 
     out = publish.upload_instagram(cfg, "vid")
     assert out == {"id": "MEDIA9", "url": "https://www.instagram.com/reel/MEDIA9/", "status": "PUBLISH_COMPLETE"}
-    # the container is created with the reel + the tunnel URL as the source
     media = next(c for c in fake.calls if c[1].endswith("42/media"))
     assert media[2]["data"]["media_type"] == "REELS"
-    assert media[2]["data"]["video_url"] == "https://x.trycloudflare.com/vid.mp4"
+    assert media[2]["data"]["upload_type"] == "resumable"
+    assert "video_url" not in media[2]["data"]
+    uploaded = next(c for c in fake.calls if "rupload.facebook.com" in c[1])
+    assert uploaded[2]["headers"]["Authorization"] == "OAuth TOK"
+    assert uploaded[2]["headers"]["file_size"] == "10"
 
 
 def test_upload_instagram_raises_on_container_error(tmp_path, monkeypatch):
-    import contextlib
     import pytest
     cfg = review(tmp_path, "vid", "Title\n\n#gta6\n")
     monkeypatch.setattr(publish, "instagram_creds", lambda: ("TOK", "42"))
-    monkeypatch.setattr(publish.tunnel, "public_url",
-                        lambda p: contextlib.nullcontext("https://x.trycloudflare.com/vid.mp4"))
     monkeypatch.setattr(publish, "requests", FakeRequests({
-        "42/media": {"id": "C1"}, "C1": {"status_code": "ERROR", "status": "transcode failed"}}))
+        "42/media": {"id": "C1", "uri": "https://rupload.facebook.com/ig-api-upload/v22.0/C1"},
+        "rupload.facebook.com": {"success": True},
+        "C1": {"status_code": "ERROR", "status": "transcode failed"}}))
     with pytest.raises(SystemExit, match="ERROR"):
         publish.upload_instagram(cfg, "vid")
 

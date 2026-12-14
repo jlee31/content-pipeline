@@ -11,8 +11,8 @@ app notification.
 Instagram: a Meta app with an Instagram-login configuration (no Facebook Page needed) and a
 professional/Creator account added as an Instagram Tester. Generate the account's non-expiring access token
 in the app's "Create an access token" step and put it with the account id in .env as IG_ACCESS_TOKEN /
-IG_USER_ID (no auth command, no refresh). Instagram pulls the video from a public URL, so this serves the
-mp4 through a short-lived Cloudflare tunnel (`brew install cloudflared`) while publishing."""
+IG_USER_ID (no auth command, no refresh). The mp4 is uploaded to Instagram directly. A public URL fetch
+fails container processing with error 2207077."""
 import os
 import time
 import webbrowser
@@ -352,21 +352,39 @@ def _ig_post(path, token, **data):
     return r
 
 
+def _ig_upload_file(uri, token, path):
+    """Send the mp4 bytes to the container. Instagram's video_url fetch dies with error 2207077."""
+    host = urlparse(uri).hostname or ""
+    if host != "rupload.facebook.com":
+        raise SystemExit("Instagram: upload address was not rupload.facebook.com")
+    size = path.stat().st_size
+    with path.open("rb") as handle:
+        r = requests.post(uri, data=handle, headers={
+            "Authorization": f"OAuth {token}", "offset": "0", "file_size": str(size)}, timeout=180)
+    try:
+        body = r.json()
+    except ValueError:
+        raise SystemExit(f"Instagram: upload failed ({r.status_code})")
+    if body.get("error"):
+        raise SystemExit(f"Instagram: {body['error'].get('message', body['error'])}")
+    if not body.get("success"):
+        raise SystemExit(f"Instagram: upload failed ({body.get('message') or r.status_code})")
+
+
 def upload_instagram(cfg, item_id, get_url=None):
-    """Publish the Reel. `get_url(filename) -> public URL` lets a batch share one tunnel; without it this
-    opens its own single-file tunnel (trycloudflare rate-limits creation, so batches pass get_url)."""
-    import contextlib
+    """Publish the Reel by uploading the file. `get_url` is unused; older callers passed a public tunnel."""
     token, ig_user_id = instagram_creds()
     s = settings(cfg)["instagram"]
-    caption = ig_caption(metadata(cfg, item_id))
-    name = f"{item_id}.mp4"
-    source = contextlib.nullcontext(get_url(name)) if get_url else tunnel.public_url(cfg["review_dir"] / name)
-    with source as url:
-        container = _ig_post(ig_user_id + "/media", token, media_type="REELS", video_url=url,
-                             caption=caption, share_to_feed=str(s["share_to_feed"]).lower())
-        creation_id = container["id"]
-        _ig_wait_finished(creation_id, token)
-        media = _ig_post(ig_user_id + "/media_publish", token, creation_id=creation_id)
+    path = cfg["review_dir"] / f"{item_id}.mp4"
+    container = _ig_post(ig_user_id + "/media", token, media_type="REELS", upload_type="resumable",
+                         caption=ig_caption(metadata(cfg, item_id)),
+                         share_to_feed=str(s["share_to_feed"]).lower())
+    creation_id = container["id"]
+    version = IG_API.rstrip("/").rsplit("/", 1)[-1]
+    uri = container.get("uri") or f"https://rupload.facebook.com/ig-api-upload/{version}/{creation_id}"
+    _ig_upload_file(uri, token, path)
+    _ig_wait_finished(creation_id, token)
+    media = _ig_post(ig_user_id + "/media_publish", token, creation_id=creation_id)
     media_id = media["id"]
     return {"id": media_id, "url": _ig_permalink(media_id, token), "status": "PUBLISH_COMPLETE"}
 
