@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-13
 **Status:** approved design, pre-implementation
-**Scope:** stop forcing every GTA clip into one relatable-setup caption. Give automemes a menu of five formats, require it to label which one it picked, and leave a slot so a later winner-research brief can add, prefer, or retire a format.
+**Scope:** stop forcing every GTA clip into one relatable-setup caption. Give automemes a menu of five formats, require it to label which one it picked, and leave a slot so a later winner-research brief can add, prefer, or retire a format. Delete the rendered `2026-12-13 00-14-00` clips and re-caption only the ranges a format fits.
 
 ## Goal
 
@@ -64,13 +64,25 @@ automemes reads `CAPTIONS.md` only. It does not read the brief directory itself,
 - **Rewrite** `docs/guides/CAPTIONS.md`. Seed menu at the top, with one short definition and two example captions per format. "From winners" starts as "No brief applied yet." After briefs are applied, that section is the menu in order, newest last, and the writer follows the section as written. Delete the current instruction that says not to describe what is visible, and the examples that invent a scenario the footage does not show.
 - **Edit** `AGENTS.md` Captions paragraph so it points at `CAPTIONS.md` and states the drop rule (none of the five fits). Remove the requirement that every caption is a relatable setup.
 - **Edit** `storypipe/agent.py` `MEMES_PROMPT` so the agent reads `docs/guides/CAPTIONS.md` before writing captions, picks one format the frames support, and sets `format:` on the meme. Drafts-only scouting still leaves the caption empty and may omit `format`.
-- **Edit** `storypipe/meme.py` so `format` is accepted on the meme header and kept on the parsed meme. Missing `format` still parses, so the 67 existing files keep rendering. A present `format` is a non-empty label. This task does not reject particular words, including "me when" and "pov".
+- **Edit** `storypipe/meme.py` so `format` is accepted on the meme header and kept on the parsed meme. Missing `format` still parses, so older memes and drafts keep rendering. A present `format` is a non-empty label. This task does not reject particular words, including "me when" and "pov".
 - **Tests** in `tests/` for: a meme with `format: event-hook` parses and keeps that label; a meme with no `format` still parses; a blank `format:` is ignored like a blank `zoom:`.
+
+## The 67 clips from 2026-12-13
+
+These are the meme files `content/gta/memes/2026-12-13-00-14-00-*.md` and their rendered files `output/review/2026-12-13-00-14-00-*.*`. There are 67 of them. Other ids in `output/review/` stay.
+
+For each of the 67:
+
+1. Delete the rendered `output/review/<id>.*` files before judging the clip. The reaction gif and the old caption are baked into the mp4.
+2. Watch the source range with `peek` (the `clip`, `start`, and `end` already on the meme).
+3. If one seed format fits the frames, rewrite that meme: set `format:`, replace the caption with words that are true of the footage, and remove reaction cues and beats that do not serve that format. Render it again with `.venv/bin/python -m storypipe meme <file>`.
+4. If none of the five fits, delete the meme file as well as the review files. A deleted meme must not be re-rendered.
+
+Do this after `CAPTIONS.md` is the menu the rewrite follows. Do not mark anything posted.
 
 ## Non-goals
 
-- Do not re-caption or delete the 67 clips already in `output/review`.
-- Do not build the account scrape, the breakout ranking, or the brief writer. That is the next task.
+- Do not build the account scrape, the breakout ranking, or the brief writer. That research loop is a separate task, started in its own agent. This spec only defines the brief it must write.
 - Do not copy reel-studio's doctrine files into this repo. The brief's shape is the part this task depends on.
 - Do not add a code check that bans a caption template.
 - Do not change hashtag merging, color grades, or Reddit story scripts.
