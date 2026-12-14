@@ -14,6 +14,7 @@
                                              -> a headless agent (claude or codex) writes + renders memes from a scanned and/or
                                                 flagged recording (--flags: only your Storydesk flags).
                                                 --min-score drafts every saved moment at or above N (0-100; default memes.min_score).
+  finish-memes [recording]                   -> caption, trim, and add one sound and one reaction to caption-less drafts
   cuts [file|folder]                         -> raw 16:9 clip of every scanned moment -> output/cuts/ (to edit yourself)
   drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> output/cuts/<stem>/drives/
   palmier <file> <start> <end> [--look punchy|natural|warm|crisp|none] [--name x]
@@ -62,7 +63,7 @@ def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "find", "peek", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
-                                       "fetch", "auto", "automemes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "leet", "llm-env", "llm"])
+                                       "fetch", "auto", "automemes", "finish-memes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
@@ -133,6 +134,8 @@ def main():
             p.error("automemes <recording> [--flags] [--drafts-only] [--min-score N]")
         return agent.memes(cfg, args.source, args.llm, args.flags, drafts_only=args.drafts_only,
                            min_score=args.min_score)
+    if args.command == "finish-memes":
+        return agent.finish_memes(cfg, args.source, args.llm)
     if args.command == "meme-revise":
         return agent.revise_meme(cfg, args.source, args.notes, args.draft, args.llm)
     if args.command == "meme-caption-preview":

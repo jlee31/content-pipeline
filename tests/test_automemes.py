@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from subprocess import CompletedProcess
 
@@ -118,6 +120,58 @@ def test_automemes_floor_keeps_low_scores_and_stamps_the_draft(tmp_path, monkeyp
 
     monkeypatch.setattr(agent.subprocess, "run", refuse_run)
     assert agent.memes(cfg, video) == [("SKIPPED", "No reviewed clips scored 70 or higher.")]
+
+
+def test_finish_memes_saves_a_tightened_draft_and_retries_a_bad_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(agent, "ROOT", tmp_path)
+    memes = tmp_path / "memes"
+    memes.mkdir()
+    (tmp_path / "assets/soundeffects").mkdir(parents=True)
+    (tmp_path / "assets/soundeffects/vine-boom.mp3").write_bytes(b"1")
+    (tmp_path / "content/gta/memes/reactions").mkdir(parents=True)
+    (tmp_path / "content/gta/memes/reactions/this-is-fine.gif").write_bytes(b"1")
+    (tmp_path / "rec.mov").write_bytes(b"")
+    good = memes / "rec-10.md"
+    bad = memes / "rec-80.md"
+    original = "clip: rec.mov\nstart: 0\nend: 30\nscore: 40\ncaption:\n---\n"
+    good.write_text(original)
+    bad.write_text("clip: rec.mov\nstart: 70\nend: 100\nscore: 22\ncaption:\n---\n")
+    scan = tmp_path / "scan"
+    scan.mkdir()
+    (scan / "rec.json").write_text(json.dumps({"moments": [
+        {"peak": 20, "start": 0, "end": 30, "clip_score": 40, "clip_reason": "Bike hits a truck.", "editing": "Land on the impact."},
+        {"peak": 80, "start": 70, "end": 100, "clip_score": 22, "clip_reason": "Menu.", "editing": "Skip the menu."},
+    ]}))
+    finished = (
+        "clip: rec.mov\nstart: 16\nend: 28\nscore: 40\ncaption: bro the truck had the right of way\n---\n"
+        "6 | sfx:vine-boom.mp3\n5 | reaction:this-is-fine.gif\n"
+    )
+    calls = {"n": 0}
+
+    def fake_run(cfg, task, prompt, *args, **kw):
+        calls["n"] += 1
+        assert kw.get("read_only") is True
+        assert "vine-boom.mp3" in prompt and "this-is-fine.gif" in prompt
+        if calls["n"] == 1:
+            assert "Bike hits a truck" in prompt and "Menu." in prompt
+            stdout = f'<meme-draft path="memes/rec-10.md">\n{finished}</meme-draft>\n'
+        else:
+            assert "rec-80.md" in prompt and "rec-10.md" not in prompt
+            stdout = (
+                '<meme-draft path="memes/rec-80.md">\n'
+                "clip: rec.mov\nstart: 0\nend: 30\nscore: 22\ncaption: still the whole window\n---\n"
+                "1 | sfx:vine-boom.mp3\n1 | reaction:this-is-fine.gif\n"
+                "</meme-draft>\n"
+            )
+        return CompletedProcess([], 0, stdout=stdout, stderr="")
+
+    monkeypatch.setattr(agent.llm, "run", fake_run)
+    summary = agent.finish_memes({"work_dir": tmp_path, "memes_dir": memes, "auto": {}}, tmp_path / "rec.mov")
+    assert summary == ["  ok   rec-10", "  SKIP rec-80"]
+    assert "caption: bro the truck had the right of way" in good.read_text()
+    assert "score: 40" in good.read_text()
+    assert bad.read_text() == "clip: rec.mov\nstart: 70\nend: 100\nscore: 22\ncaption:\n---\n"
+    assert calls["n"] == 2
 
 
 def test_min_score_rejects_values_outside_0_to_100(tmp_path):
