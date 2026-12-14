@@ -180,3 +180,11 @@ def test_min_score_rejects_values_outside_0_to_100(tmp_path):
     cfg = {"work_dir": tmp_path, "auto": {}}
     with pytest.raises(SystemExit, match="0 to 100"):
         agent.memes(cfg, tmp_path / "rec.mov", min_score=101)
+
+
+def test_memes_prompt_points_at_the_caption_menu():
+    from storypipe import agent
+    prompt = agent.MEMES_PROMPT
+    assert "docs/guides/CAPTIONS.md" in prompt
+    assert "format:" in prompt
+    assert "me when" not in prompt
