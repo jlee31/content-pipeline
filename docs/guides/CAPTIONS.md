@@ -10,10 +10,24 @@ No real people's names, no slurs, nothing about a real tragedy. One caption for 
 
 ## event-hook
 
-A hook the clip answers. The footage makes the hook obvious, and the line does not narrate the frame.
+A short judgment of the person on screen. Do not narrate the action. Prefer this when someone is the subject of the clip.
 
-- Have you been arrested in Capri yet. The cops don't arrest you, they…
-- This trunk did not have cash in it
+- he does not give warnings
+- she came prepared
+
+## what-if
+
+Ask what happens if you try one specific thing, then show the result. The clip has to be that attempt and its result.
+
+- what happens if you miss the turn
+- what happens if you don't pull over
+
+## reference-hook
+
+Point at one old meme or detail the viewer already knows, then show it in the game. Only when that reference is actually in the footage.
+
+- they kept that old dance in the game
+- she is still holding that grudge
 
 ## short-reaction
 
@@ -45,4 +59,8 @@ One line over a clip that keeps topping itself.
 
 ## From winners
 
-No brief applied yet.
+Applied 2026-12-14 from `assets/trending/briefs/2026-12-14.md`. The measured lines are YouTube titles, not on-screen captions, so the examples above are the shape, not a copied title.
+
+- add what-if. Strongest breakout in the run: ask what happens if you try one specific thing, then show the result. GTA Verse, 397.1x its own median, https://www.youtube.com/shorts/woIDhjsv4NM
+- add reference-hook. Point at one old meme or detail the viewer already knows, then show it in the game. LOLIK, 160.6x its own median, https://www.youtube.com/shorts/3RCcncnC91w
+- prefer event-hook when a person is the subject: a short judgment, not a narration of the action. PrajaGamer, 140.8x its own median, https://www.youtube.com/shorts/ajHK_yP3grg
