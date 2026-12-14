@@ -59,8 +59,10 @@ One line over a clip that keeps topping itself.
 
 ## From winners
 
-Applied 2026-12-14 from `assets/trending/briefs/2026-12-14.md`. The measured lines are YouTube titles, not on-screen captions, so the examples above are the shape, not a copied title.
+Applied 2026-12-14 from `assets/trending/briefs/2026-12-14.md`. The measured lines are YouTube titles, not on-screen captions, so the examples above are the shape, not a copied title. Use the format the footage supports. what-if is the biggest breakout, and it is one option, not the caption for every clip.
 
-- add what-if. Strongest breakout in the run: ask what happens if you try one specific thing, then show the result. GTA Verse, 397.1x its own median, https://www.youtube.com/shorts/woIDhjsv4NM
-- add reference-hook. Point at one old meme or detail the viewer already knows, then show it in the game. LOLIK, 160.6x its own median, https://www.youtube.com/shorts/3RCcncnC91w
-- prefer event-hook when a person is the subject: a short judgment, not a narration of the action. PrajaGamer, 140.8x its own median, https://www.youtube.com/shorts/ajHK_yP3grg
+- add what-if when the clip is one attempt and its result. GTA Verse, 457.6x its own median, https://www.youtube.com/shorts/woIDhjsv4NM
+- add reference-hook when the footage shows a meme or dance the viewer already knows. LOLIK, 160.6x its own median, https://www.youtube.com/shorts/3RCcncnC91w. The most-viewed post in this shape is a dance clip, GTA6-猎魔都市, 59.1 million views, https://www.youtube.com/shorts/pQ1pNLaHT0k
+- prefer event-hook when a person is the subject: a short judgment, not a narration. The most-viewed example is PrajaGamer, "Jason Is Merciless", 15.4 million views, https://www.youtube.com/shorts/ajHK_yP3grg
+- prefer relatable-setup when a stranger can match a POV or "when you" line to the picture. VertyGoose, 144.0x its own median, https://www.youtube.com/shorts/okRIfNSBewo. The most-viewed example is YERRIKILLERXD, 30.1 million views, https://www.youtube.com/shorts/VSjjHRgoyY0
+- keep ranking-compilation off single clips. Rank Render, 468.9x its own median, is a compilation title, https://www.youtube.com/shorts/Y-c1KCKme5s
