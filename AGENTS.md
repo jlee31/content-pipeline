@@ -180,12 +180,7 @@ sharpened after the final resize). The Sound Effects picker adds cues from `asse
 seconds relative to the output clip. Render from Memes, then watch and publish the video from Review.
 Old flag presets and sound cues still carry over when their range is added to Memes.
 
-**Captions:** a relatable setup the clip "answers", lowercase, under ~15 words. Formats that work:
-"me when…", "POV: …", "when the … says …", "nobody: / me: …", "my … after …". The joke is the
-contrast between the caption and the gameplay; never just describe what happens. Write 5, pick the best.
-Beats: at most 2, 1-3 words, ALL CAPS, timed right before or on the payoff ("WAIT FOR IT", "BRO", "NAH").
-Several memes can use the same moment with different captions; give each its own file.
-No real people's names, no slurs, nothing about real tragedies.
+**Captions:** read `docs/guides/CAPTIONS.md` and pick one format the frames support. Set `format:` to that slug. Drop the clip when none of the formats fits. Several memes can use the same moment when they are different formats; give each its own file. Beats: at most 2, 1-3 words, ALL CAPS, timed on the payoff that format is about. No real people's names, no slurs, nothing about real tragedies.
 
 ## Commands
 

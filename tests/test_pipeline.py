@@ -327,6 +327,32 @@ def test_meme_batch_skips_caption_less_drafts(tmp_path, monkeypatch):
     assert ran == ["done.md"]
 
 
+def test_reaction_face_blank_caption_is_not_a_draft(tmp_path):
+    from storypipe import meme
+    face = tmp_path / "face.md"
+    face.write_text("clip: a.mkv\nstart: 1\nend: 9\ncaption:\nformat: reaction-face\n---\n")
+    bare = tmp_path / "bare.md"
+    bare.write_text("clip: a.mkv\nstart: 1\nend: 9\ncaption:\n---\n")
+    assert meme.is_draft(face) is False
+    assert meme.is_draft(bare) is True
+
+
+def test_preview_allows_empty_reaction_face_caption(tmp_path, monkeypatch):
+    from storypipe import meme
+
+    def src_size(path):
+        raise SystemExit("render-started")
+
+    monkeypatch.setattr(meme, "ROOT", tmp_path)
+    monkeypatch.setattr(meme, "src_size", src_size)
+    (tmp_path / "a.mp4").write_bytes(b"x")
+    cfg = {"work_dir": tmp_path / "work"}
+    with pytest.raises(SystemExit, match="render-started"):
+        meme.preview_caption(cfg, "clip: a.mp4\nstart: 0\nend: 1\nformat: reaction-face\ncaption:\n")
+    with pytest.raises(SystemExit, match="Add a caption before previewing it"):
+        meme.preview_caption(cfg, "clip: a.mp4\nstart: 0\nend: 1\ncaption:\n")
+
+
 def test_clean_keeps_rn_the_nurse():
     from storypipe import clean
     ab = CFG["abbreviations"]

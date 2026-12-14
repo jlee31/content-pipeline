@@ -39,7 +39,7 @@ from storypipe.clean import human
 from storypipe.config import ROOT, done
 from storypipe.render import thumbnail
 
-KEYS = {"clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "title", "cc", "size", "score"}
+KEYS = {"clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "title", "cc", "size", "score", "format"}
 BEAT_HOLD = 2.0
 PAD = 44
 
@@ -109,6 +109,7 @@ def parse(path):
         "audio": f.get("audio", "game").lower(),
         "title": human(f.get("title") or f.get("caption", "")),
         "cc": f.get("cc", "").strip().lower(),
+        "format": f.get("format", ""),
         "size": int(f["size"]) if f.get("size") else None,
         "score": score_value(path, f.get("score")),
         "beats": [],
@@ -249,9 +250,11 @@ def caption_png(cfg, meme, fg_y, dest):
         draw = ImageDraw.Draw(img)
         size = meme.get("size") or mc["size"]
         style = meme.get("caption_style", "auto")
+        # One quarter of the way down the gameplay, so the line clears the top
+        # buttons on Instagram, YouTube Shorts, and TikTok. Every style shares it.
+        gameplay_end = H // 2 if meme["layout"] == "half" else H
+        y = max(int(H * 0.12), fg_y + int((gameplay_end - fg_y) * 0.24))
         if style in {"white", "badge"}:
-            gameplay_end = H // 2 if meme["layout"] == "half" else H
-            y = max(int(H * 0.12), fg_y + int((gameplay_end - fg_y) * (0.24 if style == "white" else 0.03)))
             for font_size in range(size, min(size, 36) - 1, -4):
                 font = ImageFont.truetype(mc["font"], font_size)
                 lines = wrap(draw, meme["caption"], font, int(W * 0.8))
@@ -279,7 +282,6 @@ def caption_png(cfg, meme, fg_y, dest):
                 if meme["layout"] == "half" or line_h * len(lines) <= H * 0.30 or size <= 36:
                     break
                 size -= 4
-            y = 60
             for line in lines:
                 draw_line(img, W / 2, y, line, font, fill="white",
                           stroke_width=max(4, size // 14), stroke_fill="black")
@@ -453,7 +455,7 @@ def preview_caption(cfg, draft):
         for asset in (parsed["clip"], parsed["image"] if parsed["layout"] == "half" else None):
             if asset is not None and (not asset.resolve().is_relative_to(ROOT) or not asset.is_file()):
                 raise SystemExit("Caption preview needs media inside the project")
-        if not parsed["caption"]:
+        if not parsed["caption"] and not parsed["format"]:
             raise SystemExit("Add a caption before previewing it")
         out = directory / "preview.mp4"
         cmd = build_cmd(cfg, parsed, directory, out, src_size(parsed["clip"]), game_audio=False)
@@ -503,13 +505,19 @@ def run(cfg, path):
 
 
 def is_draft(path):
-    """A meme file with no caption yet is an unfinished draft, not something to render in a batch."""
+    """A blank caption is an unfinished draft only when format is blank too.
+
+    automemes --drafts-only omits format, so those files stay drafts. A reaction-face
+    meme can keep an empty caption.
+    """
     head = Path(path).read_text().split("\n---", 1)[0]
+    fields = {}
     for line in head.splitlines():
         key, _, value = line.partition(":")
-        if key.strip().lower() == "caption":
-            return not value.split("  #")[0].strip()
-    return True
+        key = key.strip().lower()
+        if key in ("caption", "format"):
+            fields[key] = value.split("  #")[0].strip()
+    return not fields.get("caption") and not fields.get("format")
 
 
 def batch(cfg):

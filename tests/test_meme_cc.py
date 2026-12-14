@@ -29,6 +29,17 @@ def test_parse_reads_and_validates_cc(tmp_path):
         meme.parse(write(tmp_path / "bad-score.md", "clip: x\nstart: 0\nend: 5\nscore: 101\n---\n"))
 
 
+def test_parse_keeps_format_label_and_defaults_blank(tmp_path):
+    labeled = write(tmp_path / "labeled.md", "clip: x\nstart: 0\nend: 5\nformat: event-hook\n---\n")
+    assert meme.parse(labeled)["format"] == "event-hook"
+
+    missing = write(tmp_path / "missing.md", "clip: x\nstart: 0\nend: 5\n---\n")
+    assert meme.parse(missing)["format"] == ""
+
+    blank = write(tmp_path / "blank.md", "clip: x\nstart: 0\nend: 5\nformat:\n---\n")
+    assert meme.parse(blank)["format"] == ""
+
+
 @pytest.mark.parametrize("preset", sorted(meme.CC_PRESETS))
 def test_build_cmd_bakes_in_the_preset_filter(tmp_path, preset):
     m = {
@@ -126,6 +137,35 @@ def test_ultra_matches_the_capcut_pass(tmp_path):
     assert out_hi[2] - out_hi[0] > src_hi[2] - src_hi[0] + 20
     assert _sharp(out) > _sharp(src) * 3
     assert abs(out.getpixel((600, 320))[0] - src.getpixel((600, 320))[0]) < 30
+
+
+def _first_ink(path):
+    image = Image.open(path)
+    pixels = image.load()
+    width, height = image.size
+    for y in range(height):
+        for x in range(0, width, 4):
+            if pixels[x, y][3] > 20:
+                return y
+    return height
+
+
+def test_caption_styles_share_the_lower_overlay(tmp_path):
+    from storypipe.config import load
+    cfg = load()
+    tops = {}
+    for style in ("auto", "white", "badge"):
+        out = tmp_path / f"{style}.png"
+        meme.caption_png(cfg, {
+            "caption": "the car is already off its wheels",
+            "caption_style": style,
+            "layout": "fit",
+        }, 0, out)
+        tops[style] = _first_ink(out)
+    height = cfg["video"]["height"]
+    assert tops["auto"] >= int(height * 0.20)
+    assert abs(tops["auto"] - tops["white"]) < 40
+    assert abs(tops["badge"] - tops["white"]) < 40
 
 
 def test_reaction_plays_in_the_corner_and_sfx_ducks_the_gameplay(tmp_path):
