@@ -24,6 +24,8 @@
                                                 capped at publish.daily_cap/day; TikTok stays manual
   status                                     -> counts per status + the queue, with file state warnings
   stats [--json] | stats pull | stats link [--dry-run] -> YouTube snapshots, retention and hand-posted links
+  winners                                    -> rank recent GTA-clip Shorts against each account's median;
+                                                write assets/trending/briefs/<date>.md
   leet "<question>" [--notes "..."]          -> narrated LeetCode animation in animations/<slug>/ (headless agent)
   leet <slug> --notes "..."                  -> revise that animation with more notes
   leet <slug> --stage                        -> copy its render to output/review/leet-<slug>.* so `upload` can post it
@@ -38,7 +40,7 @@ import time
 from pathlib import Path
 
 from storypipe import background, captions, card, clean, config, ingest, meme, render, scan, voice
-from storypipe import agent, db, fetch, grade, leet, llm, palmier, publish, schedule, stats
+from storypipe import agent, db, fetch, grade, leet, llm, palmier, publish, schedule, stats, winners
 
 STAGES = {
     "script": clean.run,
@@ -63,7 +65,7 @@ def main():
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "find", "peek", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
-                                       "fetch", "auto", "automemes", "finish-memes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "leet", "llm-env", "llm"])
+                                       "fetch", "auto", "automemes", "finish-memes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "winners", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
@@ -91,7 +93,7 @@ def main():
     # Storydesk calls these helpers for configuration, previews and account checks.
     if args.command not in ("llm", "llm-env", "flag-window", "meme-caption-preview",
                             "youtube-auth", "youtube-status", "tiktok-auth",
-                            "instagram-status", "schedule") and not (
+                            "instagram-status", "schedule", "winners") and not (
                                 args.command == "stats" and args.source == "link" and args.dry_run):
         db.check_files(cfg)
     if args.command == "flag-window":
@@ -172,6 +174,8 @@ def main():
             raise SystemExit(f"youtube-status [{'|'.join(publish.ACCOUNTS)}]")
         accounts = [args.source] if args.source else publish.ACCOUNTS
         return print(json.dumps([publish.youtube_account_status(cfg, a) for a in accounts]))
+    if args.command == "winners":
+        return print(f"winners: {winners.run(cfg)}")
     if args.command == "schedule":
         scheduled = schedule.run(cfg)
         if not scheduled:
