@@ -454,7 +454,7 @@ def preview_caption(cfg, draft):
         for asset in (parsed["clip"], parsed["image"] if parsed["layout"] == "half" else None):
             if asset is not None and (not asset.resolve().is_relative_to(ROOT) or not asset.is_file()):
                 raise SystemExit("Caption preview needs media inside the project")
-        if not parsed["caption"]:
+        if not parsed["caption"] and not parsed["format"]:
             raise SystemExit("Add a caption before previewing it")
         out = directory / "preview.mp4"
         cmd = build_cmd(cfg, parsed, directory, out, src_size(parsed["clip"]), game_audio=False)
@@ -504,13 +504,19 @@ def run(cfg, path):
 
 
 def is_draft(path):
-    """A meme file with no caption yet is an unfinished draft, not something to render in a batch."""
+    """A blank caption is an unfinished draft only when format is blank too.
+
+    automemes --drafts-only omits format, so those files stay drafts. A reaction-face
+    meme can keep an empty caption.
+    """
     head = Path(path).read_text().split("\n---", 1)[0]
+    fields = {}
     for line in head.splitlines():
         key, _, value = line.partition(":")
-        if key.strip().lower() == "caption":
-            return not value.split("  #")[0].strip()
-    return True
+        key = key.strip().lower()
+        if key in ("caption", "format"):
+            fields[key] = value.split("  #")[0].strip()
+    return not fields.get("caption") and not fields.get("format")
 
 
 def batch(cfg):
