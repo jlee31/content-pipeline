@@ -7,7 +7,7 @@ const ST_FIELDS = [
   ["likes", "Likes"], ["comments", "Comments"], ["avg_view_seconds", "Avg watch"],
   ["avg_view_pct", "Avg viewed"], ["kept_3s", "3s watch ratio"],
 ];
-const ST_GROUPS = { kind: "Format", voice: "Voice", speed: "Speed", words: "Word count", duration_s: "Length" };
+const ST_GROUPS = { kind: "Format", voice: "Voice", speed: "Speed", words: "Word count", duration_s: "Length", score_band: "Rubric score" };
 const ST_METRICS = { views: "Views", engaged_views: "Engaged views", avg_view_pct: "Average viewed", kept_3s: "3s watch ratio" };
 
 async function loadStats() {

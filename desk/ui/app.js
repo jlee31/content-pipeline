@@ -19,6 +19,7 @@ const S = {
   jobOpen: new Set(),
   showAllPosted: false,
   momentSort: store.get("momentSort", "score"),
+  clipFloor: store.get("clipFloor", "70"),
 };
 
 // ---------- api ----------
@@ -353,6 +354,7 @@ function memeCard(m) {
       ${m.caption ? `<div class="hook">“${esc(m.caption)}”</div>` : ""}
       <div class="meta">
         ${m.beats.length ? `<span class="chip">${m.beats.length} beat${m.beats.length > 1 ? "s" : ""}</span>` : ""}
+        ${m.score != null ? `<span class="chip">Rubric ${m.score}</span>` : ""}
         <span class="status" style="--sc:${STATUS_C[m.status]}">${m.status}</span>
       </div>
     </div>
@@ -535,6 +537,14 @@ function leetPanel(slug) {
     </div></div>`;
 }
 
+function clipFloorLabel(footage, raw) {
+  const floor = Number(raw);
+  const saved = footage.moments.filter((m) => m.kind !== "found" && m.clip_score != null);
+  if (!Number.isInteger(floor) || floor < 0 || floor > 100) return "use a whole number from 0 to 100";
+  const kept = saved.filter((m) => m.clip_score >= floor).length;
+  return `${kept} of ${saved.length} saved moments`;
+}
+
 function momentCards(moments) {
   const sorted = [...moments].sort((a, b) => {
     if (S.momentSort !== "score") return a.start - b.start;
@@ -592,7 +602,13 @@ function footagePanel(key) {
           </div>
           <div id="ov-flags"></div>
         </div>
-        <div class="block"><div class="sec">ACTIONS · ${esc(f.file)} · ${hms(f.duration)}${f.cuts ? ` · ${f.cuts} raw cuts` : ""}</div><div class="actions" id="ov-actions"></div></div>
+        <div class="block"><div class="sec">ACTIONS · ${esc(f.file)} · ${hms(f.duration)}${f.cuts ? ` · ${f.cuts} raw cuts` : ""}</div>
+          ${f.scanned ? `<div class="flag-controls clip-floor">
+            <label for="clip-floor">Edit at score</label>
+            <input id="clip-floor" type="number" min="0" max="100" step="1" value="${esc(S.clipFloor)}" aria-label="Lowest rubric score to edit">
+            <span class="keys" id="clip-floor-count">${esc(clipFloorLabel(f, S.clipFloor))}</span>
+          </div>` : ""}
+          <div class="actions" id="ov-actions"></div></div>
         <div class="block" id="ov-log"></div>
         <div class="block">
           <div class="sec">DESCRIBE THE CLIP</div>
@@ -908,6 +924,7 @@ function memePanel(id) {
         <div class="block" id="ov-log"></div>
       </div>
       <div>
+        ${m.score != null ? `<div class="block"><div class="sec">RUBRIC ${m.score}/100</div><p class="moment-score-reason">Kept so this clip's views can be compared with the score. It is not part of the caption.</p></div>` : ""}
         ${m.status !== "posted" ? `<div class="block">
           <label class="sec" for="meme-revision-notes">AI revision notes</label>
           <textarea id="meme-revision-notes" rows="3" maxlength="4000" style="width:100%" placeholder="e.g. Start two seconds later and add son.png when she falls."></textarea>
@@ -960,7 +977,7 @@ function renderOverlayLive() {
   const playing = $("#overlay video");
   // don't yank a playing video: rebuild on a later poll, but still refresh the actions, status and log below
   if (sig !== S.open.sig && !(playing && !playing.paused)) { // e.g. a draft wrote the script, or a render finished: rebuild, keep typed text
-    const typed = [...$("#overlay").querySelectorAll("textarea, #fnote, #findq")].map((t) => [t.id, t.value, t === document.activeElement, t.defaultValue]);
+    const typed = [...$("#overlay").querySelectorAll("textarea, #fnote, #findq, #clip-floor")].map((t) => [t.id, t.value, t === document.activeElement, t.defaultValue]);
     const vid = playing;
     S.open.sig = sig;
     const at = vid ? [vid.currentTime, vid.getAttribute("src")] : null;
@@ -1001,7 +1018,7 @@ function renderOverlayLive() {
       `<button class="btn primary" data-find ${live ? "disabled" : ""}>⌕ FIND THIS CLIP</button>`,
       !f.scanned && `<button class="btn" data-do="scan" ${live ? "disabled" : ""}>◎ SCAN FOR MOMENTS</button>`,
       f.flags.length > 0 && `<button class="btn primary" data-do="automemes-flags" ${live ? "disabled" : ""}>✦ AI: CLIP MY ${f.flags.length} FLAG${f.flags.length > 1 ? "S" : ""}</button>`,
-      f.scanned && `<button class="btn ${f.flags.length ? "" : "primary"}" data-do="automemes" ${live ? "disabled" : ""}>✦ AI: SCORE &amp; FIND CLIPS</button>`,
+      f.scanned && `<button class="btn ${f.flags.length ? "" : "primary"}" data-do="automemes" title="Draft every saved moment at or above Edit at score. 0 keeps the low scores too." ${live ? "disabled" : ""}>✦ AI: SCORE &amp; FIND CLIPS</button>`,
       f.flags.length > 0 && `<button class="btn" data-do="cuts-flags" title="raw clips land in cuts/ for Palmier Pro" ${live ? "disabled" : ""}>✂ CUT MY FLAGS</button>`,
       f.scanned && `<button class="btn" data-do="cuts" title="raw clips land in cuts/ for Palmier Pro" ${live ? "disabled" : ""}>✂ CUT RAW CLIPS</button>`,
       `<button class="btn" data-reveal="${esc(f.file)}">⌕ REVEAL</button>`,
@@ -1095,6 +1112,14 @@ document.addEventListener("drop", (e) => {
 });
 
 document.addEventListener("input", (e) => {
+  if (e.target.id === "clip-floor") {
+    S.clipFloor = e.target.value;
+    store.set("clipFloor", S.clipFloor);
+    const count = $("#clip-floor-count");
+    const footage = S.data?.footage?.find((x) => x.file === S.open?.key);
+    if (count && footage) count.textContent = clipFloorLabel(footage, e.target.value);
+    return;
+  }
   if (e.target.id === "meme-caption") {
     const draft = $("#meme-draft");
     draft.value = setMemeHeaderField(draft.value, "caption", e.target.value);
@@ -1339,6 +1364,12 @@ document.addEventListener("click", async (e) => {
     if (draft.value !== saved && !await act({ do: "meme-save", key, text: draft.value })) return;
   }
   if (t.dataset.platform) return act({ do: t.dataset.do, key, platform: t.dataset.platform });
+  if (t.dataset.do === "automemes") {
+    const raw = $("#clip-floor")?.value ?? S.clipFloor;
+    const minScore = Number(raw);
+    if (!Number.isInteger(minScore) || minScore < 0 || minScore > 100) return toast("Score floor must be a whole number from 0 to 100", true);
+    return act({ do: "automemes", key, min_score: minScore });
+  }
   if (t.dataset.do) return act({ do: t.dataset.do, key: t.dataset.do === "memes" ? "" : key });
   if (t.dataset.arm) {
     if (S.armed !== t.dataset.arm) {
