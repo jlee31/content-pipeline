@@ -139,6 +139,35 @@ def test_ultra_matches_the_capcut_pass(tmp_path):
     assert abs(out.getpixel((600, 320))[0] - src.getpixel((600, 320))[0]) < 30
 
 
+def _first_ink(path):
+    image = Image.open(path)
+    pixels = image.load()
+    width, height = image.size
+    for y in range(height):
+        for x in range(0, width, 4):
+            if pixels[x, y][3] > 20:
+                return y
+    return height
+
+
+def test_caption_styles_share_the_lower_overlay(tmp_path):
+    from storypipe.config import load
+    cfg = load()
+    tops = {}
+    for style in ("auto", "white", "badge"):
+        out = tmp_path / f"{style}.png"
+        meme.caption_png(cfg, {
+            "caption": "the car is already off its wheels",
+            "caption_style": style,
+            "layout": "fit",
+        }, 0, out)
+        tops[style] = _first_ink(out)
+    height = cfg["video"]["height"]
+    assert tops["auto"] >= int(height * 0.20)
+    assert abs(tops["auto"] - tops["white"]) < 40
+    assert abs(tops["badge"] - tops["white"]) < 40
+
+
 def test_reaction_plays_in_the_corner_and_sfx_ducks_the_gameplay(tmp_path):
     gif = tmp_path / "wow.gif"
     Image.new("P", (8, 8)).save(gif)
