@@ -216,6 +216,9 @@ No real people's names, no slurs, nothing about real tragedies.
 - `scan [file|folder] [--force]`: find moments in recordings; `peek <file> <start> <end>`: one frame sheet
 - `find <recording> --notes "..."`: search that recording for a described moment (Storydesk: FIND THIS CLIP). The description is text, including a leading dash. A long activity stays one range. The same description on an unchanged file reuses the last result; `--force` searches again. When the OpenRouter switch is a text-only model, frame search uses `agents.openrouter.vision`.
 - `memes`: render all new memes; `meme content/gta/memes/<name>.md`: one
+- `winners`: rank recent GTA-clip Shorts against each account's own median and write
+  `assets/trending/briefs/<date>.md`. Accounts to reuse live in `assets/trending/accounts.md`.
+  TikTok has no Research API here, so a missing source is skipped instead of inventing counts.
 - `automemes <recording> [--min-score N]`: a headless agent does steps 2-5 of "GTA 6 clips" for one scanned recording (reads the
   sheets, peeks, writes `content/gta/memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. N is the rubric
   floor (default `memes.min_score`, 70). `0` drafts every saved moment, low scores included, and stamps `score:` on
