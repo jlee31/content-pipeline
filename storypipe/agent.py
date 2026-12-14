@@ -45,7 +45,7 @@ MEMES_PROMPT = """Do AGENTS.md's "GTA 6 clips" workflow, steps 2-5, for ONE reco
 1. Read every sheet you were pointed to (flags have none yet: peek them). Keep only moments with a clear payoff (crash, ragdoll, explosion, near miss, police chaos,
    NPC doing something dumb, stunt landing). Skip plain driving, menus and loading screens.
 2. Tighten each keeper with `.venv/bin/python -m storypipe peek "{video}" <start> <end>` and read the sheet.
-3. Read docs/guides/CAPTIONS.md. Write content/gta/memes/<short-name>.md per AGENTS.md. Set format: to the one format the frames support. Drop the clip when none fits. 8-20 seconds, at most 2 beats. Don't overwrite
+3. Read docs/guides/CAPTIONS.md. Write content/gta/memes/<short-name>.md per AGENTS.md. Set format: to the one format the frames support. The on-screen caption does not describe what happened. Drop the clip when none fits. 8-20 seconds, at most 2 beats. Don't overwrite
    an existing content/gta/memes/ file; pick another name. Several formats on one moment are fine (own files).
 4. Render them: `.venv/bin/python -m storypipe memes`
 Never edit content/reddit/stories/, content/reddit/scripts/ or config.yaml.

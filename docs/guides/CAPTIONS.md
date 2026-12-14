@@ -4,11 +4,13 @@ Automemes reads this file before writing a caption. Pick one format the frames s
 
 The words have to be true of this footage. A format that needs a joke the frames do not show is the wrong format.
 
+The on-screen line does not describe what happened. The picture already does that. A sentence that only names the event is the wrong caption for this layout. The line is a hook, a reaction, or a setup the picture answers.
+
 No real people's names, no slurs, nothing about a real tragedy. One caption for the clip. Timed beats stay optional and short, and only when they mark the payoff that format is about. `cc:` is a look, not a format.
 
 ## event-hook
 
-Name the specific thing in the game and hold the payoff. The situation is already visible in the first second.
+A hook the clip answers. The footage makes the hook obvious, and the line does not narrate the frame.
 
 - Have you been arrested in Capri yet. The cops don't arrest you, they…
 - This trunk did not have cash in it
