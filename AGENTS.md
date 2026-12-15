@@ -218,6 +218,11 @@ Old flag presets and sound cues still carry over when their range is added to Me
   sheets, peeks, writes `content/gta/memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. N is the rubric
   floor (default `memes.min_score`, 70). `0` drafts every saved moment, low scores included, and stamps `score:` on
   each file. Storydesk uses `--drafts-only` to hand the selected clips to the Memes column for editing.
+  Set `agents.automemes_mode` in config.yaml or use `--mode legacy|scout` for one run.
+  The default is `legacy` pending the blind review. Scout checks each payoff before saving a draft.
+  For renders it inspects a close-up, checks cut timing and motion, and picks playback, layout, audio and effects.
+  It writes five caption options and judges them using the visible events. A close runner-up gets its own meme.
+  Use `usage --days 7` for calls, uncached input, cached input, output tokens and reported cost per task.
 - `finish-memes [recording]`: a headless agent captions, trims to 8-20s, and adds one sound and one reaction
   on every caption-less draft (or only that recording's). It does not render. Run `memes` after to move them to review.
 - `cuts [file|folder]`: raw 16:9 clip (30s initially, source quality) of every scanned moment -> `output/cuts/<stem>/`,
