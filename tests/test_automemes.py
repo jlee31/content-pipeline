@@ -1,9 +1,9 @@
 import json
-
+from pathlib import Path
 import pytest
 from subprocess import CompletedProcess
 
-from storypipe import agent, clip_review, scan
+from storypipe import agent, clip_review, meme, scan
 
 
 def test_automemes_needs_a_scan(tmp_path):
@@ -49,13 +49,14 @@ def test_automemes_runs_claude_with_the_meme_prompt(tmp_path, monkeypatch):
 
     def fake_run(cmd, stdout, **kw):
         seen["cmd"] = cmd
-        stdout.write("CLIP_SCORE: 10 84 Car flips over a barrier.\nRESULT: crash-pov 12.0s\n")
+        stdout.write(json.dumps({"result": "RESULT: crash-pov 12.0s"}))
         stdout.flush()
         return CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(agent.subprocess, "run", fake_run)
     results = agent.memes({"work_dir": tmp_path, "auto": {}}, tmp_path / "rec.mov")
     assert results == [("RESULT", "crash-pov 12.0s")]
+    assert json.loads((tmp_path / "agent/usage.jsonl").read_text())["task"] == "automemes-legacy"
     prompt = seen["cmd"][2]
     assert "rec.mov" in prompt and "work/scan/rec.json" in prompt
     assert "editing floor for this run is 70" in prompt and "peak 10 score 84" in prompt
@@ -71,13 +72,15 @@ def test_automemes_on_codex_uses_exec_and_puts_the_limits_in_the_prompt(tmp_path
 
     def fake_run(cmd, stdout, **kw):
         seen["cmd"] = cmd
-        stdout.write("RESULT: crash-pov 12.0s\n")
+        Path(cmd[cmd.index("-o") + 1]).write_text("RESULT: crash-pov 12.0s")
+        stdout.write('{"type":"turn.completed","usage":{"input_tokens":20,"output_tokens":5}}\n')
         stdout.flush()
         return CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(agent.subprocess, "run", fake_run)
     cfg = {"work_dir": tmp_path, "auto": {}, "agents": {"provider": "codex"}}
     assert agent.memes(cfg, tmp_path / "rec.mov") == [("RESULT", "crash-pov 12.0s")]
+    assert json.loads((tmp_path / "agent/usage.jsonl").read_text())["output"] == 5
     cmd = seen["cmd"]
     assert cmd[:2] == ["codex", "exec"] and "workspace-write" in cmd
     assert "Never run: .venv/bin/python -m storypipe upload" in cmd[-1] and "Do not create or modify: content/reddit/scripts/**" in cmd[-1]
@@ -101,7 +104,8 @@ def test_automemes_floor_keeps_low_scores_and_stamps_the_draft(tmp_path, monkeyp
         seen["prompt"] = cmd[-1] if cmd[0] == "codex" else cmd[2]
         (drafts / "slow.md").write_text("clip: rec.mov\nstart: 1:15\nend: 1:30\ncaption: me just driving\n")
         (drafts / "other.md").write_text("clip: somewhere-else.mov\nstart: 75\nend: 90\ncaption: no\n")
-        stdout.write("RESULT: slow 15s\n")
+        stdout.write(json.dumps({"type": "result", "result": "RESULT: slow 15s",
+                                 "usage": {"input_tokens": 1, "output_tokens": 1}}))
         stdout.flush()
         return CompletedProcess(cmd, 0)
 
@@ -124,6 +128,7 @@ def test_automemes_floor_keeps_low_scores_and_stamps_the_draft(tmp_path, monkeyp
 
 def test_finish_memes_saves_a_tightened_draft_and_retries_a_bad_one(tmp_path, monkeypatch):
     monkeypatch.setattr(agent, "ROOT", tmp_path)
+    monkeypatch.setattr(meme, "ROOT", tmp_path)
     memes = tmp_path / "memes"
     memes.mkdir()
     (tmp_path / "assets/soundeffects").mkdir(parents=True)
@@ -188,3 +193,78 @@ def test_memes_prompt_points_at_the_caption_menu():
     assert "docs/guides/CAPTIONS.md" in prompt
     assert "format:" in prompt
     assert "me when" not in prompt
+
+
+@pytest.mark.parametrize("draft", [False, True])
+def test_scout_routing(tmp_path, monkeypatch, draft):
+    from storypipe import scout
+    cfg = {"work_dir": tmp_path, "agents": {"automemes_mode": "scout" if draft else "legacy"}}
+    (tmp_path / "scan").mkdir()
+    (tmp_path / "scan/rec.json").touch()
+    monkeypatch.setattr(scout, "drafts" if draft else "run", lambda *args: [("RESULT", "ok")])
+    assert agent.memes(cfg, tmp_path / "rec.mov", drafts_only=draft, mode=None if draft else "scout") == [("RESULT","ok")]
+
+
+def test_scout_usage_attribution(tmp_path,monkeypatch):
+    from storypipe import scout, usage
+    cfg = {"work_dir":tmp_path}
+    (tmp_path / "scan").mkdir()
+    scan.scan_path(cfg,tmp_path / "rec.mov").touch()
+    def ask(cfg,task,*args):
+        usage.record(cfg,task,"claude",None,None,0)
+    def pick(cfg,*args):
+        scout.llm.ask(cfg,"automemes","review")
+        return []
+    monkeypatch.setattr(scout.llm,"ask",ask)
+    monkeypatch.setattr(scout,"run",pick)
+    agent.memes(cfg,tmp_path / "rec.mov",mode="scout")
+    assert usage.summary(cfg)[0]["task"] == "automemes-scout"
+
+
+@pytest.mark.parametrize("legacy",[False,True])
+@pytest.mark.parametrize("raw,reason,count",[
+    ("bad output","not JSON",None),
+    ('{"subtype":"error_max_turns","usage":{"input_tokens":12,"output_tokens":2}}',"error_max_turns",12),
+])
+def test_claude_missing_result_logs_raw_and_usage(tmp_path,monkeypatch,legacy,raw,reason,count):
+    cfg = {"work_dir":tmp_path}
+    (tmp_path / "scan").mkdir()
+    scan.scan_path(cfg,tmp_path / "rec.mov").touch()
+    monkeypatch.setattr(scan,"scan",lambda *a: {})
+    monkeypatch.setattr(clip_review,"review",lambda *a: {"moments":[dict(peak=1,clip_score=80)]})
+    def fake(cmd,stdout=None,**kwargs):
+        if stdout:
+            stdout.write(raw)
+        return CompletedProcess(cmd,0,raw,"")
+    monkeypatch.setattr(agent.subprocess,"run",fake)
+    with pytest.raises(SystemExit) as err:
+        if legacy:
+            agent.memes(cfg,tmp_path / "rec.mov")
+        else:
+            agent.llm.ask(cfg,"automemes","review")
+    msg = str(err.value)
+    assert f"Claude returned no result ({reason}); see " in msg
+    assert raw in Path(msg.split("; see ")[-1]).read_text()
+    assert json.loads((tmp_path / "agent/usage.jsonl").read_text())["input"] == count
+
+
+def test_codex_reports_earlier_results_and_saves_both_logs(tmp_path,monkeypatch):
+    cfg = {"work_dir":tmp_path}
+    (tmp_path / "scan").mkdir()
+    scan.scan_path(cfg,tmp_path / "rec.mov").touch()
+    monkeypatch.setattr(scan,"scan",lambda *a: {})
+    monkeypatch.setattr(clip_review,"review",lambda *a: {"moments":[dict(peak=1,clip_score=80)]})
+    items = [dict(type="agent_message",text="RESULT: first"),
+             dict(type="command_execution",command="peek rec",aggregated_output="frames ready",exit_code=0),
+             dict(type="agent_message",text="SKIPPED: empty")]
+    raw = "".join(json.dumps(dict(type="item.completed",item=i))+"\n" for i in items)
+    def fake(cmd,stdout,**kwargs):
+        stdout.write(raw)
+        Path(cmd[cmd.index("-o")+1]).write_text("RESULT: first\nRESULT: last")
+        return CompletedProcess(cmd,0)
+    monkeypatch.setattr(agent.subprocess,"run",fake)
+    assert agent.memes(cfg,tmp_path / "rec.mov","codex") == [("RESULT","first"),("SKIPPED","empty"),("RESULT","last")]
+    assert (tmp_path / "agent/memes-rec.jsonl").read_text() == raw
+    log = (tmp_path / "agent/memes-rec.log").read_text()
+    assert all(t in log for t in ("RESULT: first","peek rec","frames ready","RESULT: last"))
+    assert "item.completed" not in log

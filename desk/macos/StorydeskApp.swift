@@ -152,6 +152,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if let hs = j["holes"] as? [[Double]] { holes = hs.compactMap { $0.count == 2 ? (CGFloat($0[0]), CGFloat($0[1])) : nil } }
     }
 
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = false
+        panel.beginSheetModal(for: window) { result in
+            completionHandler(result == .OK ? panel.urls : nil)
+        }
+    }
+
     // window.open / target=_blank → default browser
     func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? {
         if let u = a.request.url { NSWorkspace.shared.open(u) }

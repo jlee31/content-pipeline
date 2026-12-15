@@ -8,10 +8,15 @@ Precedence: `--llm` on a run > the app-wide switch (work/llm.txt, set by Storyde
 > config.yaml `agents:` per task > agents.provider > claude.
 Each checkout picks its primary in work/llm.txt (not committed): Claude on this machine, Codex on the other.
 OpenRouter is the backup for either login when that usage limit is reached."""
+import json
 import os
 import re
 import subprocess
+import time
+from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
+from storypipe import usage
 from storypipe.config import ROOT
 
 PROVIDERS = ("claude", "codex", "openrouter")
@@ -119,7 +124,7 @@ def guard(deny):
     return ("\n\nHard limits (never break these):\n" + "\n".join(lines)) if lines else ""
 
 
-def launch(cfg, task, prompt, override=None, allow=(), deny=(), extra_deny=(), *, read_only=False):
+def launch(cfg, task, prompt, override=None, allow=(), deny=(), extra_deny=(), *, read_only=False, json_out=False, last_file=None):
     """-> (command, environment, cli name) for one headless agent run in the project root.
     Claude: `claude -p`. `--allowedTools` and `--disallowedTools` are variadic and consume every
     following token, so `--tools` and `--model` come first, an empty list is omitted, and a deny
@@ -134,11 +139,13 @@ def launch(cfg, task, prompt, override=None, allow=(), deny=(), extra_deny=(), *
             cmd += ["-c", "sandbox_workspace_write.network_access=true"]
         if model:
             cmd += ["--model", model]
+        if json_out:
+            cmd += ["--json", "-o", str(last_file)]
         return cmd + [prompt + guard(deny)], dict(os.environ), "codex"
     extra, env = env_for(cfg, task, override)
     # `--tools` enables the named tools. It has to precede the variadic lists or an empty
     # `--disallowedTools` swallows it and Read is present but not enabled.
-    cmd = ["claude", "-p", prompt, "--output-format", "text", "--permission-mode", "acceptEdits", *extra]
+    cmd = ["claude", "-p", prompt, "--output-format", "json" if json_out else "text", "--permission-mode", "acceptEdits", *extra]
     if read_only:
         cmd += ["--tools", ",".join(allow)]
     if allow:
@@ -193,3 +200,145 @@ def run(cfg, task, prompt, override=None, allow=(), deny=(), extra_deny=(), *,
 
 def missing(cli):
     return SystemExit(f"`{cli}` CLI not found; install {'Codex' if cli == 'codex' else 'Claude Code'} and log in first")
+
+
+def token_count(value):
+    if type(value) is not int or value < 0:
+        raise ValueError("invalid token count")
+    return value
+
+
+class ClaudeReplyError(SystemExit):
+    def __init__(self, message, counts=None):
+        super().__init__(message)
+        self.counts = counts
+
+
+def claude_reply(stdout):
+    try:
+        reply = json.loads(stdout)
+    except ValueError:
+        raise ClaudeReplyError("Claude returned no result (not JSON)") from None
+    if not isinstance(reply, dict):
+        raise ClaudeReplyError("Claude returned no result (unexpected JSON)")
+    try:
+        u = reply["usage"]
+        counts = dict(input=token_count(u.get("input_tokens")) + token_count(u.get("cache_creation_input_tokens", 0)),
+                      cached=token_count(u.get("cache_read_input_tokens", 0)),
+                      output=token_count(u.get("output_tokens")), cost_usd=reply.get("total_cost_usd"))
+    except (ValueError, KeyError, AttributeError, TypeError):
+        counts = None
+    result = reply.get("result")
+    if not isinstance(result, str) or not result.strip():
+        raise ClaudeReplyError(f"Claude returned no result ({reply.get('subtype') or 'unknown subtype'})", counts)
+    if reply.get("is_error"):
+        raise ClaudeReplyError(f"Claude call failed: {result}", counts)
+    return result, counts
+
+
+def codex_events(jsonl):
+    for line in jsonl.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict):
+            yield event
+
+
+def codex_transcript(jsonl, last):
+    messages, transcript = [], []
+    for event in codex_events(jsonl):
+        item = event.get("item")
+        if event.get("type") != "item.completed" or not isinstance(item, dict):
+            continue
+        if item.get("type") == "agent_message" and isinstance(item.get("text"), str):
+            messages.append(item["text"])
+            transcript.append(item["text"])
+        elif item.get("type") == "command_execution":
+            transcript.append(f"$ {item.get('command', '')}\n{item.get('aggregated_output') or ''}".rstrip())
+    if last and last not in messages:
+        messages.append(last)
+        transcript.append(last)
+    return "\n\n".join(transcript), "\n".join(messages)
+
+
+def codex_reply(jsonl, last_message):
+    counts = dict(input=0, cached=0, output=0, cost_usd=None)
+    found = False
+    for event in codex_events(jsonl):
+        if event.get("type") == "turn.failed":
+            raise SystemExit(f"Codex call failed: {event.get('error')}")
+        if event.get("type") == "turn.completed":
+            try:
+                u = event["usage"]
+                cached = token_count(u.get("cached_input_tokens", 0))
+                counts["input"] += token_count(u.get("input_tokens")) - cached
+                counts["cached"] += cached
+                counts["output"] += token_count(u.get("output_tokens"))
+                found = True
+            except (ValueError, KeyError, AttributeError, TypeError):
+                return last_message, None
+    return last_message, counts if found else None
+
+
+SCOUT_SYSTEM = "You review gameplay frame sheets. Open the listed images with Read. Reply with exactly the format asked for and nothing else."
+
+
+def ask(cfg, task, prompt, images=(), use=None, *, timeout=900):
+    """One read-only reply. A Claude or Codex usage-limit failure retries once on OpenRouter (vision model
+    when images are attached), like run()."""
+    provider, _ = choice(cfg, task, use)
+    try:
+        return _ask(cfg, task, prompt, images, use, timeout=timeout)
+    except SystemExit as exc:
+        if provider == "openrouter" or not exhausted(str(exc)):
+            raise
+        backup = backup_model(cfg, vision=bool(images))
+        print(f"{provider} usage limit; retrying on {label(cfg, task, backup)}", flush=True)
+        return _ask(cfg, task, prompt, images, backup, timeout=timeout)
+
+
+def _ask(cfg, task, prompt, images=(), use=None, *, timeout=900):
+    provider, model = choice(cfg, task, use)
+    images = [Path(p).resolve() for p in images]
+    if images:
+        prompt += "\n\nImages, in order:\n" + "\n".join(f"{i}. {p}" for i, p in enumerate(images, 1))
+    extra, env = env_for(cfg, task, use)
+    started = time.monotonic()
+    tokens = None
+    with TemporaryDirectory() as folder:
+        last = Path(folder) / "last.txt"
+        if provider == "codex":
+            cmd = ["codex", "exec", "--color", "never", "--sandbox", "read-only", "-C", str(ROOT),
+                   "--json", "-o", str(last), *extra, prompt, *[f"--image={p}" for p in images]]
+        else:
+            cmd = ["claude", "-p", prompt, "--output-format", "json", "--tools", "Read",
+                   "--allowedTools", "Read", "--system-prompt", SCOUT_SYSTEM, *extra]
+        try:
+            proc = subprocess.run(cmd, cwd=ROOT, env=env, text=True, capture_output=True, timeout=timeout)
+            if proc.returncode and (provider == "codex" or not proc.stdout):
+                raise SystemExit(f"{provider} call failed: {(proc.stderr or proc.stdout)[-500:]}")
+            if provider == "codex":
+                reply, tokens = codex_reply(proc.stdout, last.read_text() if last.exists() else "")
+            else:
+                try:
+                    reply, tokens = claude_reply(proc.stdout)
+                except ClaudeReplyError as exc:
+                    tokens = exc.counts
+                    folder = cfg["work_dir"] / "agent"
+                    folder.mkdir(parents=True, exist_ok=True)
+                    with NamedTemporaryFile(mode="w", prefix="claude-error-", suffix=".log", dir=folder, delete=False) as f:
+                        f.write(proc.stdout)
+                        if proc.stderr:
+                            f.write("\n" + proc.stderr)
+                    raise SystemExit(f"{exc}; see {f.name}") from None
+                if proc.returncode:
+                    raise SystemExit(f"{provider} call failed: {(proc.stderr or reply)[-500:]}")
+            if not isinstance(reply, str) or not reply.strip():
+                raise SystemExit(f"{provider} returned an empty reply")
+            return reply
+        except FileNotFoundError:
+            raise missing(cmd[0])
+        finally:
+            usage.record(cfg, task, provider, model, tokens, time.monotonic() - started)

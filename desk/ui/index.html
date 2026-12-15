@@ -43,9 +43,15 @@
   </aside>
 
   <div class="overlay" id="overlay" hidden></div>
+  <dialog id="blind-dialog" aria-labelledby="blind-title">
+    <header><h2 id="blind-title">Blind comparison</h2><button class="btn" id="blind-close" aria-label="Close blind comparison">Close</button></header>
+    <div id="blind-body"></div>
+    <p id="blind-error" role="alert"></p>
+  </dialog>
   <div class="toast" id="toast"></div>
   <script src="sfx.js"></script>
   <script src="stats.js"></script>
+  <script src="comparison.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

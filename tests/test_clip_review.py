@@ -37,6 +37,11 @@ def test_grade_rejects_a_duplicated_peak_and_accepts_a_string_peak():
         grade(candidates, [row(10), row(10)])
 
 
+def claude_json(text):
+    """What `claude -p --output-format json` prints for a successful reply."""
+    return json.dumps({"type": "result", "result": text, "usage": {"input_tokens": 1, "output_tokens": 1}})
+
+
 def test_review_retries_once_when_a_peak_is_missing(tmp_path, monkeypatch):
     video = tmp_path / "rec.mov"
     video.write_bytes(b"x")
@@ -54,7 +59,7 @@ def test_review_retries_once_when_a_peak_is_missing(tmp_path, monkeypatch):
     def run(cmd, **kwargs):
         calls.append(cmd)
         body = json.dumps([dict(row, peak=1)]) if len(calls) == 1 else json.dumps([row])
-        return subprocess.CompletedProcess(cmd, 0, body, "")
+        return subprocess.CompletedProcess(cmd, 0, claude_json(body), "")
 
     monkeypatch.setattr(subprocess, "run", run)
     review(cfg, video, {"moments": [], "duration": 100, "scan_candidates": []})
@@ -89,7 +94,7 @@ def test_review_keeps_codex_and_retries_a_usage_limit_on_openrouter(tmp_path, mo
         calls.append(cmd)
         if len(calls) == 1:
             return subprocess.CompletedProcess(cmd, 1, "", "You've hit your usage limit")
-        return subprocess.CompletedProcess(cmd, 0, json.dumps([row]), "")
+        return subprocess.CompletedProcess(cmd, 0, claude_json(json.dumps([row])), "")
 
     monkeypatch.setattr(subprocess, "run", run)
     review(cfg, video, {"moments": [], "duration": 100, "scan_candidates": []}, "codex")

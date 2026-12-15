@@ -61,11 +61,11 @@ def resolve(cfg, source, text):
     return source
 
 
-def main():
+def main(argv=None):
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "find", "peek", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
-                                       "fetch", "auto", "automemes", "finish-memes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "winners", "leet", "llm-env", "llm"])
+                                       "fetch", "auto", "automemes", "finish-memes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "winners", "usage", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
@@ -78,6 +78,7 @@ def main():
     p.add_argument("--draft", help="meme-revise: current draft text, including unsaved edits")
     p.add_argument("--stage", action="store_true", help="leet: just stage an existing render for upload")
     p.add_argument("--at", help="upload: YouTube scheduled publish time, ISO 8601 UTC (e.g. 2026-11-20T18:00:00Z)")
+    p.add_argument("--mode", choices=["legacy", "scout"], help="automemes: override the editing mode")
     p.add_argument("--drafts-only", action="store_true", help="automemes: save editable clip drafts")
     p.add_argument("--min-score", type=int, help="automemes: draft saved moments at or above this rubric score (0-100; default memes.min_score)")
     p.add_argument("--flags", action="store_true", help="automemes/cuts: only the moments flagged in Storydesk")
@@ -88,8 +89,15 @@ def main():
     p.add_argument("--llm", help="auto/automemes/leet: claude | codex | openrouter | <provider>:<model> (default: config.yaml agents:)")
     p.add_argument("--json", action="store_true", help="stats: print the report as JSON")
     p.add_argument("--dry-run", action="store_true", help="stats link: preview matches")
-    args = p.parse_args()
+    p.add_argument("--days", type=float, default=7, help="usage: lookback in days")
+    args = p.parse_args(argv)
     cfg = config.load()
+    if args.command == "usage":
+        from storypipe import usage
+        print(f"{'TASK':24} {'CALLS':>6} {'INPUT':>12} {'CACHED':>12} {'OUTPUT':>10} {'COST USD':>10}")
+        for row in usage.summary(cfg, args.days):
+            print("{task:24} {calls:6} {input:12} {cached:12} {output:10} {cost_usd:10.4f}".format(**row))
+        return
     # Storydesk calls these helpers for configuration, previews and account checks.
     if args.command not in ("llm", "llm-env", "flag-window", "meme-caption-preview",
                             "youtube-auth", "youtube-status", "tiktok-auth",
@@ -133,9 +141,9 @@ def main():
         return agent.run(cfg, args.source, args.llm)
     if args.command == "automemes":
         if not args.source:
-            p.error("automemes <recording> [--flags] [--drafts-only] [--min-score N]")
+            p.error("automemes <recording> [--flags] [--drafts-only] [--min-score N] [--mode legacy|scout]")
         return agent.memes(cfg, args.source, args.llm, args.flags, drafts_only=args.drafts_only,
-                           min_score=args.min_score)
+                           min_score=args.min_score, mode=args.mode)
     if args.command == "finish-memes":
         return agent.finish_memes(cfg, args.source, args.llm)
     if args.command == "meme-revise":
