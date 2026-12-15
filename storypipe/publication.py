@@ -1,0 +1,44 @@
+"""Access to published.json, shared by uploads, scheduling and stats linking."""
+import fcntl
+import json
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+
+def path(cfg):
+    return Path(cfg["work_dir"]) / "published.json"
+
+
+def read(cfg):
+    try:
+        return json.loads(path(cfg).read_text())
+    except FileNotFoundError:
+        return {}
+
+
+@contextmanager
+def locked(cfg):
+    log = path(cfg)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield read(cfg)
+
+
+def record(cfg, log, item_id, platform, result):
+    """Record a successful upload while holding the publication lock."""
+    from storypipe import db
+
+    result = {"at": db.now(), **result}
+    db.record_upload(cfg, item_id, platform, result)
+    log.setdefault(item_id, {})[platform] = result
+    dest = path(cfg)
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=dest.parent, delete=False) as temp:
+        try:
+            json.dump(log, temp, indent=2, ensure_ascii=False)
+            temp.close()
+            Path(temp.name).replace(dest)
+        finally:
+            Path(temp.name).unlink(missing_ok=True)
+    return result

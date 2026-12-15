@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import sys
 
 import pytest
@@ -115,3 +116,10 @@ def test_batch_startup_reports_and_reconciles_file_state(cfg, monkeypatch, capsy
     warnings = capsys.readouterr().err
     assert "missing.mp4" in warnings
     assert "stale" not in warnings and "file-only-upload" not in warnings
+
+
+def test_clean_startup_works_while_another_job_holds_write_reservation(cfg):
+    db.upsert_item(cfg, "draft")
+    with sqlite3.connect(cfg["work_dir"] / "pipeline.db") as writer:
+        writer.execute("BEGIN IMMEDIATE")
+        assert db.import_existing(cfg) == []

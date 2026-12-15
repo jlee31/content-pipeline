@@ -28,6 +28,20 @@ def test_long_title_is_cut_to_youtube_limit(tmp_path):
     assert len(m["title"]) <= 100 and m["title"].endswith("#Shorts")
 
 
+def test_multipart_caption_keeps_distinct_part_after_youtube_truncation(tmp_path):
+    from storypipe import render
+
+    title = "A very long story title " * 6
+    titles = []
+    for part in ("1/2", "2/2"):
+        caption = render.post_text(CFG, {"title": title.strip(), "part": part, "subreddit": None, "url": None}, None)
+        cfg = review(tmp_path, "vid", caption)
+        titles.append(publish.metadata(cfg, "vid")["title"])
+    assert titles[0].endswith("(Part 1) #Shorts")
+    assert titles[1].endswith("(Part 2) #Shorts")
+    assert max(map(len, titles)) <= 100
+
+
 def test_code_from_redirect_url():
     assert publish.code_from("https://example.com/cb?code=abc123&scopes=x&state=1") == "abc123"
     assert publish.code_from("  abc123 ") == "abc123"
@@ -157,7 +171,8 @@ def test_legacy_youtube_token_keeps_data_access_but_needs_analytics_consent(tmp_
     cfg = yt_setup(tmp_path, monkeypatch, creds)
     monkeypatch.setattr(googleapiclient.discovery, "build", lambda name, version, **kw: (name, version))
     assert publish.youtube_client(cfg, "gta", interactive=False) == ("youtube", "v3")
-    assert publish.youtube_account_status(cfg, "gta")["status"] == "rescope"
+    status = publish.youtube_account_status(cfg, "gta")
+    assert status["status"] == "connected" and "analytics" in status["message"].lower()
     with pytest.raises(SystemExit, match="analytics"):
         publish.youtube_analytics_client(cfg, "gta")
 

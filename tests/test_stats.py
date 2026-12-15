@@ -1,13 +1,15 @@
+import sys
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-from storypipe import config, db, publish, stats
+from storypipe import cli, config, db, publication, publish, stats
 
 
 def setup(tmp_path):
     cfg = {**config.load(), "work_dir": tmp_path / "work", "scripts_dir": tmp_path / "scripts",
+           "review_dir": tmp_path / "review",
            "memes_dir": tmp_path / "memes", "posted_file": tmp_path / "posted.txt"}
-    for key in ("scripts_dir", "memes_dir"):
+    for key in ("scripts_dir", "memes_dir", "review_dir"):
         cfg[key].mkdir()
     return cfg
 
@@ -35,10 +37,10 @@ def test_pull_and_report_shorts_snapshots(tmp_path, monkeypatch):
 
     def query(**params):
         assert params["filters"] == "video==yt0"
-        if params["dimensions"] == "creatorContentType":
+        if params["dimensions"] == "video,creatorContentType":
             return {"columnHeaders": [{"name": n} for n in (
-                "creatorContentType", "engagedViews", "averageViewDuration", "averageViewPercentage")],
-                    "rows": [["SHORTS", 60, 30, 75]]}
+                "video", "creatorContentType", "engagedViews", "averageViewDuration", "averageViewPercentage")],
+                    "rows": [["yt0", "SHORTS", 60, 30, 75]]}
         assert params["metrics"] == "audienceWatchRatio"
         return {"columnHeaders": [{"name": "elapsedVideoTimeRatio"}, {"name": "audienceWatchRatio"}],
                 "rows": [[0.07, 1.2], [0.08, 0.8]]}
@@ -67,6 +69,7 @@ def test_pull_and_report_shorts_snapshots(tmp_path, monkeypatch):
 def test_link_matches_unique_titles_only_and_dry_run_leaves_no_link(tmp_path, monkeypatch):
     cfg = setup(tmp_path)
     cfg["posted_file"].write_text("one\ntwo\nthree\n")
+    db.import_existing(cfg)
     for item_id, title in [("one", "Real title"), ("two", "Same title"), ("three", "Same title")]:
         (cfg["scripts_dir"] / f"{item_id}.md").write_text(f"title: {title}\nid: {item_id}\n---\nbody")
     yt = SimpleNamespace(channels=lambda: endpoint(lambda **_: {"items": [
@@ -116,11 +119,21 @@ def test_analytics_access_error_and_empty_data_keep_counts_and_null_retention(tm
     for item_id in ids:
         db.record_upload(cfg, item_id, "youtube", {"id": item_id})
     yt = SimpleNamespace(videos=lambda: endpoint(lambda **_: {"items": [
-        {"id": item_id, "status": {"privacyStatus": "public"}, "statistics": {"viewCount": "5"}} for item_id in ids]}))
+        {"id": item_id, "status": {"privacyStatus": "public"}, "statistics": {"viewCount": "5"},
+         "contentDetails": {"duration": "PT40S"}} for item_id in ids]}))
+
+    playback = []
+    fail_retention = False
 
     def query(**params):
-        if params["filters"] == "video==forbidden":
+        if params["dimensions"] == "video,creatorContentType":
+            playback.append(params["filters"])
+            return {"rows": []}
+        if params["filters"] == "video==forbidden" and fail_retention:
             raise HttpError(Response({"status": "403"}), b'{"error":{"message":"Scope or API disabled"}}')
+        if params["filters"] == "video==forbidden":
+            return {"columnHeaders": [{"name": "elapsedVideoTimeRatio"}, {"name": "audienceWatchRatio"}],
+                    "rows": [[.05, .8], [.1, .7]]}
         return {"rows": []}
 
     monkeypatch.setattr(publish, "youtube_client", lambda *a, **k: yt)
@@ -128,9 +141,70 @@ def test_analytics_access_error_and_empty_data_keep_counts_and_null_retention(tm
         reports=lambda: SimpleNamespace(query=lambda **params: SimpleNamespace(execute=lambda: query(**params)))))
 
     assert stats.pull(cfg)
+    assert abs(stats.report(cfg)["rows"][0]["kept_3s"] - .75) < 1e-6
+    fail_retention = True
+    assert stats.pull(cfg)
+    assert playback == ["video==forbidden,fresh"] * 2
     forbidden, fresh = stats.report(cfg)["rows"]
     assert forbidden["analytics_status"] == "HTTP 403"
     assert fresh["analytics_status"] == "pending"
     for row in (forbidden, fresh):
         assert row["views"] == 5 and "avg_view_pct" in row and row["avg_view_pct"] is None
         assert row["kept_3s"] is None and row["retention"] == []
+
+
+def test_report_is_read_only_even_with_unimported_files(tmp_path, monkeypatch, capsys):
+    cfg = setup(tmp_path)
+    db.upsert_item(cfg, "stale", status="draft")
+    (cfg["review_dir"] / "stale.mp4").touch()
+    config.write_json(cfg["work_dir"] / "published.json", {"from-log": {"youtube": {"id": "yt"}}})
+    monkeypatch.setattr(config, "load", lambda: cfg)
+    monkeypatch.setattr(sys, "argv", ["storypipe", "stats", "--json"])
+
+    path = cfg["work_dir"] / "pipeline.db"
+    before = path.read_bytes()
+    cli.main()
+    assert '"remote_id": "yt"' in capsys.readouterr().out
+    assert path.read_bytes() == before
+    assert db.items(cfg)[0]["status"] == "draft"
+
+
+def test_stats_link_uses_archived_uploaded_captions_and_title_limit(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    for n in (1, 2):
+        item_id = f"story-p{n}"
+        (cfg["scripts_dir"] / f"{item_id}.md").write_text(
+            f"title: Same original title\nid: {item_id}\npart: {n}/2\n---\nStory")
+        (cfg["review_dir"] / f"{item_id}.txt").write_text(f"Edited part {n} " + "x" * 120)
+        config.mark_posted(cfg, [item_id])
+    yt = SimpleNamespace(channels=lambda: endpoint(lambda **_: {"items": [
+        {"contentDetails": {"relatedPlaylists": {"uploads": "uploads"}}}]}),
+        playlistItems=lambda: endpoint(lambda **_: {"items": [
+            {"snippet": {"title": f"Edited part {n} " + "x" * 77 + " #Shorts"},
+             "contentDetails": {"videoId": f"remote{n}"}} for n in (1, 2)]}))
+    monkeypatch.setattr(publish, "youtube_client", lambda *a, **k: yt)
+    assert stats.link(cfg, dry_run=True) == {"story-p1": "remote1", "story-p2": "remote2"}
+
+
+def test_zero_duration_does_not_create_length_group():
+    rows = [{"privacy": "public", "duration_s": 0, "views": 12}]
+    assert stats.groups(rows)["duration_s"] == []
+
+
+def test_link_rechecks_upload_log_after_matching(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    cfg["posted_file"].write_text("old\n")
+    (cfg["review_dir"] / "old.txt").write_text("Uploaded title")
+
+    def uploads(**_):
+        with publication.locked(cfg) as log:
+            publication.record(cfg, log, "other", "youtube", {"id": "taken"})
+        return {"items": [{"snippet": {"title": "Uploaded title"}, "contentDetails": {"videoId": "taken"}}]}
+
+    yt = SimpleNamespace(channels=lambda: endpoint(lambda **_: {"items": [
+        {"contentDetails": {"relatedPlaylists": {"uploads": "uploads"}}}]}),
+        playlistItems=lambda: endpoint(uploads))
+    monkeypatch.setattr(publish, "youtube_client", lambda *a, **k: yt)
+
+    assert stats.link(cfg) == {}
+    assert list(publication.read(cfg)) == ["other"]

@@ -18,12 +18,11 @@ import os
 import re
 import time
 import webbrowser
-from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import requests
 
-from storypipe import db, tunnel
+from storypipe import db, publication, tunnel
 from storypipe.config import ROOT, mark_posted, read_json, write_json
 
 DEFAULTS = {
@@ -47,18 +46,27 @@ def settings(cfg):
 
 # ---- metadata --------------------------------------------------------------------------------------------
 
+def youtube_title(cfg, item_id, title):
+    tagged = settings(cfg)["youtube"]["shorts_tag"] and "#shorts" not in title.lower() and not item_id.startswith("leet-")
+    limit = 91 if tagged else 100
+    if len(title) > limit:
+        match = re.search(r" \(Part \d+\)$", title)
+        title = title[:limit - len(match[0])].rstrip() + match[0] if match else title[:limit].rstrip()
+    return f"{title} #Shorts" if tagged else title
+
+
+def caption_paragraphs(text):
+    return [p.strip() for p in text.split("\n\n") if p.strip()]
+
+
 def metadata(cfg, item_id):
     """Title, description, tags and a TikTok caption from output/review/<id>.txt (title, hashtag line, credits)."""
     txt = (cfg["review_dir"] / f"{item_id}.txt").read_text()
-    paras = [p.strip() for p in txt.split("\n\n") if p.strip()]
+    paras = caption_paragraphs(txt)
     title = paras[0].replace("\n", " ")
     tags = [w.lstrip("#") for p in paras[1:] for w in p.split() if w.startswith("#")]
     rest = [p for p in paras[1:] if not p.startswith("#")]
-    yt = settings(cfg)["youtube"]
-    yt_title = title
-    if yt["shorts_tag"] and "#shorts" not in title.lower() and not item_id.startswith("leet-"):  # leet: landscape
-        yt_title = f"{title[:91].rstrip()} #Shorts" if len(title) > 91 else f"{title} #Shorts"
-    yt_title = yt_title[:100]
+    yt_title = youtube_title(cfg, item_id, title)
     description = "\n\n".join([title, " ".join(f"#{t}" for t in tags), *rest]).strip()
     caption = f"{title} " + " ".join(f"#{t}" for t in tags)
     return {"title": yt_title, "description": description[:5000], "tags": tags, "caption": caption[:2200]}
@@ -92,7 +100,7 @@ def yt_token(cfg, account):
 
 def youtube_account_status(cfg, account):
     """Storydesk's account check: {account, status, message}, never token contents. status is connected,
-    expired (no refresh token), signin (missing / unreadable / revoked login), rescope or unknown.
+    expired (no refresh token), signin (missing / unreadable / revoked login), or unknown.
     An expired access token with a refresh token is refreshed and saved."""
     from google.auth.exceptions import RefreshError
     from google.auth.transport.requests import Request
@@ -103,7 +111,7 @@ def youtube_account_status(cfg, account):
 
     def connected(creds, message):
         if not creds.has_scopes(YT_ANALYTICS_SCOPES):
-            return out("rescope", "Signed in for uploads. Sign in again to allow analytics.")
+            return out("connected", "Signed in for uploads. Analytics access is optional and requires consent.")
         return out("connected", message)
 
     if account not in ACCOUNTS:
@@ -473,8 +481,6 @@ def run(cfg, ids, yt=True, tt=True, ig=True, publish_at=None, *, keep_review_unt
         ids = sorted(f.stem for f in cfg["review_dir"].glob("*.mp4"))
     if not ids:
         raise SystemExit("upload <id ...> | upload all   (ids are the output/review/ file names)")
-    log_path = cfg["work_dir"] / "published.json"
-    log = read_json(log_path) if log_path.exists() else {}
     # Which platforms must succeed before the review files are cleaned up. --keep-review-until-both (the
     # per-platform Post buttons) holds the files until every platform is done, but only Instagram that is
     # actually configured counts: otherwise a YouTube+TikTok post is never marked posted when IG_* is unset.
@@ -491,25 +497,26 @@ def run(cfg, ids, yt=True, tt=True, ig=True, publish_at=None, *, keep_review_unt
             if not (cfg["review_dir"] / f"{item_id}.mp4").exists():
                 summary.append(f"  MISSING  {item_id}: no output/review/{item_id}.mp4")
                 continue
-            entry = log.setdefault(item_id, {})
-            ok = True
-            for name, on, fn in (("youtube", yt, lambda: upload_youtube(cfg, item_id, publish_at)),
-                                 ("tiktok", tt, lambda: upload_tiktok(cfg, item_id)),
-                                 ("instagram", ig, lambda: upload_instagram(cfg, item_id, ig_tunnel.url))):
-                if not on or name in entry:
-                    continue
-                print(f"{item_id}: uploading to {name}...", flush=True)
-                try:
-                    entry[name] = {**fn(), "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-                    db.record_upload(cfg, item_id, name, entry[name])
-                    summary.append(f"  ok       {item_id} -> {name} {entry[name].get('url') or entry[name].get('status')}")
-                except (Exception, SystemExit) as e:
-                    ok = False
-                    summary.append(f"  FAIL     {item_id} -> {name}: {explain(e)}")
-                write_json(log_path, log)
-            if ok and required.issubset(entry):
-                mark_posted(cfg, [item_id])
-                summary.append(f"  posted   {item_id}")
+            with publication.locked(cfg) as log:
+                entry = log.get(item_id, {})
+                complete = {u["platform"] for u in db.uploads(cfg, item_id) if u["remote_id"]} | entry.keys()
+                ok = True
+                for name, on, fn in (("youtube", yt, lambda: upload_youtube(cfg, item_id, publish_at)),
+                                     ("tiktok", tt, lambda: upload_tiktok(cfg, item_id)),
+                                     ("instagram", ig, lambda: upload_instagram(cfg, item_id, ig_tunnel.url))):
+                    if not on or name in complete:
+                        continue
+                    print(f"{item_id}: uploading to {name}...", flush=True)
+                    try:
+                        result = publication.record(cfg, log, item_id, name, fn())
+                        complete.add(name)
+                        summary.append(f"  ok       {item_id} -> {name} {result.get('url') or result.get('status')}")
+                    except (Exception, SystemExit) as e:
+                        ok = False
+                        summary.append(f"  FAIL     {item_id} -> {name}: {explain(e)}")
+                if ok and required.issubset(complete):
+                    mark_posted(cfg, [item_id])
+                    summary.append(f"  posted   {item_id}")
     finally:
         ig_tunnel.close()
     print("\nupload done:\n" + "\n".join(summary))
