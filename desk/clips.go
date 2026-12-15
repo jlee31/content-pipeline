@@ -16,18 +16,19 @@ import (
 // memes made from them (content/gta/memes/*.md -> output/review/<id>.mp4).
 
 type Footage struct {
-	File     string           `json:"file"` // root-relative
-	Name     string           `json:"name"`
-	Game     string           `json:"game"`
-	Stem     string           `json:"stem"`
-	Scanned  bool             `json:"scanned"`
-	Duration float64          `json:"duration"`
-	Moments  []map[string]any `json:"moments"`
-	Memes    int              `json:"memes"`
-	Cuts     int              `json:"cuts"`
-	Thumb    string           `json:"thumb,omitempty"` // best moment's frame sheet
-	Flags    []Flag           `json:"flags"`           // moments flagged by hand while watching
-	Modified int64            `json:"modified"`
+	File      string           `json:"file"` // root-relative
+	Name      string           `json:"name"`
+	Game      string           `json:"game"`
+	Stem      string           `json:"stem"`
+	Scanned   bool             `json:"scanned"`
+	Duration  float64          `json:"duration"`
+	Moments   []map[string]any `json:"moments"`
+	Memes     int              `json:"memes"`
+	Cuts      int              `json:"cuts"`
+	Thumb     string           `json:"thumb,omitempty"`      // best moment's frame sheet
+	Flags     []Flag           `json:"flags"`                // moments flagged by hand while watching
+	FindQuery string           `json:"find_query,omitempty"` // last description search, including a miss
+	Modified  int64            `json:"modified"`
 }
 
 // CCPresets maps a color-correction preset name to the ffmpeg video filter it applies. Keep in sync with
@@ -38,6 +39,8 @@ var CCPresets = map[string]string{
 	"punchy":  "eq=contrast=1.2:saturation=1.3:gamma=0.95",
 	"warm":    "eq=contrast=1.1:saturation=1.15,colorbalance=rs=0.08:gs=0.02:bs=-0.08",
 	"crisp":   "hqdn3d=4:6:6:6,unsharp=7:7:0.7:3:3:0,unsharp=3:3:1.0:3:3:0,eq=contrast=1.12:saturation=1.2,curves=all='0/0 0.06/0.035 0.5/0.53 1/1',colorbalance=rm=0.03:bm=-0.03:rh=0.03:bh=-0.04,vignette=PI/6",
+	// ultra matches storypipe/meme.py: exposure 0.10, crushed blacks, red + blue highlights, sharpen/clarity.
+	"ultra": "curves=preset=increase_contrast,exposure=exposure=0.10:black=0.04,selectivecolor=correction_method=absolute:reds=-0.35 0.05 0.25 0.04:whites=0.12 0 -0.2 0,format=gbrp,cas=strength=1,unsharp=7:7:0.9:7:7:0,unsharp=3:3:1.2:3:3:0",
 }
 
 // Flag is a moment the person marked in the player: work/flags/<stem>.json (storypipe/flags.py reads it).
@@ -45,7 +48,8 @@ type Flag struct {
 	T      float64  `json:"t"`
 	End    *float64 `json:"end"`
 	Note   string   `json:"note"`
-	Preset string   `json:"preset,omitempty"` // "", "natural", "punchy", "warm", "crisp": bake this color correction in at render
+	Preset string   `json:"preset,omitempty"` // "", "natural", "punchy", "warm", "crisp", "ultra": bake this color correction in at render
+	Size   int      `json:"size,omitempty"`   // caption font size in px; 0 uses config.yaml memes.size
 }
 
 // UnmarshalJSON reads the old `"cc": true/false` field (pre-preset flags) as the "natural" preset, so
@@ -66,6 +70,46 @@ func (f *Flag) UnmarshalJSON(b []byte) error {
 }
 
 func flagsPath(root, stem string) string { return filepath.Join(root, "work", "flags", stem+".json") }
+
+// attachFinds adds description-search hits from work/find/<stem>.json. A hit is kept only while the
+// recording's modification time still matches the search, so a replaced file does not keep old times.
+func attachFinds(root, video string, ft *Footage) {
+	var found struct {
+		Mtime    int64            `json:"mtime"`
+		Duration float64          `json:"duration"`
+		Query    string           `json:"query"`
+		Matches  []map[string]any `json:"matches"`
+	}
+	b, err := os.ReadFile(filepath.Join(root, "work", "find", ft.Stem+".json"))
+	st, stErr := os.Stat(video)
+	if err != nil || stErr != nil || json.Unmarshal(b, &found) != nil || found.Mtime != st.ModTime().UnixNano() {
+		return
+	}
+	if ft.Duration == 0 {
+		ft.Duration = found.Duration
+	}
+	ft.FindQuery = found.Query
+	for _, m := range found.Matches {
+		start, ok1 := m["start"].(float64)
+		end, ok2 := m["end"].(float64)
+		if !ok1 || !ok2 || end <= start {
+			continue
+		}
+		m["kind"] = "found"
+		if found.Query != "" {
+			m["query"] = found.Query
+		}
+		if sheet, ok := m["sheet"].(string); ok {
+			if rel, err := filepath.Rel(root, sheet); err == nil {
+				m["sheet"] = rel
+			}
+			if ft.Thumb == "" {
+				ft.Thumb = m["sheet"].(string)
+			}
+		}
+		ft.Moments = append(ft.Moments, m)
+	}
+}
 
 // initialClipRange shifts the thirty-second editing window inside the recording.
 func initialClipRange(start, duration float64) (float64, float64) {
@@ -92,9 +136,12 @@ func uniqueMemeID(root, base string) string {
 // memeMarkdown builds a memes/<id>.md body (storypipe/meme.py's format) for a flag turned into a clip
 // straight from the Storydesk UI: sfx lines come from any sfx-noted flags that fall inside [start, end).
 // preset, if set, bakes that color-correction look into the final render (storypipe/meme.py's "cc:" key).
-func memeMarkdown(clipRel string, start, end float64, caption, preset string, sfx []Flag) string {
+func memeMarkdown(clipRel string, start, end float64, caption, preset string, size int, sfx []Flag) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "clip: %s\nstart: %.2f\nend: %.2f\ncaption: %s\n", clipRel, start, end, caption)
+	if size > 0 {
+		fmt.Fprintf(&b, "size: %d\n", size)
+	}
 	if preset != "" {
 		fmt.Fprintf(&b, "cc: %s\n", preset)
 	}
@@ -132,6 +179,9 @@ func writeFlags(root, stem string, flags []Flag) error {
 		f.Note = strings.TrimSpace(f.Note)
 		if _, ok := CCPresets[f.Preset]; !ok {
 			f.Preset = ""
+		}
+		if f.Size != 0 && (f.Size < 36 || f.Size > 160) {
+			f.Size = 0
 		}
 		clean = append(clean, f)
 	}
@@ -194,7 +244,8 @@ type Meme struct {
 	Draft    string   `json:"draft"`
 	Beats    []string `json:"beats"`
 	Seconds  float64  `json:"seconds"`
-	Status   string   `json:"status"` // new | rendered | stale | posted
+	Score    *int     `json:"score,omitempty"` // rubric score copied onto the meme so posts can be compared with it
+	Status   string   `json:"status"`          // new | rendered | stale | posted
 	Video    string   `json:"video,omitempty"`
 	Thumb    string   `json:"thumb,omitempty"`
 	Modified int64    `json:"modified"`
@@ -246,6 +297,10 @@ func scanMemes(root string) []Meme {
 			case "speed":
 				if f, err := strconv.ParseFloat(v, 64); err == nil && f > 0 {
 					speed = f
+				}
+			case "score":
+				if n, err := strconv.Atoi(v); err == nil {
+					m.Score = &n
 				}
 			}
 		}
@@ -337,6 +392,7 @@ func scanFootage(root string, memes []Meme) []Footage {
 				ft.Moments = append(ft.Moments, m)
 			}
 		}
+		attachFinds(root, f, &ft)
 		for _, m := range memes {
 			if filepath.Base(m.Clip) == ft.Name {
 				ft.Memes++

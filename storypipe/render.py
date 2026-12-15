@@ -1,12 +1,20 @@
 """Stage 6: background + voice + card + captions -> final.mp4, copied to output/review/."""
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
+from PIL import Image, ImageStat
+
 from storypipe import db
+from storypipe.background import probe_duration
 from storypipe.captions import BOX_H
 from storypipe.clean import human
 from storypipe.config import read_json
+
+# Mean under this is a black gap or a WASTED card; stddev under this is a flat menu or loading frame.
+_THUMB_MIN_LUMA = 28
+_THUMB_MIN_STD = 8
 
 
 def build_cmd(cfg, d, out):
@@ -65,9 +73,33 @@ def post_text(cfg, story, music):
 
 
 def thumbnail(video, dest, at):
-    """Cover image: a frame from while the Reddit card is on screen."""
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{at:.2f}", "-i", str(video),
-                    "-frames:v", "1", "-q:v", "2", str(dest)], check=True)
+    """Cover image near `at`: the brightest sample that isn't near-black or flat. Falls back to `at`."""
+    dur = probe_duration(video)
+    last = max(dur - 0.05, 0.0)
+    times = []
+    for off in (0.0, -0.75, 0.75, -1.5, 1.5, 2.4):
+        t = min(max(float(at) + off, 0.0), last)
+        if all(abs(t - prev) >= 0.2 for prev in times):
+            times.append(t)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        cmd = ["ffmpeg", "-y", "-v", "error"]
+        for t in times:
+            cmd += ["-ss", f"{t:.3f}", "-i", str(video)]
+        frames = []
+        for i in range(len(times)):
+            frame = tmp / f"{i}.jpg"
+            frames.append(frame)
+            cmd += ["-map", f"{i}:v:0", "-frames:v", "1", "-q:v", "2", str(frame)]
+        subprocess.run(cmd, check=True)
+        scored = []
+        for t, frame in zip(times, frames):
+            with Image.open(frame) as im:
+                stat = ImageStat.Stat(im.convert("L"))
+            scored.append((stat.mean[0], stat.stddev[0], t, frame))
+        live = [s for s in scored if s[0] >= _THUMB_MIN_LUMA and s[1] >= _THUMB_MIN_STD]
+        pick = max(live, key=lambda s: s[0]) if live else min(scored, key=lambda s: abs(s[2] - at))
+        shutil.copy(pick[3], dest)
 
 
 def run(cfg, d):

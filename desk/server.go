@@ -378,9 +378,10 @@ func (s *server) board() map[string]any {
 type action struct {
 	Platform string `json:"platform"`
 	Do       string `json:"do"`
-	Key      string `json:"key"`   // story key or leet slug
-	Text     string `json:"text"`  // revise instruction / leet question
-	Notes    string `json:"notes"` // leet notes
+	Key      string `json:"key"`       // story key or leet slug
+	Text     string `json:"text"`      // revise instruction / leet question
+	Notes    string `json:"notes"`     // leet notes
+	MinScore *int   `json:"min_score"` // automemes: draft saved moments at or above this score; nil uses config.yaml
 }
 
 var leetNumRe = regexp.MustCompile(`(?i)^\s*(leetcode\s*)?#?\d+\s*[.:)-]?\s*`)
@@ -391,7 +392,7 @@ var errBusy = fmt.Errorf("a batch / auto run is already going")
 // recording has a scan / automemes / cuts job running.
 var quietActs = map[string]bool{"edit": true, "meme-edit": true, "leet-folder": true, "reveal": true, "flags": true, "llm": true,
 	"meme-make": true, "meme-save": true, "meme-preview": true, "meme-caption-preview": true, "cc-preview": true, "open-capcut": true,
-	"rank-label": true, "youtube-status": true}
+	"rank-label": true, "youtube-status": true, "instagram-status": true}
 
 // llmSwitch is the app-wide LLM choice (work/llm.txt, storypipe/llm.py); "" = config.yaml decides (Claude).
 func (s *server) llmSwitch() string {
@@ -455,6 +456,26 @@ func (s *server) youtubeStatus(account string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// instagramStatus runs `storypipe instagram-status`, which checks the saved login (refreshing an expired
+// token) and prints only {status, message}, never the token itself.
+func (s *server) instagramStatus() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(s.root, ".venv/bin/python"), "-m", "storypipe", "instagram-status")
+	cmd.Dir = s.root
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if i := strings.LastIndex(msg, "\n"); i >= 0 {
+			msg = msg[i+1:] // last line only: a traceback could carry request details
+		}
+		return "", fmt.Errorf("instagram status check failed: %s", msg)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 // ffmpegTo runs ffmpeg with args, writing to a temp file next to dest and renaming it into place, so a failed or
 // concurrent encode never leaves a truncated mp4 at dest for the "already cut" cache check to serve forever.
 func ffmpegTo(dest string, args ...string) error {
@@ -509,6 +530,8 @@ func (s *server) act(a action) (string, error) {
 			args = append(args, "--yt", "--keep-review-until-both")
 		case "tiktok":
 			args = append(args, "--tt", "--keep-review-until-both")
+		case "instagram":
+			args = append(args, "--ig", "--keep-review-until-both")
 		case "":
 		default:
 			return "", fmt.Errorf("unknown upload platform %q", a.Platform)
@@ -722,6 +745,10 @@ func (s *server) act(a action) (string, error) {
 		return s.setLLM(a.Text)
 	case "youtube-status": // the header's YouTube panel: a.Text = one account, or "" for all; returns JSON
 		return s.youtubeStatus(a.Text)
+	case "instagram-status": // the header's Instagram panel: returns {status, message} JSON
+		// No login job: Instagram creds are a non-expiring token + user id in .env (IG_ACCESS_TOKEN /
+		// IG_USER_ID), generated once in the Meta app. Nothing to sign into from here.
+		return s.instagramStatus()
 	case "youtube-login": // browser sign-in for one account, as a job (Google's consent screen opens in the browser)
 		if !youtubeAccounts[a.Text] {
 			return "", fmt.Errorf("unknown YouTube account %q", a.Text)
@@ -774,6 +801,7 @@ func (s *server) act(a action) (string, error) {
 			T, End float64
 			Note   string
 			Preset string
+			Size   int
 		}
 		if err := json.Unmarshal([]byte(a.Text), &in); err != nil {
 			return "", fmt.Errorf("bad meme-make: %v", err)
@@ -820,7 +848,7 @@ func (s *server) act(a action) (string, error) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return "", err
 		}
-		if err := os.WriteFile(path, []byte(memeMarkdown(f, in.T, in.End, caption, preset, sfx)), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte(memeMarkdown(f, in.T, in.End, caption, preset, in.Size, sfx)), 0o644); err != nil {
 			return "", err
 		}
 		return "made " + id + " in Memes", nil
@@ -980,6 +1008,26 @@ func (s *server) act(a action) (string, error) {
 			return "CapCut isn't installed as \"CapCut\"; revealed the cut clip in Finder instead", nil
 		}
 		return "opened in CapCut: " + filepath.Base(dest), nil
+	case "find-clips":
+		f, err := footage()
+		if err != nil {
+			return "", err
+		}
+		query := strings.Join(strings.Fields(a.Text), " ")
+		if query == "" {
+			return "", fmt.Errorf("describe the clip you want")
+		}
+		if len(query) > 400 {
+			return "", fmt.Errorf("keep the description under 400 characters")
+		}
+		title := query
+		if len(title) > 80 {
+			title = title[:80]
+		}
+		// One argv. A separate --notes value that starts with "-" is parsed as a flag, so
+		// "- timelapse ..." never reaches the search.
+		s.storypipe("find: "+title, a.Key, "find", "find", f, "--notes="+query)
+		return "searching " + filepath.Base(f) + " for that clip", nil
 	case "scan", "cuts", "automemes", "cuts-flags", "automemes-flags":
 		f, err := footage()
 		if err != nil {
@@ -995,12 +1043,22 @@ func (s *server) act(a action) (string, error) {
 		}
 		if kind == "automemes" {
 			args = append(args, "--drafts-only")
+			if a.Do == "automemes" && a.MinScore != nil {
+				if *a.MinScore < 0 || *a.MinScore > 100 {
+					return "", fmt.Errorf("score must be a whole number from 0 to 100")
+				}
+				args = append(args, "--min-score", strconv.Itoa(*a.MinScore))
+			}
 		}
 		title := map[string]string{"scan": "scan ", "cuts": "cuts ", "automemes": "agent memes: ",
 			"cuts-flags": "cut flags: ", "automemes-flags": "agent memes from flags: "}[a.Do] + filepath.Base(f)
 		s.storypipe(title, a.Key, kind, args...)
+		floor := ""
+		if a.Do == "automemes" && a.MinScore != nil {
+			floor = fmt.Sprintf(" at score %d or higher", *a.MinScore)
+		}
 		return map[string]string{"scan": "scanning " + filepath.Base(f) + " for moments (~3 min per hour)",
-			"cuts": "cutting raw clips into " + cutsDir + "/", "automemes": "the agent is picking the funny moments",
+			"cuts": "cutting raw clips into " + cutsDir + "/", "automemes": "the agent is drafting moments" + floor,
 			"cuts-flags": "cutting your flagged moments into " + cutsDir + "/", "automemes-flags": "the agent is clipping your flags"}[a.Do], nil
 	case "memes":
 		if s.busy("memes") {

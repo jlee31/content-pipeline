@@ -162,12 +162,12 @@ Reddit blocks anonymous listing requests, so `fetch` needs a free app-only token
    ```
 3. `.venv/bin/python -m storypipe fetch 5`
 
-## Uploading to YouTube and TikTok (`upload`)
+## Uploading to YouTube, TikTok and Instagram (`upload`)
 
 `.venv/bin/python -m storypipe upload <id ...>` (or `upload all`, or `u` in storydesk) posts `output/review/<id>.mp4`
 with the caption from `output/review/<id>.txt`, records the result in `work/published.json`, and marks the id posted.
-`--yt` / `--tt` pick one platform; `--at 2026-11-20T18:00:00Z` schedules the YouTube publish time.
-Settings in `config.yaml` → `publish:`.
+No platform flag posts to all three; `--yt` / `--tt` / `--ig` pick a subset; `--at 2026-11-20T18:00:00Z` schedules the
+YouTube publish time. Settings in `config.yaml` → `publish:`.
 
 ## YouTube Stats
 
@@ -183,7 +183,7 @@ Run `stats link` after reviewing the proposed matches. It prefers the saved post
 
 The Data API provides views, likes, comments, visibility and duration on existing logins. To add watch metrics, enable the **YouTube Analytics API** in the Google Cloud project and sign in again for each channel from **YouTube Accounts**. Fresh public videos can have empty retention reports while YouTube processes the data. Shorts views include starts and replays. **Engaged** is YouTube's engaged-views metric. **3s watch ratio** estimates audience watch ratio at three seconds and can exceed 100% with replays.
 
-### YouTube and TikTok setup
+### YouTube, TikTok and Instagram setup
 
 **YouTube (one-time setup)**
 1. https://console.cloud.google.com → new project → *APIs & Services* → enable **YouTube Data API v3**.
@@ -209,6 +209,33 @@ schedule). Quota is 10,000 units/day; an upload costs ~1,600, so about 6 a day.
 3. `.venv/bin/python -m storypipe tiktok-auth` → log in, approve, paste the URL you land on. Token cached in
    `work/tiktok_token.json` (refreshes itself).
 
-Unaudited apps can't post publicly. The default `mode: inbox` sends the video to your TikTok **drafts**: open
-the app, add a sound if you like, post. After TikTok audits the app, set `mode: direct` and
-`privacy: PUBLIC_TO_EVERYONE`.
+The default `mode: direct` posts the video straight to the account at `tiktok.privacy`. **Unaudited apps can
+only use `SELF_ONLY`** — the video lands on the account as private and you flip it public in the app; set
+`privacy: SELF_ONLY` in `config.yaml` until the app is audited, then `PUBLIC_TO_EVERYONE` is a one-line change.
+(The old `mode: inbox` only sends an expiring app notification — no draft is created — so it's no longer the
+default.)
+
+**Instagram (one-time setup)**
+
+Instagram publishes through a Meta app with an **Instagram-login configuration** — no Facebook Page needed.
+It pulls the video from a public URL rather than a file upload, so the pipeline serves the mp4 over a
+short-lived Cloudflare tunnel while publishing: `brew install cloudflared`.
+
+1. Switch the Instagram account to **professional (Creator)**: app → Settings → Account type and tools →
+   Switch to professional account → Creator.
+2. https://developers.facebook.com → create an app (type **Business**) → add **Instagram** → **Set up** →
+   **API setup with Unified login** → **Create a new configuration** (this is "Instagram login compatible";
+   it includes the `instagram_content_publish` permission).
+3. App Roles → add the account as an **Instagram Tester** and accept the invite from the IG side
+   (instagram.com → Settings → Apps and websites → Tester invites). This lets the app publish in development
+   mode without Meta app review (skip the Webhooks and App review sections).
+4. In the configuration's **"Create an access token"** step, click **Add account**, log in, and copy the
+   account's **Instagram user ID** and its **non-expiring access token** into `.env`:
+   ```
+   IG_USER_ID=...
+   IG_ACCESS_TOKEN=...
+   ```
+
+That's it — no auth command and no token refresh (the token doesn't expire). `upload --ig` publishes via the
+Facebook Graph API with those two values. Check the connection any time with
+`.venv/bin/python -m storypipe instagram-status`. Limit: 100 API posts per 24h per account.

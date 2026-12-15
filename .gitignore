@@ -34,9 +34,12 @@ sample_story.md
 content/gta/memes/*
 !content/gta/memes/.gitkeep
 
-# your hand-written trending notes (TikTok sounds/hashtag/clip ideas)
+# hand-written trending notes stay local; the research loop commits its account list and briefs
 assets/trending/*
 !assets/trending/.gitkeep
+!assets/trending/accounts.md
+!assets/trending/briefs/
+!assets/trending/briefs/**
 content/gta/recordings/*
 !content/gta/recordings/.gitkeep
 

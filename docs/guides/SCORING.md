@@ -6,6 +6,8 @@ The goal is to identify moments with the highest potential for virality, enterta
 
 **Important:** Do not simply flag gameplay because something happened. Evaluate how entertaining, surprising, visually interesting, and shareable the moment actually is.
 
+The automatic scan score in storypipe/scan.py is a loudness-and-motion prefilter for finding busy seconds. It is not this rubric. This document is for a person or for automemes looking at frame sheets.
+
 ## 1. Core Scoring Philosophy
 
 Prioritize clips that have one or more of these characteristics:

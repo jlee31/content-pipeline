@@ -1,8 +1,9 @@
 import json
+import subprocess
 
 import pytest
 
-from storypipe.clip_review import grade, save_review
+from storypipe.clip_review import grade, loads_review, review, save_review
 
 
 def test_rubric_controls_selection_even_when_the_loudest_clip_loses(tmp_path):
@@ -23,3 +24,78 @@ def test_rubric_controls_selection_even_when_the_loudest_clip_loses(tmp_path):
     rows[0]["points"]["surprise"] = 41
     with pytest.raises(ValueError):
         grade(candidates, rows)
+
+
+def test_grade_rejects_a_duplicated_peak_and_accepts_a_string_peak():
+    candidates = [dict(peak=t, start=t - 4, end=t + 4) for t in (10, 20)]
+    def row(peak):
+        return dict(peak=peak, reason="Visible gameplay evidence", must_flag=False,
+                    points={"entertainment": 0, "surprise": 0, "visual": 0, "payoff": 0, "shareability": 0})
+    rows = [row(10), row("20")]
+    assert [m["peak"] for m in grade(candidates, rows)] == [10, 20]
+    with pytest.raises(ValueError, match="Expected peaks"):
+        grade(candidates, [row(10), row(10)])
+
+
+def test_review_retries_once_when_a_peak_is_missing(tmp_path, monkeypatch):
+    video = tmp_path / "rec.mov"
+    video.write_bytes(b"x")
+    work = tmp_path / "work"
+    (work / "scan").mkdir(parents=True)
+    (work / "llm.txt").write_text("claude\n")
+    cfg = {"work_dir": work, "agents": {"automemes": "claude", "provider": "claude"}}
+    monkeypatch.setattr("storypipe.clip_review.flags.load", lambda *a, **k: [])
+    monkeypatch.setattr("storypipe.clip_review.candidates", lambda *a, **k: [
+        {"peak": 70, "start": 60, "end": 80, "sheet": str(tmp_path / "s.jpg")}])
+    calls = []
+    row = {"peak": 70, "reason": "nothing landed", "must_flag": False,
+           "points": {"entertainment": 0, "surprise": 0, "visual": 0, "payoff": 0, "shareability": 0}}
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        body = json.dumps([dict(row, peak=1)]) if len(calls) == 1 else json.dumps([row])
+        return subprocess.CompletedProcess(cmd, 0, body, "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    review(cfg, video, {"moments": [], "duration": 100, "scan_candidates": []})
+    assert len(calls) == 2
+    assert calls[0][0] == "claude" and calls[1][0] == "claude"
+
+
+def test_loads_review_accepts_a_fenced_array_after_prose():
+    raw = "Inspected all 8 sheets.\n\n```json\n[{\"peak\": 126}]\n```\nBottom line."
+    assert loads_review(raw) == [{"peak": 126}]
+    assert loads_review("[{\"peak\": 70}]") == [{"peak": 70}]
+
+
+def test_review_keeps_codex_and_retries_a_usage_limit_on_openrouter(tmp_path, monkeypatch):
+    video = tmp_path / "rec.mov"
+    video.write_bytes(b"x")
+    work = tmp_path / "work"
+    (work / "scan").mkdir(parents=True)
+    (work / "llm.txt").write_text("codex\n")
+    cfg = {"work_dir": work, "agents": {
+        "automemes": "codex", "provider": "codex",
+        "openrouter": {"model": "text-model", "vision": "vision-model"}}}
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    monkeypatch.setattr("storypipe.clip_review.flags.load", lambda *a, **k: [])
+    monkeypatch.setattr("storypipe.clip_review.candidates", lambda *a, **k: [
+        {"peak": 70, "start": 60, "end": 80, "sheet": str(tmp_path / "s.jpg")}])
+    calls = []
+    row = {"peak": 70, "reason": "nothing landed", "must_flag": False,
+           "points": {"entertainment": 0, "surprise": 0, "visual": 0, "payoff": 0, "shareability": 0}}
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        if len(calls) == 1:
+            return subprocess.CompletedProcess(cmd, 1, "", "You've hit your usage limit")
+        return subprocess.CompletedProcess(cmd, 0, json.dumps([row]), "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    review(cfg, video, {"moments": [], "duration": 100, "scan_candidates": []}, "codex")
+    assert calls[0][0] == "codex"
+    backup = calls[1]
+    assert backup[0] == "claude"
+    assert backup[backup.index("--model") + 1] == "vision-model"
+    assert backup[backup.index("--tools") + 1] == "Read"
+    assert "--disallowedTools" not in backup

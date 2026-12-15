@@ -80,14 +80,47 @@ func TestScanClips(t *testing.T) {
 	os.WriteFile(filepath.Join(root, memesDir, "a.md"), []byte("clip: content/gta/recordings/rec.mov\nstart: 0:50\nend: 1:00\nspeed: 0.5\ncaption: me when\n---\n2 | BRO\n"), 0o644)
 	os.WriteFile(filepath.Join(root, memesDir, "b.md"), []byte("clip: content/gta/recordings/rec.mov\nstart: 10\nend: 20\n"), 0o644)
 	os.WriteFile(filepath.Join(root, reviewDir, "b.mp4"), nil, 0o644)
+	rec := filepath.Join(root, recordingsDir, "rec.mov")
+	st, err := os.Stat(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sheet := filepath.Join(root, "work", "find", "rec", "match.jpg")
+	os.MkdirAll(filepath.Dir(sheet), 0o755)
+	os.WriteFile(sheet, nil, 0o644)
+	os.WriteFile(filepath.Join(root, "work", "find", "rec.json"), []byte(fmt.Sprintf(
+		`{"mtime":%d,"duration":600,"query":"cocaine under the sea","matches":[{"start":80,"end":200,"clip_reason":"swimming the seabed","sheet":%q}]}`,
+		st.ModTime().UnixNano(), sheet)), 0o644)
 
 	memes := scanMemes(root)
 	if len(memes) != 2 || memes[0].Seconds != 20 || memes[0].Status != "new" || len(memes[0].Beats) != 1 || memes[1].Status != "rendered" {
 		t.Fatalf("memes: %+v", memes)
 	}
 	ft := scanFootage(root, memes)
-	if len(ft) != 1 || !ft[0].Scanned || ft[0].Memes != 2 || ft[0].Thumb != "work/scan/rec/m02.jpg" || len(ft[0].Moments) != 2 {
+	if len(ft) != 1 || !ft[0].Scanned || ft[0].Memes != 2 || ft[0].Thumb != "work/scan/rec/m02.jpg" || len(ft[0].Moments) != 3 {
 		t.Fatalf("footage: %+v", ft)
+	}
+	found := ft[0].Moments[2]
+	if found["kind"] != "found" || found["query"] != "cocaine under the sea" || found["start"].(float64) != 80 || ft[0].FindQuery != "cocaine under the sea" {
+		t.Fatalf("find: %+v", found)
+	}
+}
+
+func TestFindMissKeepsTheDescription(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, recordingsDir), 0o755)
+	rec := filepath.Join(root, recordingsDir, "rec.mov")
+	os.WriteFile(rec, nil, 0o644)
+	st, err := os.Stat(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Join(root, "work", "find"), 0o755)
+	os.WriteFile(filepath.Join(root, "work", "find", "rec.json"), []byte(fmt.Sprintf(
+		`{"mtime":%d,"duration":30,"query":"- timelapse --keep","matches":[]}`, st.ModTime().UnixNano())), 0o644)
+	ft := scanFootage(root, nil)
+	if len(ft) != 1 || ft[0].FindQuery != "- timelapse --keep" || len(ft[0].Moments) != 0 {
+		t.Fatalf("miss: %+v", ft)
 	}
 }
 
@@ -292,7 +325,7 @@ func TestMemeMakeFromFlag(t *testing.T) {
 
 	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
 	msg, err := s.act(action{Do: "meme-make", Key: "content/gta/recordings/test.mp4",
-		Text: `{"t":20,"end":28,"note":"nice crash","preset":"punchy"}`})
+		Text: `{"t":20,"end":28,"note":"nice crash","preset":"punchy","size":80}`})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +339,7 @@ func TestMemeMakeFromFlag(t *testing.T) {
 	b, _ := os.ReadFile(matches[0])
 	body := string(b)
 	for _, want := range []string{"cc: punchy", "clip: content/gta/recordings/test.mp4", "start: 20.00", "end: 28.00",
-		"caption: nice crash", "2.00 | sfx: vine-boom.mp3"} {
+		"caption: nice crash", "size: 80", "2.00 | sfx: vine-boom.mp3"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in:\n%s", want, body)
 		}
@@ -431,6 +464,9 @@ func TestCCPreview(t *testing.T) {
 		if p == "" || mtime(filepath.Join(root, p)) == 0 {
 			t.Errorf("missing preview file %q", p)
 		}
+	}
+	if _, err := s.act(action{Do: "cc-preview", Key: "content/gta/recordings/test.mp4", Text: `{"t":0,"end":1,"preset":"ultra"}`}); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := s.act(action{Do: "cc-preview", Key: "content/gta/recordings/test.mp4", Text: `{"t":0,"end":1,"preset":"nope"}`}); err == nil {
 		t.Error("unknown preset should error")
@@ -636,6 +672,41 @@ func TestRankLabel(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(root, rankEventsFile))
 	if !strings.Contains(string(b), `"event":"label","video":"content/gta/recordings/rec.mp4","t":12.5,"label":1`) {
 		t.Fatalf("events = %s", b)
+	}
+}
+
+func TestAutomemesScoreFloor(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, recordingsDir), 0o755)
+	os.MkdirAll(filepath.Join(root, ".venv", "bin"), 0o755)
+	os.WriteFile(filepath.Join(root, recordingsDir, "test.mp4"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(root, ".venv", "bin", "python"), []byte("#!/bin/sh\nprintf '%s\n' \"$@\" > argv.txt\n"), 0o755)
+	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
+	tooHigh := 101
+	if _, err := s.act(action{Do: "automemes", Key: "content/gta/recordings/test.mp4", MinScore: &tooHigh}); err == nil || !strings.Contains(err.Error(), "0 to 100") {
+		t.Fatalf("101 should be rejected, err=%v jobs=%d", err, len(s.jobs))
+	}
+	if len(s.jobs) != 0 {
+		t.Fatal("an invalid score started a job")
+	}
+	zero := 0
+	msg, err := s.act(action{Do: "automemes", Key: "content/gta/recordings/test.mp4", MinScore: &zero})
+	if err != nil || !strings.Contains(msg, "score 0 or higher") {
+		t.Fatalf("msg=%q err=%v", msg, err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for s.keyBusy("content/gta/recordings/test.mp4") {
+		if time.Now().After(deadline) {
+			t.Fatal("automemes job never finished")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	b, err := os.ReadFile(filepath.Join(root, "argv.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "--min-score\n0\n") || !strings.Contains(string(b), "--drafts-only\n") {
+		t.Fatalf("argv = %q", b)
 	}
 }
 

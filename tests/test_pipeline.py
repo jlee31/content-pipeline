@@ -204,7 +204,10 @@ def test_meme_parse(tmp_path):
     f.write_text("clip: videos/gta6/a.mkv\nstart: 12:31.5\nend: 12:43.5\ncaption: when the cop says pull over\n"
                  "speed: 1.5\n---\n2 | WAIT FOR IT\n3-7 | BRO\n")
     m = meme.parse(f)
-    assert m["id"] == "jet" and m["start"] == 751.5 and m["duration"] == 8.0
+    assert m["id"] == "jet" and m["start"] == 751.5 and m["duration"] == 8.0 and m["size"] is None
+    sized = tmp_path / "big.md"
+    sized.write_text("clip: videos/gta6/a.mkv\nstart: 1\nend: 2\ncaption: hi\nsize: 96\n---\n")
+    assert meme.parse(sized)["size"] == 96
     assert m["title"] == "when the cop says pull over" and m["layout"] == "fit"
     # first beat is cut off by the second; second is capped at the video end
     assert m["beats"] == [(2.0, 3.0, "WAIT FOR IT"), (3.0, 7.0, "BRO")]
@@ -239,13 +242,49 @@ def test_meme_post_text_merges_trending_tags_up_to_cap(tmp_path, monkeypatch):
 
 
 def test_meme_cmd_fit_with_beats_and_game_audio(tmp_path):
+    from PIL import Image
+
     from storypipe import meme
     f = tmp_path / "m.md"
     f.write_text("clip: a.mkv\nstart: 10\nend: 20\ncaption: hi\n---\n1 | YO\n")
     cmd = meme.build_cmd(CFG, meme.parse(f), tmp_path, tmp_path / "o.mp4")
     graph = cmd[cmd.index("-filter_complex") + 1]
-    assert "boxblur" in graph and "enable='between(t,1.000,3.000)'" in graph and "loudnorm" in graph
+    w, h = CFG["video"]["width"], CFG["video"]["height"]
+    assert f"crop={w}:{h}" in graph and "boxblur" not in graph
+    assert "enable='between(t,1.000,3.000)'" in graph and "loudnorm" in graph
     assert cmd[cmd.index("-map") + 1] == "[v1]" and (tmp_path / "caption.png").exists()
+    cap = Image.open(tmp_path / "caption.png")
+    assert cap.mode == "RGBA"
+    # the old fit layout was a solid white bar across the top; the overlay leaves that region clear
+    assert cap.getpixel((0, 0))[3] == 0
+    assert cap.getpixel((8, 40))[3] == 0
+    assert cap.getextrema()[3][1] > 0
+
+
+def test_thumbnail_skips_black_for_a_bright_frame(tmp_path):
+    import shutil
+    import subprocess
+
+    from PIL import Image, ImageStat
+
+    from storypipe.render import thumbnail
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg missing")
+    video = tmp_path / "clip.mp4"
+    bright = "color=c=white:s=160x160:d=1:r=10,drawbox=x=0:y=0:w=36:h=160:color=black:t=fill"
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error",
+         "-f", "lavfi", "-i", "color=c=black:s=160x160:d=1:r=10",
+         "-f", "lavfi", "-i", bright,
+         "-filter_complex", "[0][1]concat=n=2:v=1:a=0",
+         "-c:v", "libx264", "-g", "1", "-pix_fmt", "yuv420p", str(video)],
+        check=True,
+    )
+    dest = tmp_path / "thumb.jpg"
+    thumbnail(video, dest, at=0.25)
+    mean = ImageStat.Stat(Image.open(dest).convert("L")).mean[0]
+    assert mean > 140
 
 
 
@@ -286,6 +325,32 @@ def test_meme_batch_skips_caption_less_drafts(tmp_path, monkeypatch):
     monkeypatch.setattr(meme, "run", lambda cfg, f: ran.append(f.name) or 8.0)
     meme.batch({**CFG, "memes_dir": tmp_path})
     assert ran == ["done.md"]
+
+
+def test_reaction_face_blank_caption_is_not_a_draft(tmp_path):
+    from storypipe import meme
+    face = tmp_path / "face.md"
+    face.write_text("clip: a.mkv\nstart: 1\nend: 9\ncaption:\nformat: reaction-face\n---\n")
+    bare = tmp_path / "bare.md"
+    bare.write_text("clip: a.mkv\nstart: 1\nend: 9\ncaption:\n---\n")
+    assert meme.is_draft(face) is False
+    assert meme.is_draft(bare) is True
+
+
+def test_preview_allows_empty_reaction_face_caption(tmp_path, monkeypatch):
+    from storypipe import meme
+
+    def src_size(path):
+        raise SystemExit("render-started")
+
+    monkeypatch.setattr(meme, "ROOT", tmp_path)
+    monkeypatch.setattr(meme, "src_size", src_size)
+    (tmp_path / "a.mp4").write_bytes(b"x")
+    cfg = {"work_dir": tmp_path / "work"}
+    with pytest.raises(SystemExit, match="render-started"):
+        meme.preview_caption(cfg, "clip: a.mp4\nstart: 0\nend: 1\nformat: reaction-face\ncaption:\n")
+    with pytest.raises(SystemExit, match="Add a caption before previewing it"):
+        meme.preview_caption(cfg, "clip: a.mp4\nstart: 0\nend: 1\ncaption:\n")
 
 
 def test_clean_keeps_rn_the_nurse():
