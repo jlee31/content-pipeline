@@ -180,7 +180,7 @@ sharpened after the final resize). The Sound Effects picker adds cues from `asse
 seconds relative to the output clip. Render from Memes, then watch and publish the video from Review.
 Old flag presets and sound cues still carry over when their range is added to Memes.
 
-**Captions:** read `docs/guides/CAPTIONS.md` and pick one format the frames support. Set `format:` to that slug. Drop the clip when none of the formats fits. Several memes can use the same moment when they are different formats; give each its own file. Beats: at most 2, 1-3 words, ALL CAPS, timed on the payoff that format is about. No real people's names, no slurs, nothing about real tragedies.
+**Captions:** read `docs/guides/CAPTIONS.md` and pick one format the frames support. The on-screen line is a hook, a reaction, or a setup the picture answers. It does not describe what happened. Set `format:` to that slug. Drop the clip when none of the formats fits. Several memes can use the same moment when they are different formats; give each its own file. Beats: at most 2, 1-3 words, ALL CAPS, timed on the payoff that format is about. No real people's names, no slurs, nothing about real tragedies.
 
 ## Commands
 

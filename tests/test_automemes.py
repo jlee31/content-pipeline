@@ -187,4 +187,5 @@ def test_memes_prompt_points_at_the_caption_menu():
     prompt = agent.MEMES_PROMPT
     assert "docs/guides/CAPTIONS.md" in prompt
     assert "format:" in prompt
+    assert "does not describe what happened" in prompt
     assert "me when" not in prompt
