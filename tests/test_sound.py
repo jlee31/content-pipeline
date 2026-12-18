@@ -1,5 +1,4 @@
 import json
-import subprocess
 
 import pytest
 
@@ -9,16 +8,6 @@ from storypipe import meme, sound
 @pytest.fixture
 def cfg(tmp_path):
     return {"sounds": {"dir": tmp_path}}
-
-
-@pytest.fixture
-def fake_download(monkeypatch):
-    def download(url, dest_dir):
-        path = dest_dir / "src.wav"
-        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=10", path], check=True)
-        return path, "Some Phonk Song (Slowed)"
-
-    monkeypatch.setattr(sound, "download", download)
 
 
 def test_fetch_trims_range_and_writes_sidecar(cfg, fake_download):

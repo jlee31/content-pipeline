@@ -155,6 +155,8 @@ layout: fit               # fit (default): gameplay band + caption box | crop: f
 zoom: 1.25                # fit only, 1-1.5: bigger gameplay, crops the sides
 speed: 1                  # 0.5-2; 0.5 for a slow-mo payoff clip
 audio: game               # game (default) | music | both
+sound: phonk             # optional imported song, replaces random music
+drop: 3.5                # optional output time for the beat drop, defaults to zero with sound
 title: <post text; defaults to the caption>
 score: 78                 # rubric score for this moment; kept for comparison, never read aloud or posted
 ---

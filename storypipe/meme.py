@@ -11,6 +11,8 @@
     image: shocked.jpg # half only: reaction image from assets/images/, fills the bottom half
     speed: 1           # 0.5-2
     audio: game        # game (default) | music | both
+    sound: phonk       # imported with storypipe sound
+    drop: 3.5          # output seconds
     title: post text (defaults to the caption)
     size: 80           # optional caption font size in px (36-160); omit for memes.size in config.yaml
     ---
@@ -33,13 +35,18 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image, ImageDraw, ImageFont
 
-from storypipe import db, trending
+from storypipe import config, db, sound as sounds, trending
 from storypipe.background import pick_music, probe_duration
 from storypipe.clean import human
 from storypipe.config import ROOT, done
 from storypipe.render import thumbnail
 
-KEYS = {"clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "mic", "title", "cc", "size", "score", "format"}
+DROP_FLASH = 0.08
+PRE_DROP_LOWPASS = 500
+PRE_DROP_MUSIC_VOL = 0.5
+POST_DROP_GAME_VOL = 0.35
+
+KEYS = {"sound", "drop", "clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "mic", "title", "cc", "size", "score", "format"}
 BEAT_HOLD = 2.0
 PAD = 44
 
@@ -83,7 +90,7 @@ def seconds(text):
     return t
 
 
-def parse(path):
+def parse(path, cfg=None):
     head, sep, body = Path(path).read_text().strip().partition("\n---")
     f = {}
     for line in head.splitlines():
@@ -140,6 +147,19 @@ def parse(path):
         raise SystemExit(f"{path}: mic must be off, normal or chipmunk")
     if meme["audio"] not in ("game", "music", "both"):
         raise SystemExit(f"{path}: audio must be game, music or both")
+    duration = (meme["end"] - meme["start"]) / meme["speed"]
+    meme["duration"] = duration
+    meme["sound"] = meme["drop"] = None
+    if "sound" in f:
+        meme["sound"] = sounds.info(cfg if cfg is not None else config.load(), f["sound"])
+        try:
+            meme["drop"] = seconds(f.get("drop", 0))
+        except ValueError:
+            raise SystemExit(f"{path}: invalid drop time")
+        if not 0 <= meme["drop"] < duration:
+            raise SystemExit(f"{path}: drop must be within the output clip")
+    elif "drop" in f:
+        raise SystemExit(f"{path}: drop requires sound")
     beats = []
     for line in body.splitlines():
         when, bar, text = line.partition("|")
@@ -166,7 +186,6 @@ def parse(path):
                 meme["reactions"].append((t, end, reaction))
         else:
             beats.append((t, seconds(b) if b else None, human(text)))
-    meme["duration"] = (meme["end"] - meme["start"]) / meme["speed"]
     # a beat lasts until its end, the next beat, or BEAT_HOLD seconds
     beats = sorted(beats, key=lambda x: x[0])  # by start only: a ranged and an unranged beat can share one
     meme["beats"] = [(a, min(b or a + BEAT_HOLD, beats[i + 1][0] if i + 1 < len(beats) else 1e9,
@@ -389,7 +408,19 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         )
         last = f"rv{i}"
         next_in += 1
-    game = f"[0:a:0]asetpts=PTS-STARTPTS,{atempo(sp)}loudnorm=I={mc['loudness']}:TP=-1.5:LRA=11[game]"
+    sound = meme.get("sound")
+    drop = meme["drop"] if sound else None
+    duck = ""
+    if sound:
+        music = None
+        game_audio = game_audio and meme["audio"] != "music"
+    if drop:
+        inputs += ["-f", "lavfi", "-i", f"color=c=white:s={W}x{H}:r={v['fps']}"]
+        graph.append(f"[{last}][{next_in}:v]overlay=0:0:enable='between(t,{drop:.3f},{drop + DROP_FLASH:.3f})'[flash]")
+        last = "flash"
+        next_in += 1
+        duck = f",volume='if(lt(t,{drop:.3f}),1,{POST_DROP_GAME_VOL})':eval=frame"
+    game = f"[0:a:0]asetpts=PTS-STARTPTS,{atempo(sp)}loudnorm=I={mc['loudness']}:TP=-1.5:LRA=11{duck}[game]"
     if music:
         inputs += ["-stream_loop", "-1", "-ss", str(music["start"]), "-i", music["file"]]
         mus = cfg["music"]
@@ -398,6 +429,18 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
                      f"afade=t=out:st={max(0, dur - 1):.3f}:d=1[music]")
         next_in += 1
     beds = []
+    if sound:
+        inputs += ["-i", str(sound["file"])]
+        offset = drop - sound["drop"]
+        delay = round(offset * 1000)
+        align = f"adelay={delay}|{delay}" if offset >= 0 else f"atrim=start={-offset:.3f}"
+        chain = f"[{next_in}:a]{align},asetpts=PTS-STARTPTS,apad,atrim=0:{dur:.3f}"
+        if drop:
+            chain += (f",lowpass=f={PRE_DROP_LOWPASS}:enable='lt(t,{drop:.3f})'"
+                      f",volume='if(lt(t,{drop:.3f}),{PRE_DROP_MUSIC_VOL},1)':eval=frame")
+        graph.append(chain + "[sound]")
+        next_in += 1
+        beds.append("[sound]")
     if game_audio:
         graph.append(game)
         beds.append("[game]")
@@ -434,6 +477,8 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
                 f"{joined}amix=inputs={len(sfx_labels)}:duration=longest:normalize=0:dropout_transition=0,"
                 f"asplit=2[sfxsc][sfxmix]"
             )
+        if sound and not game_audio:
+            graph.append("[sfxsc]anullsink")
         if game_audio:
             graph.append(
                 "[game][sfxsc]sidechaincompress=threshold=0.05:ratio=2.5:attack=20:release=240:makeup=1[gamebed]"
@@ -458,7 +503,7 @@ def preview_caption(cfg, draft):
         directory = Path(temp)
         path = directory / "preview.md"
         path.write_text(draft.partition("\n---")[0])
-        parsed = parse(path)
+        parsed = parse(path, cfg)
         for asset in (parsed["clip"], parsed["image"] if parsed["layout"] == "half" else None):
             if asset is not None and (not asset.resolve().is_relative_to(ROOT) or not asset.is_file()):
                 raise SystemExit("Caption preview needs media inside the project")
@@ -482,14 +527,16 @@ def post_text(cfg, meme, music):
     cap = (cfg.get("trending") or {}).get("max_tags", 8)
     tags = trending.merge_tags(cfg["memes"]["tags"], trending.youtube_trending(cfg, "gta"), cap)
     parts = [meme["title"], tags]
-    if music:
+    if meme.get("sound"):
+        parts.append(f"Sound: {meme['sound']['title']}")
+    elif music:
         name = Path(music["file"]).name
         parts.append(cfg["music"].get("credits", {}).get(name) or f"Music: {Path(name).stem}")
     return "\n\n".join(p for p in parts if p) + "\n"
 
 
 def run(cfg, path):
-    meme = parse(path)
+    meme = parse(path, cfg)
     if not meme["clip"].exists():
         raise SystemExit(f"{path}: clip not found: {meme['clip']}")
     if meme["end"] > probe_duration(meme["clip"]) + 0.5:
@@ -501,7 +548,7 @@ def run(cfg, path):
     if meme["mic"] != "off" and tracks < 2:
         raise SystemExit("Mic effects need an isolated mic on OBS audio track 2. Set Mic to Off for this recording.")
     game_audio = meme["audio"] in ("game", "both") and tracks > 0
-    music = pick_music(cfg) if meme["audio"] in ("music", "both") else None
+    music = pick_music(cfg) if not meme["sound"] and meme["audio"] in ("music", "both") else None
     out = d / "final.mp4"
     subprocess.run(build_cmd(cfg, meme, d, out, src_size(meme["clip"]), game_audio, music), check=True)
     review = cfg["review_dir"]
