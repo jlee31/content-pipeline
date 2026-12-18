@@ -88,3 +88,17 @@ def test_drop_render_runs_in_ffmpeg(phonk, draft, render_clip):
 def test_post_text_credits_sound(monkeypatch, draft, phonk, clip_config):
     monkeypatch.setattr(meme.trending, "youtube_trending", lambda *_: [])
     assert "Sound: Some Phonk Song (Slowed)" in meme.post_text(clip_config, draft("sound: phonk"), None)
+
+
+def test_music_only_meme_with_sfx_renders(tmp_path, draft, clip_config):
+    # audio: music without sound: had an unconnected sidechain pad, so ffmpeg refused the graph
+    parsed = draft("audio: music", end=4)
+    parsed["clip"] = tmp_path / "input.mp4"
+    hit = tmp_path / "hit.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=24",
+                    "-f", "lavfi", "-i", "sine=f=220", "-t", "4", "-pix_fmt", "yuv420p", parsed["clip"]], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=880:d=0.5", hit], check=True)
+    parsed["sfx"] = [(1.0, hit)]
+    out = tmp_path / "result.mp4"
+    subprocess.run(meme.build_cmd(clip_config, parsed, tmp_path, out, game_audio=False), check=True, timeout=60)
+    assert abs(meme.media_duration(out) - 4) < 0.1

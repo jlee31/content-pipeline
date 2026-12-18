@@ -573,7 +573,7 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
                 f"{joined}amix=inputs={len(sfx_labels)}:duration=longest:normalize=0:dropout_transition=0,"
                 f"asplit=2[sfxsc][sfxmix]"
             )
-        if (sound or meme.get("edits")) and not game_audio:
+        if not game_audio:  # nothing to duck: drop the sidechain copy so ffmpeg accepts the graph
             graph.append("[sfxsc]anullsink")
         if game_audio:
             graph.append(
