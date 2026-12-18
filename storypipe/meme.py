@@ -16,6 +16,7 @@
     title: post text (defaults to the caption)
     size: 80           # optional caption font size in px (36-160); omit for memes.size in config.yaml
     ---
+    0-2 | edit:YES SIR, I      # glowing words over the previous edit line
     3.5 | WAIT FOR IT          # punchline text over the clip at 3.5s (output time) for 2s
     8-10 | BRO WHAT            # ...or from 8s to 10s
     6.2 | sfx:vine-boom.mp3    # a ducked hit under the gameplay, faded in and out
@@ -33,7 +34,7 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from storypipe import config, db, sound as sounds, trending
 from storypipe.background import pick_music, probe_duration
@@ -47,6 +48,7 @@ PRE_DROP_MUSIC_VOL = 0.5
 POST_DROP_GAME_VOL = 0.35
 
 KEYS = {"sound", "drop", "clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "mic", "title", "cc", "size", "score", "format"}
+EDIT_HOLD = 2.5
 BEAT_HOLD = 2.0
 PAD = 44
 
@@ -160,6 +162,7 @@ def parse(path, cfg=None):
             raise SystemExit(f"{path}: drop must be within the output clip")
     elif "drop" in f:
         raise SystemExit(f"{path}: drop requires sound")
+    edits = []
     beats = []
     for line in body.splitlines():
         when, bar, text = line.partition("|")
@@ -176,6 +179,10 @@ def parse(path, cfg=None):
             if not sound.exists():
                 raise SystemExit(f"{path}: sfx sound not found: {sound}")
             meme["sfx"].append((t, sound))
+        elif text.lower().startswith("edit:"):
+            words = _EMOJI.sub("", text[5:]).upper().split()
+            if words:
+                edits.append((t, seconds(b) if b else None, " ".join(words)))
         elif text.lower().startswith("reaction:"):
             name = text[9:].strip()
             reaction = ROOT / "content" / "gta" / "memes" / "reactions" / name
@@ -186,6 +193,15 @@ def parse(path, cfg=None):
                 meme["reactions"].append((t, end, reaction))
         else:
             beats.append((t, seconds(b) if b else None, human(text)))
+    meme["edits"] = []
+    edits.sort(key=lambda cue: cue[0])
+    for i, (start, end, text) in enumerate(edits):
+        if end is None:
+            following = edits[i + 1][0] if i + 1 < len(edits) else duration
+            end = min(start + EDIT_HOLD, following)
+        end = min(end, duration)
+        if start < end:
+            meme["edits"].append((start, end, text))
     # a beat lasts until its end, the next beat, or BEAT_HOLD seconds
     beats = sorted(beats, key=lambda x: x[0])  # by start only: a ranged and an unranged beat can share one
     meme["beats"] = [(a, min(b or a + BEAT_HOLD, beats[i + 1][0] if i + 1 < len(beats) else 1e9,
@@ -325,6 +341,75 @@ def beat_png(cfg, text, y, dest):
     img.save(dest)
 
 
+def edit_frames(edits):
+    frames = []
+    for index, (a, b, text) in enumerate(edits):
+        ghost = None
+        if index and edits[index - 1][1] >= a - 0.5:
+            ghost = edits[index - 1][2]
+        count = len(text.split())
+        step = min(0.3, (b - a) * 0.6 / count)
+        for i in range(count):
+            end = a + (i + 1) * step if i + 1 < count else b
+            frames.append((a + i * step, end, i + 1, text, ghost))
+    return frames
+
+
+def _edit_mask(cfg, text, shown, y):
+    """Measure the entire phrase so each reveal uses the same character positions."""
+    width, height = cfg["video"]["width"], cfg["video"]["height"]
+    style = cfg["memes"]
+    limit = width - 2 * PAD
+    size = style["edit_size"]
+    while True:
+        font = ImageFont.truetype(style["edit_font"], size)
+        advance = {ch: font.getlength(ch) + size * 0.06 for ch in set(text)}
+        if sum(advance[ch] for ch in text) <= limit or size <= 64:
+            break
+        size = max(64, size - 6)
+
+    rows = [text]
+    words = text.split()
+    if sum(advance[ch] for ch in text) > limit and len(words) > 1:
+        mid = len(words) // 2
+        rows = [" ".join(words[:mid]), " ".join(words[mid:])]
+    mask = Image.new("L", (width, height))
+    for index, row in enumerate(rows):
+        row_width = round(sum(advance[ch] for ch in row))
+        strip = Image.new("L", (row_width, size * 2))
+        draw = ImageDraw.Draw(strip)
+        x = 0
+        for ch in " ".join(row.split()[:shown]):
+            draw.text((x, size), ch, font=font, anchor="lm", fill=255)
+            x += advance[ch]
+        shown -= len(row.split())
+        # Even two rows can exceed the available width for long words.
+        if row_width > limit:
+            strip = strip.resize((limit, strip.height), Image.Resampling.LANCZOS)
+        center = y + (index - (len(rows) - 1) / 2) * size
+        mask.paste(strip, ((width - strip.width) // 2, round(center - size)), strip)
+        if shown <= 0:
+            break
+    return mask, size
+
+
+def edit_png(cfg, line_text, words_shown, ghost_text, dest):
+    style = cfg["memes"]
+    y = cfg["video"]["height"] * 0.48
+    mask, size = _edit_mask(cfg, line_text, words_shown, y)
+    image = Image.new("RGBA", mask.size)
+    if ghost_text:
+        ghost, _ = _edit_mask(cfg, ghost_text, len(ghost_text.split()), y + size * 0.55)
+        image.paste(style["edit_ghost"], (0, 0, *image.size))
+        image.putalpha(ghost.filter(ImageFilter.GaussianBlur(2)).point(lambda a: a * 110 / 255))
+    glow = Image.new("RGBA", mask.size, style["edit_glow"])
+    glow.putalpha(mask.filter(ImageFilter.GaussianBlur(size * 0.18)))
+    image.alpha_composite(glow)
+    image.alpha_composite(glow)
+    image.paste(style["edit_color"], (0, 0, *image.size), mask)
+    image.save(dest)
+
+
 def media_duration(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
                          capture_output=True, text=True).stdout.strip()
@@ -390,6 +475,17 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         inputs += ["-loop", "1", "-i", str(d / f"beat{i}.png")]
         graph.append(f"[{last}][{next_in}:v]overlay=0:0:enable='between(t,{a:.3f},{b:.3f})'[v{i}]")
         last = f"v{i}"
+        next_in += 1
+    for i, (a, b, shown, text, ghost) in enumerate(edit_frames(meme.get("edits", []))):
+        path = d / f"edit{i}.png"
+        edit_png(cfg, text, shown, ghost, path)
+        inputs += ["-loop", "1", "-i", str(path)]
+        # End a completed line before the next one appears, even on an exact frame boundary.
+        window = f"between(t,{a:.3f},{b:.3f})"
+        if shown == len(text.split()):
+            window = f"gte(t,{a:.3f})*lt(t,{b:.3f})"
+        graph.append(f"[{last}][{next_in}:v]overlay=0:0:enable='{window}'[edit{i}]")
+        last = f"edit{i}"
         next_in += 1
     for i, (a, b, path) in enumerate(meme.get("reactions", []), 1):
         # A playing sticker in the corner. The payoff stays on screen; zoompan on a frozen
@@ -477,7 +573,7 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
                 f"{joined}amix=inputs={len(sfx_labels)}:duration=longest:normalize=0:dropout_transition=0,"
                 f"asplit=2[sfxsc][sfxmix]"
             )
-        if sound and not game_audio:
+        if (sound or meme.get("edits")) and not game_audio:
             graph.append("[sfxsc]anullsink")
         if game_audio:
             graph.append(
@@ -554,7 +650,8 @@ def run(cfg, path):
     review = cfg["review_dir"]
     review.mkdir(exist_ok=True)
     shutil.copy(out, review / f"{meme['id']}.mp4")
-    first_beat = meme["beats"][0][0] + 0.3 if meme["beats"] else meme["duration"] / 2
+    cues = meme["beats"] + meme["edits"]
+    first_beat = min(cue[0] for cue in cues) + 0.3 if cues else meme["duration"] / 2
     thumbnail(out, review / f"{meme['id']}.jpg", at=min(first_beat, meme["duration"] - 0.1))
     (review / f"{meme['id']}.txt").write_text(post_text(cfg, meme, music))
     db.upsert_item(cfg, meme["id"], kind="meme", status="rendered")
@@ -563,12 +660,14 @@ def run(cfg, path):
 
 
 def is_draft(path):
-    """A blank caption is an unfinished draft only when format is blank too.
+    """A blank caption is a draft unless a format or timed edit supplies the content.
 
     automemes --drafts-only omits format, so those files stay drafts. A reaction-face
     meme can keep an empty caption.
     """
-    head = Path(path).read_text().split("\n---", 1)[0]
+    head, _, body = Path(path).read_text().partition("\n---")
+    if re.search(r"^\s*[\d.: -]+\|\s*edit:\s*\S", body, re.MULTILINE | re.IGNORECASE):
+        return False
     fields = {}
     for line in head.splitlines():
         key, _, value = line.partition(":")

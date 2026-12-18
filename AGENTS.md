@@ -160,6 +160,8 @@ drop: 3.5                # optional output time for the beat drop, defaults to z
 title: <post text; defaults to the caption>
 score: 78                 # rubric score for this moment; kept for comparison, never read aloud or posted
 ---
+0-1.5 | edit:YES SIR, I  # glowing words, revealed over this range
+1.5 | edit:SAW THAT      # previous line lingers behind this one
 1.5 | WAIT FOR IT         # optional punchline text at 1.5s (output time), shown 2s
 9-11 | NAILED IT          # or a start-end range
 6.2 | sfx:vine-boom.mp3   # mixes assets/soundeffects/vine-boom.mp3 in at 6.2s instead of drawing text
@@ -182,7 +184,9 @@ sharpened after the final resize). The Sound Effects picker adds cues from `asse
 seconds relative to the output clip. Render from Memes, then watch and publish the video from Review.
 Old flag presets and sound cues still carry over when their range is added to Memes.
 
-**Captions:** read `docs/guides/CAPTIONS.md` and pick one format the frames support. Set `format:` to that slug. Drop the clip when none of the formats fits. Several memes can use the same moment when they are different formats; give each its own file. Beats: at most 2, 1-3 words, ALL CAPS, timed on the payoff that format is about. No real people's names, no slurs, nothing about real tragedies.
+**Captions:** The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edit:` lines. Use output seconds for their ranges. Without an end they last up to 2.5 seconds or until the next edit.
+
+**Formats:** read `docs/guides/CAPTIONS.md` and pick one format the frames support. Set `format:` to that slug. Drop the clip when none of the formats fits. Several memes can use the same moment when they are different formats; give each its own file. Beats: at most 2, 1-3 words, ALL CAPS, timed on the payoff that format is about. No real people's names, no slurs, nothing about real tragedies.
 
 ## Commands
 

@@ -1,3 +1,5 @@
+import subprocess
+
 import pytest
 
 from storypipe import meme, sound
@@ -70,9 +72,13 @@ def test_plain_meme_command_unchanged(tmp_path, clip_config):
     )
 
 
-def test_short_sound_still_renders_full_length(fake_download, clip_config, draft, render_clip):
+def test_short_sound_still_renders_full_length(tmp_path, fake_download, clip_config, draft, render_clip):
     sound.fetch(clip_config, "u", 0, 1.5, "short")
     assert abs(render_clip(draft("sound: short\ndrop: 2\naudio: music", end=6)) - 6) < 0.1
+    duration = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "a:0",
+                                        "-show_entries", "stream=duration", "-of", "csv=p=0",
+                                        tmp_path / "result.mp4"])
+    assert abs(float(duration) - 6) < 0.1
 
 
 def test_drop_render_runs_in_ffmpeg(phonk, draft, render_clip):

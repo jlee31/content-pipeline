@@ -34,6 +34,11 @@ memes:
   size: 64
   beat_font: /System/Library/Fonts/Supplemental/Impact.ttf  # punchline text over the clip
   beat_size: 120
+  edit_font: /System/Library/Fonts/Supplemental/Arial Black.ttf
+  edit_size: 110
+  edit_color: "#B6FF8A"
+  edit_glow: "#39FF14"
+  edit_ghost: "#C77DFF"
   loudness: -14         # LUFS for the game audio
 
 # Trending-hashtag feedback for GTA memes (issue #3): a YouTube search surfaces currently-trending
