@@ -168,6 +168,28 @@ def test_caption_styles_share_the_lower_overlay(tmp_path):
     assert abs(tops["badge"] - tops["white"]) < 40
 
 
+def test_tweet_card_sits_at_the_top(tmp_path):
+    from storypipe.config import load
+    cfg = load()
+    out = tmp_path / "tweet.png"
+    meme.caption_png(cfg, {
+        "caption": "when you miss the turn",
+        "caption_style": "tweet",
+        "layout": "fit",
+    }, 0, out)
+    image = Image.open(out)
+    width, height = image.size
+    top = _first_ink(out)
+    assert top < int(height * 0.12)
+    pixels = image.load()
+    white = 0
+    for x in range(width):
+        red, green, blue, alpha = pixels[x, top + 36]
+        if alpha > 200 and red > 240 and green > 240 and blue > 240:
+            white += 1
+    assert white > width * 0.7
+
+
 def test_reaction_plays_in_the_corner_and_sfx_ducks_the_gameplay(tmp_path):
     gif = tmp_path / "wow.gif"
     Image.new("P", (8, 8)).save(gif)
