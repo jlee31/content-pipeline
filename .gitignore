@@ -60,6 +60,8 @@ desk/storydesk
 
 # your sound effects (storydesk click sounds, matched by name)
 assets/soundeffects/
+assets/sounds/*.m4a
+assets/sounds/*.json
 assets/images/*
 !assets/images/.gitkeep
 

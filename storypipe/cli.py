@@ -8,6 +8,7 @@
   scan [file|folder] [--force]               -> find good moments + dead seconds in recordings
   find <recording> --notes "..." [--force]   -> find stretches that match a description
   peek <file> <start> <end>                  -> frame sheet of one stretch (to fine-tune a clip)
+  sound <url> <start> <end> [--name x] [--drop T] -> save a YouTube sound with a beat marker
   meme content/gta/memes/<name>.md                       -> render one captioned clip
   memes                                      -> render every meme in content/gta/memes/ not rendered yet
   automemes <recording> [--flags] [--min-score N]
@@ -64,7 +65,7 @@ def resolve(cfg, source, text):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "find", "peek", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
+    p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "find", "peek", "sound", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
                                        "fetch", "auto", "automemes", "finish-memes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "winners", "usage", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
@@ -83,7 +84,8 @@ def main(argv=None):
     p.add_argument("--min-score", type=int, help="automemes: draft saved moments at or above this rubric score (0-100; default memes.min_score)")
     p.add_argument("--flags", action="store_true", help="automemes/cuts: only the moments flagged in Storydesk")
     p.add_argument("--look", help="grade: comma-separated looks or .cube LUTs (default: all presets) | palmier: one look or none")
-    p.add_argument("--name", help="palmier: name for the timeline and export")
+    p.add_argument("--drop", type=meme.seconds, help="sound: beat timestamp in the source video")
+    p.add_argument("--name", help="sound: output name | palmier: name for the timeline and export")
     p.add_argument("--no-sharp", action="store_true", help="palmier: skip the sharpen/clarity stack and 4K export")
     p.add_argument("--seconds", type=float, help="grade: only the first N seconds of each clip")
     p.add_argument("--llm", help="auto/automemes/leet: claude | codex | openrouter | <provider>:<model> (default: config.yaml agents:)")
@@ -92,6 +94,18 @@ def main(argv=None):
     p.add_argument("--days", type=float, default=7, help="usage: lookback in days")
     args = p.parse_args(argv)
     cfg = config.load()
+    if args.command == "sound":
+        from storypipe import sound
+
+        if not args.source or len(args.times) != 2:
+            p.error("sound <url> <start> <end> [--name x] [--drop T] [--force]")
+        try:
+            start, end = map(meme.seconds, args.times)
+        except ValueError:
+            p.error("sound times must be seconds, m:ss or h:mm:ss")
+        out = sound.fetch(cfg, args.source, start, end, args.name, args.drop, args.force)
+        offset = args.drop - start if args.drop is not None else 0
+        return print(f"sound: {end - start:g}s, drop at {offset:g}s -> {out.relative_to(config.ROOT) if out.is_relative_to(config.ROOT) else out}")
     if args.command == "usage":
         from storypipe import usage
         print(f"{'TASK':24} {'CALLS':>6} {'INPUT':>12} {'CACHED':>12} {'OUTPUT':>10} {'COST USD':>10}")

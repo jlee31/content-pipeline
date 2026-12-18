@@ -210,6 +210,7 @@ Old flag presets and sound cues still carry over when their range is added to Me
 - Single stages: `script|voice|bg|captions|card|render <id>` (ids are in `work/`); `bg <id>` re-rolls footage/music
 - `scan [file|folder] [--force]`: find moments in recordings; `peek <file> <start> <end>`: one frame sheet
 - `find <recording> --notes "..."`: search that recording for a described moment (Storydesk: FIND THIS CLIP). The description is text, including a leading dash. A long activity stays one range. The same description on an unchanged file reuses the last result; `--force` searches again. When the OpenRouter switch is a text-only model, frame search uses `agents.openrouter.vision`.
+- `sound <youtube-url> <start> <end> [--name x] [--drop T] [--force]` saves up to 60 seconds in assets/sounds/. Use source video time for the drop. Audio may get Content ID claimed or muted.
 - `memes`: render all new memes; `meme content/gta/memes/<name>.md`: one
 - `winners`: rank recent GTA-clip Shorts against each account's own median and write
   `assets/trending/briefs/<date>.md`. Accounts to reuse live in `assets/trending/accounts.md`.

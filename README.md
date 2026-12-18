@@ -10,6 +10,8 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 cp .env.example .env    # optional: Reddit app credentials for URL input
 ```
 
+The sound command uses yt-dlp from requirements.txt to import YouTube audio.
+
 The first voice run downloads the Kokoro model (~330 MB) from Hugging Face.
 
 ## Make videos

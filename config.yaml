@@ -22,6 +22,9 @@ scan:
   post: 10              # seconds after
 
 # Captioned gameplay clips: one file per clip in content/gta/memes/ (format in AGENTS.md); `python -m storypipe memes`.
+sounds:
+  dir: assets/sounds
+
 memes:
   dir: content/gta/memes
   min_score: 70         # automemes drafts saved moments at or above this rubric score. 0 keeps every
