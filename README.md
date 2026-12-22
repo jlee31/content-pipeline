@@ -68,6 +68,11 @@ Word timings for captions come from faster-whisper. Options under `tts.chatterbo
 ## GTA 6 footage (OBS)
 
 `automemes <recording>` has the agent pick the moments of a scanned recording and write + render the memes.
+Set `agents.automemes_mode` in config.yaml or use `--mode legacy|scout` for one run.
+The default is `legacy` pending the blind review. Scout checks each payoff before saving a draft.
+For renders it inspects a close-up, checks cut timing and motion, and picks playback, layout, audio and effects.
+It writes five caption options and judges them using the visible events. A close runner-up gets its own meme.
+Use `usage --days 7` for calls, uncached input, cached input, output tokens and reported cost per task.
 Reaction images for memes live in `content/gta/memes/reactions/`.
 
 
@@ -168,6 +173,10 @@ Reddit blocks anonymous listing requests, so `fetch` needs a free app-only token
 with the caption from `output/review/<id>.txt`, records the result in `work/published.json`, and marks the id posted.
 No platform flag posts to all three; `--yt` / `--tt` / `--ig` pick a subset; `--at 2026-11-20T18:00:00Z` schedules the
 YouTube publish time. Settings in `config.yaml` → `publish:`.
+
+## Comparing gameplay clips with OpusClip
+
+In **Clips → Review → Blind comparison**, choose one recording, mark the moments you wanted to find, then select up to three Storydesk renders and import up to three OpusClip exports from the same footage. Use exports without visible branding. Score each shuffled cut, check the marked moments it contains, and time any editing. Reopen the comparison to resume after a saved vote. Results reveal the sources and compare postable clips per recording, total editing minutes per postable clip, and unique marked moments missed. Comparisons stay on this device. You can repeat the review for additional recordings.
 
 ## YouTube Stats
 

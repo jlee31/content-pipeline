@@ -40,7 +40,7 @@ from storypipe.clean import human
 from storypipe.config import ROOT, done
 from storypipe.render import thumbnail
 
-KEYS = {"clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "title", "cc", "size", "score", "format"}
+KEYS = {"clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "mic", "title", "cc", "size", "score", "format"}
 CAPTION_STYLES = {"auto", "white", "badge", "tweet"}
 TWEET_BLUE = (29, 155, 240, 255)
 TWEET_INK = (15, 20, 25, 255)
@@ -111,6 +111,7 @@ def parse(path):
         "zoom": float(f.get("zoom", 1)),
         "image": (ROOT / "assets" / "images" / f["image"]) if f.get("image") else None,
         "speed": float(f.get("speed", 1)),
+        "mic": f.get("mic", "off").lower(),
         "audio": f.get("audio", "game").lower(),
         "title": human(f.get("title") or f.get("caption", "")),
         "cc": f.get("cc", "").strip().lower(),
@@ -140,6 +141,8 @@ def parse(path):
         raise SystemExit(f"{path}: zoom must be 1-1.5")
     if meme["layout"] not in ("fit", "crop", "half"):
         raise SystemExit(f"{path}: layout must be fit, crop or half")
+    if meme["mic"] not in ("off", "normal", "chipmunk"):
+        raise SystemExit(f"{path}: mic must be off, normal or chipmunk")
     if meme["audio"] not in ("game", "music", "both"):
         raise SystemExit(f"{path}: audio must be game, music or both")
     beats = []
@@ -403,10 +406,10 @@ def media_duration(path):
         return 0.5
 
 
-def has_audio(path):
+def audio_track_count(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
                           "-of", "csv=p=0", str(path)], capture_output=True, text=True).stdout
-    return bool(out.strip())
+    return len(out.strip().splitlines())
 
 
 def src_size(path):
@@ -477,7 +480,7 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         )
         last = f"rv{i}"
         next_in += 1
-    game = f"[0:a]asetpts=PTS-STARTPTS,{atempo(sp)}loudnorm=I={mc['loudness']}:TP=-1.5:LRA=11[game]"
+    game = f"[0:a:0]asetpts=PTS-STARTPTS,{atempo(sp)}loudnorm=I={mc['loudness']}:TP=-1.5:LRA=11[game]"
     if music:
         inputs += ["-stream_loop", "-1", "-ss", str(music["start"]), "-i", music["file"]]
         mus = cfg["music"]
@@ -496,6 +499,10 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         graph.append(f"[{next_in}:a]anull[silence]")
         next_in += 1
         beds.append("[silence]")
+    if meme.get("mic", "off") != "off":
+        pitch = "aresample=48000,asetrate=72000,aresample=48000,atempo=0.666667," if meme["mic"] == "chipmunk" else ""
+        graph.append(f"[0:a:1]asetpts=PTS-STARTPTS,{pitch}{atempo(sp)}apad,atrim=0:{dur:.3f}[mic]")
+        beds.append("[mic]")
     sfx_labels = []
     for i, (t, path) in enumerate(meme["sfx"], 1):
         inputs += ["-i", str(path)]
@@ -548,6 +555,7 @@ def preview_caption(cfg, draft):
                 raise SystemExit("Caption preview needs media inside the project")
         if not parsed["caption"] and not parsed["format"]:
             raise SystemExit("Add a caption before previewing it")
+        parsed["mic"] = "off"
         out = directory / "preview.mp4"
         cmd = build_cmd(cfg, parsed, directory, out, src_size(parsed["clip"]), game_audio=False)
         try:
@@ -580,7 +588,10 @@ def run(cfg, path):
     d = cfg["work_dir"] / "memes" / meme["id"]
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
-    game_audio = meme["audio"] in ("game", "both") and has_audio(meme["clip"])
+    tracks = audio_track_count(meme["clip"])
+    if meme["mic"] != "off" and tracks < 2:
+        raise SystemExit("Mic effects need an isolated mic on OBS audio track 2. Set Mic to Off for this recording.")
+    game_audio = meme["audio"] in ("game", "both") and tracks > 0
     music = pick_music(cfg) if meme["audio"] in ("music", "both") else None
     out = d / "final.mp4"
     subprocess.run(build_cmd(cfg, meme, d, out, src_size(meme["clip"]), game_audio, music), check=True)

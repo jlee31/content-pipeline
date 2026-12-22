@@ -151,6 +151,7 @@ agents:
   provider: claude          # default when this checkout has no work/llm.txt
   # auto: openrouter
   # leet: openrouter:z-ai/glm-5.3
+  automemes_mode: legacy     # legacy | scout, pending blind quality review
   automemes: claude         # sheet review default. The Codex checkout's work/llm.txt overrides this.
   codex:
     # model: gpt-5          # default: your Codex CLI default model

@@ -136,13 +136,20 @@ def loads_review(text):
         raise
 
 
-def review(cfg, video, data, use=None):
+def review(cfg, video, data, use=None, flag_errors=None):
     """Score frame sheets with this checkout's primary (Claude here, Codex on the other machine).
     A usage-limit exit retries the batch once on OpenRouter's vision model."""
     guide = GUIDE.read_text()
     fingerprint = hashlib.sha256(guide.encode()).hexdigest()
     from storypipe.flag_window import resolve
-    ranges = {int(f["t"]): resolve(cfg, video, f, data["duration"], use) for f in flags.load(cfg, video)}
+    ranges = {}
+    for f in flags.load(cfg, video):
+        try:
+            ranges[int(f["t"])] = resolve(cfg, video, f, data["duration"], use)
+        except (OSError, ValueError, SystemExit, subprocess.SubprocessError) as exc:
+            if flag_errors is None:
+                raise
+            flag_errors[int(f["t"])] = str(exc)
     items = candidates(cfg, video, data, ranges)
     prior = {}
     if data.get("rubric_version") == fingerprint:
@@ -171,11 +178,9 @@ Return a JSON array only. If images cannot be inspected, report an error.
         peaks = [m["peak"] for m in batch]
         error = None
         for attempt in range(2):
-            result = llm.run(cfg, "automemes", prompt, use, ("Read",), read_only=True, vision=True, timeout=900)
-            if result.returncode:
-                raise SystemExit(f"Rubric review failed: {(result.stderr or result.stdout)[-500:]}")
+            answer = llm.ask(cfg, "automemes", prompt, [m["sheet"] for m in batch], use)
             try:
-                reviewed.extend(grade(batch, loads_review(result.stdout)))
+                reviewed.extend(grade(batch, loads_review(answer)))
                 break
             except (ValueError, KeyError, TypeError) as exc:
                 error = exc

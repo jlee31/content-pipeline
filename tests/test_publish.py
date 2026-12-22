@@ -84,6 +84,8 @@ def test_run_keeps_review_when_a_platform_fails(tmp_path, monkeypatch):
 
 
 def test_separate_posts_keep_review_until_all_platforms_succeed(tmp_path, monkeypatch):
+    monkeypatch.setenv("IG_USER_ID", "test-account")
+    monkeypatch.setenv("IG_ACCESS_TOKEN", "test-token")
     cfg = review(tmp_path, "vid", "Title\n")
     cfg["work_dir"].mkdir()
     calls = []

@@ -31,7 +31,7 @@ def test_automemes_runs_on_flags_without_a_scan(tmp_path, monkeypatch):
 
     def fake_run(cmd, stdout, **kw):
         seen["cmd"] = cmd
-        stdout.write("RESULT: cop-flip 12s\n")
+        stdout.write(json.dumps({"result": "RESULT: cop-flip 12s"}))
         return subprocess.CompletedProcess(cmd, 0)
     monkeypatch.setattr(subprocess, "run", fake_run)
     agent.memes(cfg, Path("videos/gta6/rec.mov"))
@@ -72,16 +72,24 @@ def test_point_flag_searches_earlier_and_reuses_found_event(tmp_path, monkeypatc
         windows.append((left, right))
     monkeypatch.setattr(scan, "contact_sheet", sheet)
     answers = iter(['{"search":"earlier"}', '{"start":65}'])
-    cmds = []
-
-    def run(cmd, **kwargs):
-        cmds.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0, next(answers), "")
-
-    monkeypatch.setattr(subprocess, "run", run)
+    seen = []
+    monkeypatch.setattr(flag_window.llm, "ask", lambda cfg, task, prompt, images, use, **kw: seen.append(use) or next(answers))
     for _ in range(2):
         assert flag_window.resolve(cfg, video, flag, 300, "codex") == (65, 95)
     assert windows == [(90, 195), (0, 110)]
-    assert cmds[0][0] == "codex"
+    assert seen == ["codex", "codex"]
     assert flags.initial_window(91, 100) == (70, 100)
     assert flags.initial_window(-5, 12) == (0, 12)
+
+
+def test_flag_review_rejects_non_object(tmp_path,monkeypatch):
+    import pytest
+    from storypipe import flag_window
+    cfg = cfg_for(tmp_path)
+    video = tmp_path / "rec.mov"
+    video.touch()
+    monkeypatch.setattr(scan,"contact_sheet",lambda *a,**kw: None)
+    for reply in ("[]", "42"):
+        monkeypatch.setattr(flag_window.llm,"ask",lambda *a,**kw: reply)
+        with pytest.raises(ValueError,match="object"):
+            flag_window.resolve(cfg,video,dict(t=10,note="",end=None),100)
