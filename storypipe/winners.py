@@ -20,10 +20,16 @@ ACCOUNTS_PATH = ROOT / "assets" / "trending" / "accounts.md"
 BRIEFS_DIR = ROOT / "assets" / "trending" / "briefs"
 ZONE = ZoneInfo("America/Toronto")
 
-SEARCH_QUERIES = ("gta 6 funny moments shorts", "gta 6 clips shorts")
-SEARCH_DAYS = 14
-MAX_CANDIDATES = 16
-PER_QUERY = 8
+SEARCH_QUERIES = (
+    "gta 6 funny moments shorts",
+    "gta 6 clips shorts",
+    "gta 6 shorts",
+    "gta vi shorts",
+    "gta 6 meme shorts",
+)
+SEARCH_DAYS = 30
+MAX_CANDIDATES = 40
+PER_QUERY = 10
 UPLOADS = 30
 SHORT_SECONDS = 60
 PER_ACCOUNT = 3
@@ -32,7 +38,7 @@ BREAKOUT_MIN = 2.0
 
 # Moves describe the shape to reuse. They are not anyone's caption, sound, or edit.
 MOVES = {
-    "event-hook": "Name the specific thing already happening on screen and hold that payoff.",
+    "event-hook": "Give a short judgment of the person on screen. Do not narrate the action.",
     "short-reaction": "Put a few reaction words on a fail the viewer can already see.",
     "reaction-face": "Show a face reacting to the payoff instead of explaining the clip.",
     "loose-chaos": "Let the crash, ragdoll, or cop pileup play without a setup line.",
@@ -117,16 +123,16 @@ def _gta_clip(title):
 
 
 def channel_is_gta_account(posts):
-    """A GTA clip account, not a channel that mentioned GTA once.
+    """A channel that actually posts GTA clips, not one viral mention.
 
-    At least 5 recent Shorts have to mention GTA, and those have to be a majority
-    of the Shorts we pulled. Otherwise one viral title makes a product page or a
-    streamer channel look like the niche.
+    At least 5 recent Shorts have to mention GTA. A bigger meme page that also
+    posts other games still counts. Ranking later uses only the GTA titles, so
+    one unrelated hit does not set the median.
     """
     if not posts:
         return False
     gta = sum(1 for post in posts if _gta_clip(post.get("title")))
-    return gta >= MIN_POSTS and gta * 2 >= len(posts)
+    return gta >= MIN_POSTS
 
 
 def known_channels(text):
@@ -204,21 +210,24 @@ def classify_line(line):
         return "what-if"
     if core.startswith(("do ", "can ", "will ")) and (" in gta" in core or core.endswith(("gta 6", "gta vi"))):
         return "what-if"
-    if core.startswith(("me when", "pov:", "pov ", "when the ", "when my ", "nobody:", "nobody ")):
+    if core.startswith((
+        "me when", "pov:", "pov ", "when ", "cuando ", "quando ", "nobody:", "nobody ",
+    )):
         return "relatable-setup"
     if core.startswith("my ") and any(piece in core for piece in (" when ", " after ")):
         return "relatable-setup"
     if "reaction" in core or "looking at" in core or "staring" in core:
         return "reaction-face"
-    if any(piece in core for piece in ("meme", "is actually back", "finally fixed", "they kept")):
+    if any(piece in core for piece in (
+        "meme", "is actually back", "finally fixed", "they kept", "trend",
+        "gangnam", "let him cook", "terminator", "dance", "跳舞",
+    )):
         return "reference-hook"
     if len(core.split()) <= 6 and any(piece in core for piece in ("nah", "bro", "bruh", "nope", "ain't", "aint", "oh no")):
         return "short-reaction"
     if any(piece in core for piece in ("ragdoll", "crash", "explod", "chaos")):
         return "loose-chaos"
     if any(name in core for name in ("jason", "lucia", "mandy")) and "gta" in core:
-        return "event-hook"
-    if " - gta" in core or core.endswith(("gta 6", "gta vi")):
         return "event-hook"
     return None
 
@@ -345,7 +354,7 @@ def pull_youtube(client, failures, path=ACCOUNTS_PATH):
                 "total": len(batch),
             })
             continue
-        posts.extend(batch)
+        posts.extend(post for post in batch if _gta_clip(post.get("title")))
         used.append(channel)
     fresh = [channel for channel in used if channel["id"] not in saved_ids]
     return posts, fresh, used, rejected
@@ -364,8 +373,14 @@ def _evidence(post):
 
 
 def patterns_for(ranked):
-    """One block per format that a confident post actually shows. Low-confidence ratios are not menu changes."""
+    """One block per format that a confident post actually shows.
+
+    The block follows the biggest breakout. When a different post in that format
+    has more views, it is kept too, so a viral account is not dropped just because
+    a smaller account has a higher multiple. Low-confidence ratios are not menu changes.
+    """
     best = {}
+    most_viewed = {}
     for post in ranked:
         if post["low_confidence"] or post["breakout"] < BREAKOUT_MIN:
             continue
@@ -375,10 +390,17 @@ def patterns_for(ranked):
         current = best.get(kind)
         if current is None or post["breakout"] > current["breakout"]:
             best[kind] = post
+        viewed = most_viewed.get(kind)
+        if viewed is None or post["views"] > viewed["views"]:
+            most_viewed[kind] = post
     blocks = []
     for kind, post in sorted(best.items(), key=lambda item: -item[1]["breakout"]):
         line = readable_line(post)
         article = "an" if kind[:1] in "aeiou" else "a"
+        viewed = most_viewed.get(kind)
+        also = None
+        if viewed is not None and viewed.get("id") != post.get("id"):
+            also = f"{readable_line(viewed)} — {_evidence(viewed)}"
         blocks.append({
             "format": kind,
             "first_line": line,
@@ -390,6 +412,7 @@ def patterns_for(ranked):
             ),
             "move": MOVES[kind],
             "evidence": _evidence(post),
+            "also": also,
             "menu": MENU[kind],
         })
     return blocks
@@ -423,7 +446,7 @@ def render_brief(day, ranked, failures, channels, posts, rejected):
         names = ", ".join(channel["name"] for channel in channels)
         lines.append(
             f"- YouTube searches {', '.join(repr(query) for query in SEARCH_QUERIES)}, last {SEARCH_DAYS} days, "
-            f"highest-viewed Shorts: kept {len(channels)} channel(s) whose recent Shorts are mostly GTA clips: {names}."
+            f"highest-viewed Shorts: kept {len(channels)} channel(s) with at least {MIN_POSTS} recent GTA clips: {names}."
         )
     else:
         lines.append(
@@ -436,7 +459,7 @@ def render_brief(day, ranked, failures, channels, posts, rejected):
         extra = f" and {len(rejected) - 12} more" if len(rejected) > 12 else ""
         lines.append(
             "- Rejected search hits that are not GTA clip accounts "
-            f"(need at least {MIN_POSTS} GTA titles and a majority of recent Shorts): {shown}{extra}."
+            f"(need at least {MIN_POSTS} GTA titles among recent Shorts): {shown}{extra}."
         )
     for failure in failures:
         lines.append(f"- Failed: {failure}")
@@ -481,6 +504,7 @@ def render_brief(day, ranked, failures, channels, posts, rejected):
             f"- why: {block['why']}",
             f"- move: {block['move']}",
             f"- evidence: {block['evidence']}",
+            *([f"- also viewed: {block['also']}"] if block.get("also") else []),
             f"- menu change: {block['menu']}",
             "",
         ]
