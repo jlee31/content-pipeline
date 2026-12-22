@@ -218,24 +218,25 @@ def _account_for(cfg, item_id, platform, kind=None):
 
 
 def infer_method(cfg, item_id, platform, result=None, default="hand"):
-    """API when a receipt has privacy; older stats.link rows have an id and no privacy."""
+    """API unless a YouTube receipt looks like an older stats.link row (id, no privacy)."""
     result = result or {}
     if result.get("method") in ("api", "hand"):
         return result["method"]
     pub = publication.read(cfg).get(item_id, {}).get(platform) or {}
     if pub.get("method") in ("api", "hand"):
         return pub["method"]
-    # API receipts carry privacy. Older stats.link rows have an id and no privacy/method.
     if result.get("privacy") or pub.get("privacy"):
         return "api"
     for row in db.uploads(cfg, item_id):
         if row["platform"] == platform and row.get("privacy"):
             return "api"
-    if pub.get("id") or pub.get("publish_id"):
-        return "hand"
-    for row in db.uploads(cfg, item_id):
-        if row["platform"] == platform and row.get("remote_id") and not row.get("privacy"):
-            return "hand"
+    has_id = bool(result.get("id") or result.get("publish_id") or pub.get("id") or pub.get("publish_id"))
+    if not has_id:
+        has_id = any(row["platform"] == platform and row.get("remote_id") for row in db.uploads(cfg, item_id))
+    # stats.link only records YouTube, and those older rows have an id with no privacy/method.
+    # TikTok and Instagram API uploads never store privacy, so an id there is an API receipt.
+    if has_id:
+        return "hand" if platform == "youtube" else "api"
     return default
 
 
