@@ -28,10 +28,15 @@ def locked(cfg):
 
 def record(cfg, log, item_id, platform, result):
     """Record a successful upload while holding the publication lock."""
-    from storypipe import db
+    from storypipe import db, snapshots
 
     result = {"at": db.now(), **result}
     db.record_upload(cfg, item_id, platform, result)
+    method = result.pop("method", None) or "api"
+    posted_by = result.pop("posted_by", None)
+    # Snapshot before review files can be cleared by mark_posted.
+    if not snapshots.has_snapshot(cfg, item_id, platform):
+        snapshots.capture(cfg, item_id, platform, method=method, result=result, posted_by=posted_by)
     log.setdefault(item_id, {})[platform] = result
     dest = path(cfg)
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=dest.parent, delete=False) as temp:
