@@ -392,6 +392,25 @@ def test_backfill_old_stats_link_receipt_is_hand(cfg):
     assert row["method"] == "hand" and row["remote_id"] == "handyt"
 
 
+def test_backfill_tiktok_and_instagram_api_receipts_are_api(cfg):
+    cfg["posted_file"].write_text("tt-ig\n")
+    write_meme(cfg, "tt-ig")
+    db.record_upload(cfg, "tt-ig", "tiktok",
+                     {"publish_id": "tt1", "status": "PUBLISH_COMPLETE", "at": "2026-01-04T00:00:00+00:00"})
+    db.record_upload(cfg, "tt-ig", "instagram",
+                     {"id": "ig1", "url": "https://instagram.com/reel/ig1", "at": "2026-01-04T00:01:00+00:00"})
+    publication.path(cfg).write_text(json.dumps({
+        "tt-ig": {
+            "tiktok": {"publish_id": "tt1", "status": "PUBLISH_COMPLETE", "mode": "direct"},
+            "instagram": {"id": "ig1", "url": "https://instagram.com/reel/ig1", "status": "PUBLISH_COMPLETE"},
+        }
+    }))
+    snapshots.backfill(cfg)
+    by_platform = {r["platform"]: r for r in snapshots.list_snapshots(cfg, "tt-ig")}
+    assert by_platform["tiktok"]["method"] == "api" and by_platform["tiktok"]["remote_id"] == "tt1"
+    assert by_platform["instagram"]["method"] == "api" and by_platform["instagram"]["remote_id"] == "ig1"
+
+
 def test_scout_provenance_failure_still_reports_result(tmp_path, monkeypatch):
     from storypipe import scout
 
