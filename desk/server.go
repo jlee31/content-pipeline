@@ -852,10 +852,11 @@ func (s *server) act(a action) (string, error) {
 			return "", err
 		}
 		// First-write provenance so publish snapshots know this draft was hand-made in Storydesk.
+		// The draft is already on disk; a provenance failure must not report meme-make as failed.
 		prov := exec.Command(filepath.Join(s.root, ".venv/bin/python"), "-m", "storypipe", "provenance", id, "hand")
 		prov.Dir = s.root
 		if out, err := prov.CombinedOutput(); err != nil {
-			return "", fmt.Errorf("recording hand provenance for %s: %w: %s", id, err, strings.TrimSpace(string(out)))
+			return "made " + id + " in Memes (provenance not recorded: " + strings.TrimSpace(string(out)) + ")", nil
 		}
 		return "made " + id + " in Memes", nil
 	case "meme-caption-preview":
