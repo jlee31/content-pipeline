@@ -48,10 +48,10 @@ Find the setup, event and immediate reaction, even if the flag falls outside tha
 Choose the best continuous 30 seconds for editing. Reply with only JSON {{"start": <absolute seconds>}}.
 If the event extends beyond the sheet, reply {{"search": "earlier"}} or {{"search": "later"}}.
 If the event is unidentifiable, reply {{"search": "missing"}}. Sheet labels are minutes:seconds."""
-        result = llm.run(cfg, "automemes", prompt, use, ("Read",), read_only=True, vision=True, timeout=300)
-        if result.returncode:
-            raise SystemExit(f"Flag review failed: {(result.stderr or result.stdout)[-400:]}")
-        reply = json.loads(result.stdout.strip().removeprefix("```json").removesuffix("```").strip())
+        answer = llm.ask(cfg, "automemes", prompt, [sheet], use, timeout=300)
+        reply = json.loads(answer.strip().removeprefix("```json").removesuffix("```").strip())
+        if not isinstance(reply, dict):
+            raise ValueError("Expected a JSON object from flag review")
         start = reply.get("start")
         if isinstance(start, (int, float)) and math.isfinite(start) and left <= start <= right:
             return save(cfg, video, flag, start, duration)

@@ -4,7 +4,7 @@
     start: 12:31.5
     end: 12:44
     caption: when the cop says pull over but you just stole a jet
-    caption_style: white  # auto (layout default) | white (text overlay) | badge (rounded white label)
+    caption_style: white  # auto (layout default) | white (text overlay) | badge (rounded white label) | tweet (tweet card at the top)
     layout: fit        # fit (default) and crop: gameplay fills the frame, caption overlaid on top |
                        #   half: gameplay fills the top half, a reaction image fills the bottom half
     zoom: 1.2          # fit/half only: >1 crops the sides so the gameplay is bigger
@@ -21,7 +21,8 @@
     cc: ultra          # optional: bakes a color-correction preset (natural | punchy | warm | crisp | ultra) into the render
 
 The default caption is white text with a black stroke over the full gameplay frame. White and badge
-styles are explicit alternatives. Storydesk's Memes timeline inserts timed sound and reaction cues in the draft.
+styles are explicit alternatives. Tweet draws that same line as a post card at the top of the frame.
+Storydesk's Memes timeline inserts timed sound and reaction cues in the draft.
 cc comes from Storydesk's per-flag color-correction preset picker, which also lets you preview it instantly
 before committing (desk/server.go's cc-preview action) -- CapCut by hand is still available as a fallback."""
 import base64
@@ -39,7 +40,11 @@ from storypipe.clean import human
 from storypipe.config import ROOT, done
 from storypipe.render import thumbnail
 
-KEYS = {"clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "title", "cc", "size", "score", "format"}
+KEYS = {"clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "mic", "title", "cc", "size", "score", "format"}
+CAPTION_STYLES = {"auto", "white", "badge", "tweet"}
+TWEET_BLUE = (29, 155, 240, 255)
+TWEET_INK = (15, 20, 25, 255)
+TWEET_GRAY = (83, 100, 113, 255)
 BEAT_HOLD = 2.0
 PAD = 44
 
@@ -106,6 +111,7 @@ def parse(path):
         "zoom": float(f.get("zoom", 1)),
         "image": (ROOT / "assets" / "images" / f["image"]) if f.get("image") else None,
         "speed": float(f.get("speed", 1)),
+        "mic": f.get("mic", "off").lower(),
         "audio": f.get("audio", "game").lower(),
         "title": human(f.get("title") or f.get("caption", "")),
         "cc": f.get("cc", "").strip().lower(),
@@ -116,8 +122,8 @@ def parse(path):
         "sfx": [],
         "reactions": [],
     }
-    if meme["caption_style"] not in {"auto", "white", "badge"}:
-        raise SystemExit(f"{path}: caption_style must be auto, white, or badge")
+    if meme["caption_style"] not in CAPTION_STYLES:
+        raise SystemExit(f"{path}: caption_style must be {', '.join(sorted(CAPTION_STYLES))}")
     if meme["size"] is not None and not 36 <= meme["size"] <= 160:
         raise SystemExit(f"{path}: size must be 36-160")
     if meme["cc"] and meme["cc"] not in CC_PRESETS:
@@ -135,6 +141,8 @@ def parse(path):
         raise SystemExit(f"{path}: zoom must be 1-1.5")
     if meme["layout"] not in ("fit", "crop", "half"):
         raise SystemExit(f"{path}: layout must be fit, crop or half")
+    if meme["mic"] not in ("off", "normal", "chipmunk"):
+        raise SystemExit(f"{path}: mic must be off, normal or chipmunk")
     if meme["audio"] not in ("game", "music", "both"):
         raise SystemExit(f"{path}: audio must be game, music or both")
     beats = []
@@ -205,12 +213,15 @@ def text_width(draw, text, font):
     return sum(_emoji(c, font.size).width if e else draw.textlength(c, font=font) for c, e in _runs(text))
 
 
-def draw_line(img, x, y, text, font, anchor="ma", emoji=True, **kw):
-    """draw.text for one line centered on x ("ma": y is the top, "mm": y is the middle), with color emoji."""
+def draw_line(img, x, y, text, font, anchor="ma", emoji=True, align="center", **kw):
+    """draw.text for one line. x is the center, or the left edge when align is left.
+
+    "ma": y is the top. "mm": y is the middle. Emoji use the color emoji font.
+    """
     draw = ImageDraw.Draw(img)
     ascent, descent = font.getmetrics()
     base = y + ascent if anchor == "ma" else y + (ascent - descent) / 2
-    cx = x - text_width(draw, text, font) / 2
+    cx = x if align == "left" else x - text_width(draw, text, font) / 2
     for chunk, is_emoji in _runs(text):
         if is_emoji:
             glyph = _emoji(chunk, font.size)
@@ -242,6 +253,85 @@ def geometry(cfg, meme, src_w, src_h):
     return H, 0  # fit and crop: gameplay fills the frame; the caption is overlaid
 
 
+def _tweet_counts(text):
+    """Stable reply, repost, and like counts so the same caption renders the same card."""
+    n = sum(ord(char) for char in text) or 1
+    return 12 + n % 180, 40 + n % 900, 120 + n % 8000
+
+
+def _count_label(n):
+    return f"{n / 1000:.1f}k".replace(".0k", "k") if n >= 1000 else str(n)
+
+
+def _tweet_actions(draw, x, y, size, replies, reposts, likes, font):
+    """Comment, repost, and like marks with counts. Drawn, not a copied logo."""
+    gap = size * 4.2
+    for i, (kind, count) in enumerate((("reply", replies), ("repost", reposts), ("like", likes))):
+        left = x + i * gap
+        if kind == "reply":
+            draw.rounded_rectangle((left, y, left + size, y + size * 0.72), radius=size * 0.28, outline=TWEET_GRAY, width=3)
+            draw.polygon([(left + size * 0.18, y + size * 0.62), (left + size * 0.18, y + size), (left + size * 0.48, y + size * 0.62)], fill=TWEET_GRAY)
+        elif kind == "repost":
+            draw.arc((left, y, left + size, y + size), 20, 200, fill=TWEET_GRAY, width=3)
+            draw.arc((left + size * 0.15, y + size * 0.15, left + size * 1.15, y + size * 1.15), 200, 20, fill=TWEET_GRAY, width=3)
+        else:
+            draw.ellipse((left, y + size * 0.16, left + size * 0.56, y + size * 0.66), fill=TWEET_GRAY)
+            draw.ellipse((left + size * 0.40, y + size * 0.16, left + size * 0.96, y + size * 0.66), fill=TWEET_GRAY)
+            draw.polygon(
+                [(left + size * 0.06, y + size * 0.40), (left + size * 0.48, y + size), (left + size * 0.90, y + size * 0.40)],
+                fill=TWEET_GRAY,
+            )
+        draw.text((left + size + 10, y + 2), _count_label(count), font=font, fill=TWEET_GRAY)
+
+
+def _draw_tweet(img, cfg, meme):
+    """A post card at the top of the frame. The caption is the post text."""
+    W, H = img.size
+    draw = ImageDraw.Draw(img)
+    bold = cfg["memes"]["font"]
+    regular = Path(bold).with_name("Arial.ttf")
+    regular = str(regular if regular.is_file() else bold)
+    side = int(W * 0.045)
+    top = max(int(H * 0.07), 88)
+    pad = int(W * 0.04)
+    avatar = int(W * 0.086)
+    name_px = max(32, int(W * 0.034))
+    body_px = meme.get("size") or max(42, int(W * 0.046))
+    text_w = W - 2 * side - 2 * pad
+    while True:
+        body = ImageFont.truetype(bold, body_px)
+        lines = wrap(draw, meme["caption"], body, text_w)
+        if len(lines) <= 4 or body_px <= 32:
+            break
+        body_px -= 4
+    line_h = int(body_px * 1.28)
+    height = pad + avatar + pad + line_h * len(lines) + pad + int(body_px * 1.15) + pad
+    x0, y0, x1, y1 = side, top, W - side, top + height
+    draw.rounded_rectangle((x0 + 8, y0 + 12, x1 + 8, y1 + 12), radius=40, fill=(0, 0, 0, 70))
+    draw.rounded_rectangle((x0, y0, x1, y1), radius=40, fill="white")
+    ax, ay = x0 + pad, y0 + pad
+    draw.ellipse((ax, ay, ax + avatar, ay + avatar), fill=TWEET_BLUE)
+    draw.ellipse((ax + avatar * 0.34, ay + avatar * 0.18, ax + avatar * 0.66, ay + avatar * 0.50), fill="white")
+    draw.pieslice((ax + avatar * 0.18, ay + avatar * 0.52, ax + avatar * 0.82, ay + avatar * 1.05), 200, 340, fill="white")
+    name = ImageFont.truetype(bold, name_px)
+    handle = ImageFont.truetype(regular, max(26, name_px - 8))
+    nx = ax + avatar + int(pad * 0.5)
+    draw_line(img, nx, ay + 2, "me", name, align="left", fill=TWEET_INK, emoji=False)
+    mark = nx + text_width(draw, "me", name) + 14
+    radius = max(11, name_px // 3)
+    cy = ay + name_px * 0.42
+    draw.ellipse((mark, cy, mark + radius * 2, cy + radius * 2), fill=TWEET_BLUE)
+    draw.line((mark + radius * 0.45, cy + radius, mark + radius * 0.9, cy + radius * 1.35), fill="white", width=3)
+    draw.line((mark + radius * 0.9, cy + radius * 1.35, mark + radius * 1.6, cy + radius * 0.5), fill="white", width=3)
+    draw_line(img, nx, ay + name_px + 4, "@me", handle, align="left", fill=TWEET_GRAY, emoji=False)
+    y = ay + avatar + pad
+    for line in lines:
+        draw_line(img, x0 + pad, y, line, body, align="left", fill=TWEET_INK)
+        y += line_h
+    replies, reposts, likes = _tweet_counts(meme["caption"])
+    _tweet_actions(draw, x0 + pad, y + pad * 0.35, max(22, body_px * 0.42), replies, reposts, likes, handle)
+
+
 def caption_png(cfg, meme, fg_y, dest):
     """Draw the selected caption treatment on a transparent output-sized canvas."""
     W, H, mc = cfg["video"]["width"], cfg["video"]["height"], cfg["memes"]
@@ -250,6 +340,10 @@ def caption_png(cfg, meme, fg_y, dest):
         draw = ImageDraw.Draw(img)
         size = meme.get("size") or mc["size"]
         style = meme.get("caption_style", "auto")
+        if style == "tweet":
+            _draw_tweet(img, cfg, meme)
+            img.save(dest)
+            return
         # One quarter of the way down the gameplay, so the line clears the top
         # buttons on Instagram, YouTube Shorts, and TikTok. Every style shares it.
         gameplay_end = H // 2 if meme["layout"] == "half" else H
@@ -312,10 +406,10 @@ def media_duration(path):
         return 0.5
 
 
-def has_audio(path):
+def audio_track_count(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
                           "-of", "csv=p=0", str(path)], capture_output=True, text=True).stdout
-    return bool(out.strip())
+    return len(out.strip().splitlines())
 
 
 def src_size(path):
@@ -386,7 +480,7 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         )
         last = f"rv{i}"
         next_in += 1
-    game = f"[0:a]asetpts=PTS-STARTPTS,{atempo(sp)}loudnorm=I={mc['loudness']}:TP=-1.5:LRA=11[game]"
+    game = f"[0:a:0]asetpts=PTS-STARTPTS,{atempo(sp)}loudnorm=I={mc['loudness']}:TP=-1.5:LRA=11[game]"
     if music:
         inputs += ["-stream_loop", "-1", "-ss", str(music["start"]), "-i", music["file"]]
         mus = cfg["music"]
@@ -405,6 +499,10 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         graph.append(f"[{next_in}:a]anull[silence]")
         next_in += 1
         beds.append("[silence]")
+    if meme.get("mic", "off") != "off":
+        pitch = "aresample=48000,asetrate=72000,aresample=48000,atempo=0.666667," if meme["mic"] == "chipmunk" else ""
+        graph.append(f"[0:a:1]asetpts=PTS-STARTPTS,{pitch}{atempo(sp)}apad,atrim=0:{dur:.3f}[mic]")
+        beds.append("[mic]")
     sfx_labels = []
     for i, (t, path) in enumerate(meme["sfx"], 1):
         inputs += ["-i", str(path)]
@@ -457,6 +555,7 @@ def preview_caption(cfg, draft):
                 raise SystemExit("Caption preview needs media inside the project")
         if not parsed["caption"] and not parsed["format"]:
             raise SystemExit("Add a caption before previewing it")
+        parsed["mic"] = "off"
         out = directory / "preview.mp4"
         cmd = build_cmd(cfg, parsed, directory, out, src_size(parsed["clip"]), game_audio=False)
         try:
@@ -489,7 +588,10 @@ def run(cfg, path):
     d = cfg["work_dir"] / "memes" / meme["id"]
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
-    game_audio = meme["audio"] in ("game", "both") and has_audio(meme["clip"])
+    tracks = audio_track_count(meme["clip"])
+    if meme["mic"] != "off" and tracks < 2:
+        raise SystemExit("Mic effects need an isolated mic on OBS audio track 2. Set Mic to Off for this recording.")
+    game_audio = meme["audio"] in ("game", "both") and tracks > 0
     music = pick_music(cfg) if meme["audio"] in ("music", "both") else None
     out = d / "final.mp4"
     subprocess.run(build_cmd(cfg, meme, d, out, src_size(meme["clip"]), game_audio, music), check=True)

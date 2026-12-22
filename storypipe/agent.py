@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from storypipe import fetch, llm, trending
+from storypipe import fetch, llm, trending, usage
 from storypipe.config import ROOT, read_json, write_json
 
 # Headless runs can't answer permission prompts, so the agent gets exactly the tools the workflow needs.
@@ -45,7 +45,7 @@ MEMES_PROMPT = """Do AGENTS.md's "GTA 6 clips" workflow, steps 2-5, for ONE reco
 1. Read every sheet you were pointed to (flags have none yet: peek them). Keep only moments with a clear payoff (crash, ragdoll, explosion, near miss, police chaos,
    NPC doing something dumb, stunt landing). Skip plain driving, menus and loading screens.
 2. Tighten each keeper with `.venv/bin/python -m storypipe peek "{video}" <start> <end>` and read the sheet.
-3. Read docs/guides/CAPTIONS.md. Write content/gta/memes/<short-name>.md per AGENTS.md. Set format: to the one format the frames support. Drop the clip when none fits. 8-20 seconds, at most 2 beats. Don't overwrite
+3. Read docs/guides/CAPTIONS.md. Write content/gta/memes/<short-name>.md per AGENTS.md. Set format: to the one format the frames support. The on-screen caption does not describe what happened. Drop the clip when none fits. 8-20 seconds, at most 2 beats. Don't overwrite
    an existing content/gta/memes/ file; pick another name. Several formats on one moment are fine (own files).
 4. Render them: `.venv/bin/python -m storypipe memes`
 Never edit content/reddit/stories/, content/reddit/scripts/ or config.yaml.
@@ -377,9 +377,9 @@ def finish_memes(cfg, video=None, use=None, batch_size=5):
     return summary
 
 
-def memes(cfg, video, use=None, only_flags=False, *, drafts_only=False, min_score=None):
+def memes(cfg, video, use=None, only_flags=False, *, drafts_only=False, min_score=None, mode=None):
     """`automemes <recording> [--flags] [--min-score N]`: a headless agent writes memes for saved moments at or
-    above the score floor (default 70). --flags: only the flagged ones. Transcript: work/agent/memes-<stem>.log."""
+    above the score floor (default 70). --flags: only the flagged ones. --mode scout uses storypipe/scout.py. Transcript: work/agent/memes-<stem>.log."""
     from pathlib import Path
     from storypipe import flags as flagmod
     trending.remind_if_stale()
@@ -391,6 +391,17 @@ def memes(cfg, video, use=None, only_flags=False, *, drafts_only=False, min_scor
         raise SystemExit(f"{video.name} has no flags: open it in Storydesk and press F at the good moments")
     if not scanned and not marked:
         raise SystemExit(f"{video.name} isn't scanned or flagged yet: run `scan` on it, or flag moments in Storydesk")
+    mode = mode or (cfg.get("agents") or {}).get("automemes_mode", "legacy")
+    if mode == "scout":
+        from storypipe import scout
+        pick = scout.drafts if drafts_only else scout.run
+        with usage.attribute_to("automemes-scout"):
+            results = pick(cfg, video, use, only_flags)
+        for kind, rest in results:
+            print(f"  {kind}: {rest}", flush=True)
+        return results
+    if mode != "legacy":
+        raise SystemExit(f"Unknown automemes mode: {mode}")
     parts = [SCANNED.format(stem=video.stem)] if scanned and not only_flags else []
     context = trending.manual_context() if not drafts_only else None
     if context:
@@ -425,7 +436,8 @@ Report RESULT: <name> <seconds>s for each draft or SKIPPED: <reason>."""
         from storypipe.clip_review import review
         from storypipe.scan import scan
 
-        reviewed = review(cfg, video, scan(cfg, video), use)
+        with usage.attribute_to("automemes-legacy"):
+            reviewed = review(cfg, video, scan(cfg, video), use)
         scored_moments = reviewed["moments"]
         automatic = [m for m in scored_moments if m["clip_score"] >= floor]
         if not automatic and not marked:
@@ -433,23 +445,44 @@ Report RESULT: <name> <seconds>s for each draft or SKIPPED: <reason>."""
             return [("SKIPPED", f"No reviewed clips scored {floor} or higher.")]
         prompt += score_list(floor, automatic)
         deny.append(f"Edit({scan_file})")
-    cmd, env, cli = llm.launch(cfg, "automemes", prompt, use, ALLOWED, DENIED, deny)
+    last = log.with_suffix(".last.txt")
+    cmd, env, cli = llm.launch(cfg, "automemes", prompt, use, ALLOWED, DENIED, deny, json_out=True, last_file=last)
+    if cli == "codex":
+        last.unlink(missing_ok=True)
+    started = time.monotonic()
     print(f"automemes: {llm.label(cfg, 'automemes', use)} is reading the moments of {video.name} "
           f"(transcript {shown})", flush=True)
     timeout = 60 * float((cfg.get("auto") or {}).get("timeout_min", 30))
+    counts = None
+    raw_log = log.with_suffix(".jsonl") if cli == "codex" else log
     try:
-        with log.open("w") as f:
-            proc = subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, text=True, timeout=timeout,
-                                  env=env)
+        with raw_log.open("w") as f:
+            proc = subprocess.run(cmd, cwd=ROOT, env=env, text=True, stdout=f, stderr=subprocess.PIPE, timeout=timeout)
+        raw = raw_log.read_text()
+        if cli == "codex":
+            last_message = last.read_text() if last.exists() else ""
+            transcript, messages = llm.codex_transcript(raw, last_message)
+            log.write_text(transcript + "\n")
+        if proc.stderr:
+            with log.open("a") as stream:
+                stream.write("\n" + proc.stderr)
+        if cli == "codex":
+            reply, counts = llm.codex_reply(raw, messages)
+        else:
+            reply, counts = llm.claude_reply(raw)
+        if proc.returncode:
+            raise SystemExit(f"Clip scout exited with status {proc.returncode}. See {shown}.")
+    except llm.ClaudeReplyError as exc:
+        counts = exc.counts
+        raise SystemExit(f"{exc}; see {log}") from None
     except subprocess.TimeoutExpired:
-        raise SystemExit(f"automemes: timed out after {timeout / 60:.0f} min")
+        raise SystemExit(f"automemes: timed out after {timeout / 60:.0f} min. See {raw_log}.")
     except FileNotFoundError:
         raise llm.missing(cli)
-    if proc.returncode:
-        raise SystemExit(f"Clip scout exited with status {proc.returncode}. See {shown}.")
-    transcript = log.read_text()
+    finally:
+        usage.record(cfg, "automemes-legacy", *llm.choice(cfg, "automemes", use), counts, time.monotonic() - started)
+    results = list(dict.fromkeys(parse_results(reply))) if cli == "codex" else parse_results(reply)
     stamp_scores(cfg.get("memes_dir"), video, scored_moments)
-    results = parse_results(transcript)
     for kind, rest in results:
         print(f"  {kind}: {rest}", flush=True)
     if not results:

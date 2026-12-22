@@ -68,6 +68,11 @@ Word timings for captions come from faster-whisper. Options under `tts.chatterbo
 ## GTA 6 footage (OBS)
 
 `automemes <recording>` has the agent pick the moments of a scanned recording and write + render the memes.
+Set `agents.automemes_mode` in config.yaml or use `--mode legacy|scout` for one run.
+The default is `legacy` pending the blind review. Scout checks each payoff before saving a draft.
+For renders it inspects a close-up, checks cut timing and motion, and picks playback, layout, audio and effects.
+It writes five caption options and judges them using the visible events. A close runner-up gets its own meme.
+Use `usage --days 7` for calls, uncached input, cached input, output tokens and reported cost per task.
 Reaction images for memes live in `content/gta/memes/reactions/`.
 
 
@@ -169,6 +174,10 @@ with the caption from `output/review/<id>.txt`, records the result in `work/publ
 No platform flag posts to all three; `--yt` / `--tt` / `--ig` pick a subset; `--at 2026-11-20T18:00:00Z` schedules the
 YouTube publish time. Settings in `config.yaml` → `publish:`.
 
+## Comparing gameplay clips with OpusClip
+
+In **Clips → Review → Blind comparison**, choose one recording, mark the moments you wanted to find, then select up to three Storydesk renders and import up to three OpusClip exports from the same footage. Use exports without visible branding. Score each shuffled cut, check the marked moments it contains, and time any editing. Reopen the comparison to resume after a saved vote. Results reveal the sources and compare postable clips per recording, total editing minutes per postable clip, and unique marked moments missed. Comparisons stay on this device. You can repeat the review for additional recordings.
+
 ## YouTube Stats
 
 Open **Stats** in Storydesk to sort videos by views, engaged views, or watch metrics, and compare public videos by format, voice, speed, word count, or length. Select a video with retention data to see its curve. The tab pulls on opening when the last pull is at least 20 hours old. **Pull now** refreshes it on demand.
@@ -179,7 +188,7 @@ Open **Stats** in Storydesk to sort videos by views, engaged views, or watch met
 .venv/bin/python -m storypipe stats link --dry-run
 ```
 
-Run `stats link` after reviewing the proposed matches. It links hand-posted videos only when the local title and channel upload match uniquely.
+Run `stats link` after reviewing the proposed matches. It prefers the saved post caption and matches only unique titles. Older posts with no saved caption fall back to the source title. Older parts with identical titles may still need manual identification.
 
 The Data API provides views, likes, comments, visibility and duration on existing logins. To add watch metrics, enable the **YouTube Analytics API** in the Google Cloud project and sign in again for each channel from **YouTube Accounts**. Fresh public videos can have empty retention reports while YouTube processes the data. Shorts views include starts and replays. **Engaged** is YouTube's engaged-views metric. **3s watch ratio** estimates audience watch ratio at three seconds and can exceed 100% with replays.
 

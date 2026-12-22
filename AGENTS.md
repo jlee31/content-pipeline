@@ -180,7 +180,7 @@ sharpened after the final resize). The Sound Effects picker adds cues from `asse
 seconds relative to the output clip. Render from Memes, then watch and publish the video from Review.
 Old flag presets and sound cues still carry over when their range is added to Memes.
 
-**Captions:** read `docs/guides/CAPTIONS.md` and pick one format the frames support. Set `format:` to that slug. Drop the clip when none of the formats fits. Several memes can use the same moment when they are different formats; give each its own file. Beats: at most 2, 1-3 words, ALL CAPS, timed on the payoff that format is about. No real people's names, no slurs, nothing about real tragedies.
+**Captions:** read `docs/guides/CAPTIONS.md` and pick one format the frames support. The on-screen line is a hook, a reaction, or a setup the picture answers. It does not describe what happened. Set `format:` to that slug. Drop the clip when none of the formats fits. Several memes can use the same moment when they are different formats; give each its own file. Beats: at most 2, 1-3 words, ALL CAPS, timed on the payoff that format is about. No real people's names, no slurs, nothing about real tragedies.
 
 ## Commands
 
@@ -211,13 +211,16 @@ Old flag presets and sound cues still carry over when their range is added to Me
 - `scan [file|folder] [--force]`: find moments in recordings; `peek <file> <start> <end>`: one frame sheet
 - `find <recording> --notes "..."`: search that recording for a described moment (Storydesk: FIND THIS CLIP). The description is text, including a leading dash. A long activity stays one range. The same description on an unchanged file reuses the last result; `--force` searches again. When the OpenRouter switch is a text-only model, frame search uses `agents.openrouter.vision`.
 - `memes`: render all new memes; `meme content/gta/memes/<name>.md`: one
-- `winners`: rank recent GTA-clip Shorts against each account's own median and write
-  `assets/trending/briefs/<date>.md`. Accounts to reuse live in `assets/trending/accounts.md`.
-  TikTok has no Research API here, so a missing source is skipped instead of inventing counts.
+- `winners`: rank recent GTA-clip Shorts against each account's own median (`assets/trending/accounts.md`), write `assets/trending/briefs/YYYY-MM-DD.md`. A brief changes captions only after it is applied to "From winners" in `docs/guides/CAPTIONS.md`. TikTok and Instagram handles in the accounts file are seeds, not measured.
 - `automemes <recording> [--min-score N]`: a headless agent does steps 2-5 of "GTA 6 clips" for one scanned recording (reads the
   sheets, peeks, writes `content/gta/memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. N is the rubric
   floor (default `memes.min_score`, 70). `0` drafts every saved moment, low scores included, and stamps `score:` on
   each file. Storydesk uses `--drafts-only` to hand the selected clips to the Memes column for editing.
+  Set `agents.automemes_mode` in config.yaml or use `--mode legacy|scout` for one run.
+  The default is `legacy` pending the blind review. Scout checks each payoff before saving a draft.
+  For renders it inspects a close-up, checks cut timing and motion, and picks playback, layout, audio and effects.
+  It writes five caption options and judges them using the visible events. A close runner-up gets its own meme.
+  Use `usage --days 7` for calls, uncached input, cached input, output tokens and reported cost per task.
 - `finish-memes [recording]`: a headless agent captions, trims to 8-20s, and adds one sound and one reaction
   on every caption-less draft (or only that recording's). It does not render. Run `memes` after to move them to review.
 - `cuts [file|folder]`: raw 16:9 clip (30s initially, source quality) of every scanned moment -> `output/cuts/<stem>/`,

@@ -60,7 +60,10 @@ def build_cmd(cfg, d, out):
 
 def post_text(cfg, story, music):
     tags = "#reddit #redditstories #storytime" + (f" #{story['subreddit'].lower()}" if story["subreddit"] else "")
-    parts = [human(story["title"]), tags]
+    title = human(story["title"])
+    if part := story.get("part"):
+        title += f" (Part {part.split('/')[0].strip()})"
+    parts = [title, tags]
     if story["url"]:
         parts.append(f"Source: {story['url']}")
     if music:

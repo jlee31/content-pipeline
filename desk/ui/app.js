@@ -77,7 +77,7 @@ async function act(body) {
 
 // YouTube logins panel (header). Checks only run when asked: opening the panel the first time, or CHECK.
 const YT_ACCOUNTS = [["stories", "Stories"], ["gta", "GTA"], ["lc", "LeetCode"]];
-const YT_LABEL = { connected: "CONNECTED", expired: "EXPIRED", signin: "NEEDS SIGN-IN", rescope: "ANALYTICS SIGN-IN", unknown: "CAN'T VERIFY", checking: "CHECKING…" };
+const YT_LABEL = { connected: "CONNECTED", expired: "EXPIRED", signin: "NEEDS SIGN-IN", unknown: "CAN'T VERIFY", checking: "CHECKING…" };
 const YT = { open: false, rows: {}, checking: new Set() };
 
 async function ytCheck(account = "") {
@@ -353,6 +353,7 @@ function memeCard(m) {
       <span class="slug">${esc(m.id)}</span>
       ${m.caption ? `<div class="hook">“${esc(m.caption)}”</div>` : ""}
       <div class="meta">
+        ${m.status === "rendered" ? `<button class="btn tiny" data-open="meme" data-key="${esc(m.id)}" data-edit-clip>Edit clip</button>` : ""}
         ${m.beats.length ? `<span class="chip">${m.beats.length} beat${m.beats.length > 1 ? "s" : ""}</span>` : ""}
         ${m.score != null ? `<span class="chip">Rubric ${m.score}</span>` : ""}
         <span class="status" style="--sc:${STATUS_C[m.status]}">${m.status}</span>
@@ -405,7 +406,7 @@ function renderBoard() {
     if (!cards) cards = `<div class="empty">nothing here</div>`;
     return `<section class="col" data-col="${c.id}" style="--c:${c.c}">
       <div class="col-head"><span class="idx">0${ci + 1}</span><b>${c.title}</b>${c.sub ? `<span class="sub">${c.sub}</span>` : ""}<span class="n">${total}</span>${c.id === "rendered" && S.tab !== "leet" ? `<button class="btn tiny" data-post-all title="Mark every video in Review as posted">✓ POST ALL</button>` : ""}</div>
-      <div class="col-cards">${cards}${more}</div></section>`;
+      <div class="col-cards">${S.tab === "clips" && c.id === "rendered" ? '<button class="btn-new" data-blind-open>Blind comparison</button>' : ""}${cards}${more}</div></section>`;
   }).join("");
   if (board._html !== html) board.innerHTML = board._html = html; // unchanged polls leave the DOM alone
 }
@@ -453,14 +454,16 @@ function panelSig(type, key) {
   return JSON.stringify(rest);
 }
 
-function openOverlay(type, key) {
-  S.open = { type, key, sig: panelSig(type, key) };
+function openOverlay(type, key, editClip = false) {
+  S.open = { type, key, editClip, sig: panelSig(type, key) };
   if (type === "footage") {
     S.flags = (S.data?.footage.find((x) => x.file === key)?.flags || []).map((f) => ({ ...f }));
     S.zoom = null;
   }
   S.armed = null;
   const ov = $("#overlay");
+  pausePreviews();
+  releasePreviewMedia(ov);
   ov.hidden = false;
   ov.innerHTML = PANELS[type](key);
   renderOverlayLive();
@@ -468,7 +471,29 @@ function openOverlay(type, key) {
   if (type === "new" && first) first.focus();
 }
 
+function pausePreviews() {
+  document.querySelectorAll("video, audio").forEach((media) => media.pause());
+  trendAudio?.pause();
+  S.previewUntil = null;
+}
+
+function releasePreviewMedia(container) {
+  for (const media of container.querySelectorAll("video, audio")) {
+    media.pause();
+    media.removeAttribute("src");
+    media.load();
+  }
+}
+
+window.addEventListener("blur", pausePreviews);
+window.addEventListener("pagehide", pausePreviews);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) pausePreviews();
+});
+
 function closeOverlay() {
+  pausePreviews();
+  releasePreviewMedia($("#overlay"));
   S.open = null;
   S.armed = null;
   $("#overlay").hidden = true;
@@ -652,7 +677,7 @@ function playSound(path) {
   try {
     if (trendAudio) trendAudio.pause();
     trendAudio = new Audio(file(path));
-    trendAudio.play();
+    trendAudio.play().catch(() => {});
   } catch {}
 }
 
@@ -897,6 +922,7 @@ async function loadMemePreview() {
     }) });
     const reply = await r.json();
     if (!r.ok) throw new Error(reply.error || r.statusText);
+    if (!video.isConnected) return;
     video.src = file(reply.message);
     status.hidden = true;
   } catch (err) {
@@ -907,7 +933,8 @@ async function loadMemePreview() {
 function memePanel(id) {
   const m = S.data.memes.find((x) => x.id === id);
   if (!m) return `<div class="panel narrow">${head(id)}<div class="panel-body one">gone</div></div>`;
-  const media = m.video && m.status !== "stale"
+  const editing = m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open?.editClip);
+  const media = m.video && !editing
     ? `<video class="tall" src="${file(m.video, m.modified)}" controls preload="metadata" ${m.thumb ? `poster="${file(m.thumb, m.modified)}"` : ""}></video>`
     : `<video class="player" id="meme-preview-player" data-clip="${esc(m.clip)}" data-start="${clockSeconds(m.start)}" data-end="${clockSeconds(m.end)}" controls preload="metadata" playsinline></video>
       <div id="meme-preview-status" role="status">Preparing clip preview…</div>`;
@@ -915,7 +942,7 @@ function memePanel(id) {
     <div class="panel-body meme-panel-body">
       <div>
         <div class="block">${media}
-          ${m.status === "new" || m.status === "stale" ? `<div class="meme-timeline">
+          ${editing ? `<div class="meme-timeline">
             <div class="meme-timeline-heading"><span class="sec">Effects timeline</span><span>Drop sounds or photos · click to seek</span></div>
             <div id="meme-ticks"></div>
             <div id="meme-ruler" class="timeline"><div id="meme-cues"></div><b id="meme-playhead" class="playhead"></b></div>
@@ -936,17 +963,22 @@ function memePanel(id) {
             <textarea id="meme-caption" rows="3" maxlength="500" style="width:100%" placeholder="Write the caption shown above the clip">${esc(memeDraftFields(m.draft).caption || "")}</textarea>
             <div class="meme-caption-control"><label for="meme-caption-style">Caption style</label>
             <select id="meme-caption-style" class="cc-select">
-              ${[["auto", "Default"], ["white", "White text"], ["badge", "White label"]].map(([value, label]) =>
+              ${[["auto", "Default"], ["white", "White text"], ["badge", "White label"], ["tweet", "Tweet"]].map(([value, label]) =>
                 `<option value="${value}"${value === (memeDraftFields(m.draft).caption_style || "auto").toLowerCase() ? " selected" : ""}>${label}</option>`).join("")}
             </select><button class="btn" data-caption-preview>Preview caption</button></div>
             <div id="meme-caption-preview" aria-live="polite"></div>
+            <label class="sec" for="meme-mic">Recorded mic · OBS track 2</label>
+            <select id="meme-mic" class="cc-select">
+              ${[["off", "Off"], ["normal", "Natural voice"], ["chipmunk", "Chipmunk voice"]].map(([value, label]) =>
+                `<option value="${value}"${value === (memeDraftFields(m.draft).mic || "off").toLowerCase() ? " selected" : ""}>${label}</option>`).join("")}
+            </select>
             <label class="sec" for="meme-draft">DRAFT · caption, trim, layout, and timed effects</label>
             <textarea id="meme-draft" rows="12" style="width:100%">${esc(m.draft)}</textarea>
             <button class="btn primary" data-save-meme>SAVE DRAFT</button>
             <button class="btn" data-meme-tool="cc-preview">PREVIEW COLOR</button>
             <div id="meme-color-preview"></div>
           </div>
-          ${m.status !== "rendered" ? `<div class="block">
+          ${editing ? `<div class="block">
             <label for="sound-time">Cue time (seconds into the clip)</label>
             <input id="sound-time" type="number" min="0" step="0.1" value="0">
             ${trendingSidebar()}
@@ -981,6 +1013,7 @@ function renderOverlayLive() {
     const vid = playing;
     S.open.sig = sig;
     const at = vid ? [vid.currentTime, vid.getAttribute("src")] : null;
+    releasePreviewMedia($("#overlay"));
     $("#overlay").innerHTML = PANELS[type](key);
     const nv = $("#overlay video");
     if (at && nv && nv.getAttribute("src") === at[1]) nv.addEventListener("loadedmetadata", () => (nv.currentTime = at[0]), { once: true });
@@ -1033,8 +1066,8 @@ function renderOverlayLive() {
       m.status !== "posted" && `<button class="btn ${m.status === "new" || m.status === "stale" ? "primary" : ""}" data-do="meme-render" ${live ? "disabled" : ""}>▶ ${m.status === "rendered" ? "RE-RENDER" : "MOVE TO REVIEW"}</button>`,
       m.status === "rendered" && postButtons("meme-upload", live),
       m.status === "rendered" && armBtn("meme-posted", "✓ MARK POSTED", "danger"),
-      (m.status === "new" || m.status === "stale") && `<button class="btn" data-meme-tool="palmier">PALMIER PRO</button>`,
-      (m.status === "new" || m.status === "stale") && `<button class="btn" data-meme-tool="open-capcut">CAPCUT</button>`,
+      (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="palmier">PALMIER PRO</button>`,
+      (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="open-capcut">CAPCUT</button>`,
       `<button class="btn" data-do="meme-edit">✎ EDIT FILE</button>`,
       m.video && `<button class="btn" data-reveal="${esc(m.video)}">⌕ REVEAL</button>`,
       armBtn("meme-delete", "🗑 DELETE", "danger"),
@@ -1127,6 +1160,7 @@ document.addEventListener("input", (e) => {
     return;
   }
   if (e.target.id === "meme-draft") {
+    $("#meme-mic").value = (memeDraftFields(e.target.value).mic || "off").toLowerCase();
     const caption = $("#meme-caption");
     if (caption) caption.value = memeDraftFields(e.target.value).caption || "";
     const style = (memeDraftFields(e.target.value).caption_style || "auto").toLowerCase();
@@ -1136,6 +1170,11 @@ document.addEventListener("input", (e) => {
   }
 });
 document.addEventListener("change", (e) => {
+  if (e.target.id === "meme-mic") {
+    const draft = $("#meme-draft");
+    draft.value = setMemeHeaderField(draft.value, "mic", e.target.value);
+    return;
+  }
   if (e.target.id === "meme-caption-style") {
     const draft = $("#meme-draft");
     const separator = draft.value.search(/^---[ \t]*$/m);
@@ -1257,6 +1296,8 @@ document.addEventListener("click", async (e) => {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || response.statusText);
       const clips = JSON.parse(result.message);
+      if (!preview.isConnected) return;
+      releasePreviewMedia(preview);
       preview.innerHTML = ["original", "corrected"].map((kind) =>
         `<div class="cc-label">${kind}</div><video class="player" src="${file(clips[kind])}" controls preload="metadata"></video>`
       ).join("");
@@ -1340,7 +1381,7 @@ document.addEventListener("click", async (e) => {
     ST.curve = ST.curve === t.dataset.statsCurve ? null : t.dataset.statsCurve;
     return renderBoard();
   }
-  if (t.dataset.open) return openOverlay(t.dataset.open, t.dataset.key);
+  if (t.dataset.open) return openOverlay(t.dataset.open, t.dataset.key, t.hasAttribute("data-edit-clip"));
   if (t.hasAttribute("data-new")) return openOverlay("new");
   if (t.hasAttribute("data-close")) return closeOverlay();
   if (t.hasAttribute("data-showall")) {
@@ -1411,6 +1452,7 @@ async function startNew() {
 }
 
 document.addEventListener("keydown", (e) => {
+  if ($("#blind-dialog").open) return;
   const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if (e.key === "Escape") {
     if (YT.open) return ytToggle(false);
