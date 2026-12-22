@@ -1,0 +1,418 @@
+"""Immutable publish-time creative metadata for virality analysis (issue #37).
+
+Snapshots are written once when a video is published (API or hand) and never updated or
+deleted. Public-time corrections go in publish_public_times; features() reads the join view.
+"""
+import csv
+import json
+import sqlite3
+import subprocess
+from contextlib import closing
+from pathlib import Path
+
+from storypipe import db, ingest, meme, publication, publish, voice
+from storypipe.config import ROOT, archived_caption, posted
+from storypipe.winners import BRIEFS_DIR
+
+PLATFORMS = ("youtube", "tiktok", "instagram")
+MODES = ("legacy", "scout", "hand")
+
+SNAPSHOT_COLUMNS = (
+    "item_id", "platform", "seq", "kind", "format", "caption_style", "layout", "zoom", "speed",
+    "audio", "mic", "cc", "beats_json", "sfx_json", "reactions_json", "duration_s", "width", "height",
+    "source_clip", "source_start", "source_end", "score", "title", "caption", "hook", "words", "voice",
+    "bg", "tts", "part", "is_long", "generator_mode", "provider", "model", "brief_date", "account",
+    "method", "remote_id", "url", "privacy", "publish_at", "published_caption", "hashtags_json",
+    "posted_by", "captured_at", "backfilled",
+)
+
+
+def latest_brief_date():
+    """Most recent winners brief date under assets/trending/briefs/, or None.
+
+    assets/trending/manual.md is hand notes for captioning, not a dated brief.
+    """
+    briefs = sorted(p for p in BRIEFS_DIR.glob("????-??-??.md") if p.is_file())
+    return briefs[-1].stem if briefs else None
+
+
+def set_provenance(cfg, item_id, mode, *, provider=None, model=None, brief_date=None):
+    """Record generator mode for a meme draft. First write wins (INSERT OR IGNORE)."""
+    if mode not in MODES:
+        raise ValueError(f"provenance mode must be one of {', '.join(MODES)}")
+    if brief_date is None:
+        brief_date = latest_brief_date()
+    stamp = db.now()
+    with closing(db.connect(cfg)) as con, con:
+        con.execute("""
+            INSERT OR IGNORE INTO meme_provenance
+                (item_id, mode, provider, model, brief_date, recorded_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """, (item_id, mode, provider, model, brief_date, stamp))
+    return get_provenance(cfg, item_id)
+
+
+def get_provenance(cfg, item_id):
+    with db.reader(cfg) as con:
+        if con is None or not db.has_table(con, "meme_provenance"):
+            return None
+        row = con.execute("SELECT * FROM meme_provenance WHERE item_id=?", (item_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def _rel(path):
+    path = Path(path)
+    try:
+        return str(path.resolve().relative_to(ROOT)) if path.is_absolute() else str(path)
+    except ValueError:
+        return str(path)
+
+
+def _json_list(rows):
+    return json.dumps(rows, ensure_ascii=False)
+
+
+def creative_from_meme(info):
+    return {
+        "kind": "meme",
+        "format": info.get("format") or None,
+        "caption_style": info.get("caption_style"),
+        "layout": info.get("layout"),
+        "zoom": info.get("zoom"),
+        "speed": info.get("speed"),
+        "audio": info.get("audio"),
+        "mic": info.get("mic"),
+        "cc": info.get("cc") or None,
+        "beats_json": _json_list([[a, b, t] for a, b, t in info.get("beats", [])]),
+        "sfx_json": _json_list([[t, Path(p).name] for t, p in info.get("sfx", [])]),
+        "reactions_json": _json_list([[a, b, Path(p).name] for a, b, p in info.get("reactions", [])]),
+        "duration_s": info.get("duration"),
+        "source_clip": _rel(info["clip"]) if info.get("clip") else None,
+        "source_start": info.get("start"),
+        "source_end": info.get("end"),
+        "score": info.get("score"),
+        "title": info.get("title"),
+        "caption": info.get("caption"),
+    }
+
+
+def creative_from_story(cfg, story):
+    tts = cfg["tts"]
+    words = len(((story.get("hook") or story.get("title") or "") + " " + (story.get("body") or "")).split())
+    return {
+        "kind": "story",
+        "title": story.get("title"),
+        "hook": story.get("hook"),
+        "words": words,
+        "voice": voice.resolve_voice(cfg, story.get("voice")),
+        "speed": story.get("speed") or tts["playback"],
+        "bg": story.get("bg") or "default",
+        "tts": story.get("tts") or tts["backend"],
+        "part": story.get("part"),
+        "is_long": 1 if story.get("length") else 0,
+    }
+
+
+def gather_creative(cfg, item_id):
+    """Build creative fields from the live source file, or a minimal stub if it's gone."""
+    memes_dir = cfg.get("memes_dir")
+    if memes_dir:
+        meme_path = Path(memes_dir) / f"{item_id}.md"
+        if meme_path.is_file():
+            try:
+                return creative_from_meme(meme.parse(meme_path))
+            except (OSError, ValueError, SystemExit):
+                pass
+    scripts_dir = cfg.get("scripts_dir")
+    if scripts_dir:
+        for path in sorted(Path(scripts_dir).glob("*")):
+            if not path.is_file() or path.suffix.lower() not in {".md", ".txt"}:
+                continue
+            try:
+                story = ingest.from_text(path)
+            except (OSError, ValueError):
+                continue
+            if story["id"] == item_id:
+                return creative_from_story(cfg, story)
+    if item_id.startswith("leet-"):
+        return {"kind": "leet", "title": item_id}
+    return {"kind": "unknown"}
+
+
+def _review_dimensions(cfg, item_id):
+    video = cfg["review_dir"] / f"{item_id}.mp4"
+    if video.is_file():
+        try:
+            return meme.src_size(video)
+        except (OSError, subprocess.SubprocessError, ValueError, subprocess.CalledProcessError):
+            pass
+    v = cfg.get("video") or {}
+    w, h = v.get("width"), v.get("height")
+    return (int(w) if w else None, int(h) if h else None)
+
+
+def _caption_from_text(text, platform):
+    paras = publish.caption_paragraphs(text)
+    if not paras:
+        return None, []
+    title = paras[0].replace("\n", " ")
+    tags = [w.lstrip("#") for p in paras[1:] for w in p.split() if w.startswith("#")]
+    if platform == "instagram":
+        caption = (f"{title.replace(' #Shorts', '')} " + " ".join(f"#{t}" for t in tags[:30])).strip()[:2200]
+    else:
+        caption = (f"{title} " + " ".join(f"#{t}" for t in tags)).strip()[:2200]
+    return caption, tags
+
+
+def _published_caption_fields(cfg, item_id, platform, result):
+    caption = result.get("caption") or result.get("published_caption")
+    tags = result.get("tags") or result.get("hashtags")
+    if caption is None:
+        review = cfg["review_dir"] / f"{item_id}.txt"
+        archive = archived_caption(cfg, item_id)
+        for path in (review, archive):
+            if not path.is_file():
+                continue
+            try:
+                caption, tags = _caption_from_text(path.read_text(), platform)
+            except (OSError, ValueError):
+                continue
+            if caption:
+                break
+    if isinstance(tags, str):
+        tags = [t.lstrip("#") for t in tags.split() if t]
+    return caption, (list(tags) if tags else [])
+
+
+def _account_for(cfg, item_id, platform):
+    if platform == "youtube":
+        if item_id.startswith("leet-"):
+            return "lc"
+        memes_dir = cfg.get("memes_dir")
+        if memes_dir and (Path(memes_dir) / f"{item_id}.md").exists():
+            return "gta"
+        return "stories"
+    if platform == "tiktok":
+        return (cfg.get("publish") or {}).get("tiktok", {}).get("account") or "tiktok"
+    if platform == "instagram":
+        return (cfg.get("publish") or {}).get("instagram", {}).get("account") or "instagram"
+    return platform
+
+
+def next_seq(con, item_id, platform):
+    row = con.execute(
+        "SELECT COALESCE(MAX(seq), 0) FROM publish_snapshots WHERE item_id=? AND platform=?",
+        (item_id, platform)).fetchone()
+    return int(row[0]) + 1
+
+
+def has_snapshot(cfg, item_id, platform=None):
+    with db.reader(cfg) as con:
+        if con is None or not db.has_table(con, "publish_snapshots"):
+            return False
+        if platform:
+            return con.execute(
+                "SELECT 1 FROM publish_snapshots WHERE item_id=? AND platform=? LIMIT 1",
+                (item_id, platform)).fetchone() is not None
+        return con.execute(
+            "SELECT 1 FROM publish_snapshots WHERE item_id=? LIMIT 1", (item_id,)).fetchone() is not None
+
+
+def capture(cfg, item_id, platform, *, method="api", result=None, posted_by=None,
+            at=None, backfilled=False, force_seq=None):
+    """Insert one immutable snapshot for item × platform. Returns the row dict.
+
+    Re-posting inserts a new seq; never overwrites an existing row.
+    """
+    if platform not in PLATFORMS:
+        raise ValueError(f"unknown platform '{platform}'")
+    result = dict(result or {})
+    creative = gather_creative(cfg, item_id)
+    prov = get_provenance(cfg, item_id) or {}
+    width, height = _review_dimensions(cfg, item_id)
+    published_caption, hashtags = _published_caption_fields(cfg, item_id, platform, result)
+    stamp = at or result.get("at") or db.now()
+    fields = {col: None for col in SNAPSHOT_COLUMNS}
+    fields.update(creative)
+    fields.update(
+        item_id=item_id,
+        platform=platform,
+        kind=creative.get("kind") or ("leet" if item_id.startswith("leet-") else "unknown"),
+        generator_mode=prov.get("mode"),
+        provider=prov.get("provider"),
+        model=prov.get("model"),
+        brief_date=prov.get("brief_date"),
+        account=_account_for(cfg, item_id, platform),
+        method=method,
+        remote_id=result.get("id") or result.get("publish_id") or result.get("remote_id"),
+        url=result.get("url"),
+        privacy=result.get("privacy"),
+        publish_at=result.get("publish_at"),
+        published_caption=published_caption,
+        hashtags_json=_json_list(hashtags) if hashtags else None,
+        posted_by=posted_by or result.get("posted_by"),
+        captured_at=stamp,
+        backfilled=1 if backfilled else 0,
+        width=width,
+        height=height,
+    )
+    with closing(db.connect(cfg)) as con, con:
+        seq = force_seq if force_seq is not None else next_seq(con, item_id, platform)
+        fields["seq"] = seq
+        cols = ", ".join(SNAPSHOT_COLUMNS)
+        placeholders = ", ".join("?" for _ in SNAPSHOT_COLUMNS)
+        try:
+            con.execute(f"INSERT INTO publish_snapshots ({cols}) VALUES ({placeholders})",
+                        tuple(fields[c] for c in SNAPSHOT_COLUMNS))
+        except sqlite3.IntegrityError:
+            return None
+        row = con.execute(
+            "SELECT * FROM publish_snapshots WHERE item_id=? AND platform=? AND seq=?",
+            (item_id, platform, seq)).fetchone()
+        return dict(row) if row else None
+
+
+def record_public_time(cfg, item_id, platform, public_at, *, seq=None):
+    """Write-once public timestamp for an existing snapshot (e.g. private → public)."""
+    with closing(db.connect(cfg)) as con, con:
+        if seq is None:
+            row = con.execute(
+                "SELECT MAX(seq) AS seq FROM publish_snapshots WHERE item_id=? AND platform=?",
+                (item_id, platform)).fetchone()
+            if not row or row["seq"] is None:
+                raise ValueError(f"no snapshot for {item_id}/{platform}")
+            seq = row["seq"]
+        try:
+            con.execute("""
+                INSERT INTO publish_public_times (item_id, platform, seq, public_at, recorded_at)
+                VALUES (?, ?, ?, ?, ?)
+                """, (item_id, platform, seq, public_at, db.now()))
+        except sqlite3.IntegrityError:
+            return False
+    return True
+
+
+def list_snapshots(cfg, item_id=None):
+    with db.reader(cfg) as con:
+        if con is None or not db.has_table(con, "publish_snapshots"):
+            return []
+        sql, args = "SELECT * FROM publish_snapshots_v", ()
+        if item_id:
+            sql, args = sql + " WHERE item_id=?", (item_id,)
+        sql += " ORDER BY item_id, platform, seq"
+        return [dict(r) for r in con.execute(sql, args)]
+
+
+def snapshot_features(cfg):
+    """Latest snapshot creative fields per item_id from publish_snapshots_v."""
+    rows = {}
+    with db.reader(cfg) as con:
+        if con is None or not db.has_table(con, "publish_snapshots"):
+            return rows
+        for row in con.execute("""
+            SELECT * FROM publish_snapshots_v s
+            WHERE seq = (SELECT MAX(t.seq) FROM publish_snapshots t
+                         WHERE t.item_id=s.item_id)
+            ORDER BY item_id, platform
+            """):
+            item_id = row["item_id"]
+            if item_id in rows:
+                continue
+            data = dict(row)
+            score = data.get("score")
+            band = None if score is None else ("70+" if score >= 70 else "55–69" if score >= 55 else "under 55")
+            out = {"kind": data.get("kind") or "unknown", "feature_source": "snapshot",
+                   "score": score, "score_band": band}
+            for key in ("title", "caption", "layout", "speed", "audio", "cc", "hook", "words", "voice",
+                        "bg", "tts", "part", "format", "caption_style", "zoom", "mic", "duration_s",
+                        "generator_mode", "provider", "model", "brief_date"):
+                if data.get(key) is not None:
+                    out[key] = data[key]
+            if data.get("is_long") is not None:
+                out["long"] = bool(data["is_long"])
+            if data.get("beats_json"):
+                try:
+                    out["beats"] = json.loads(data["beats_json"])
+                except json.JSONDecodeError:
+                    pass
+            rows[item_id] = out
+    return rows
+
+
+def known_publish_platforms(cfg, item_id):
+    platforms = set()
+    for row in db.uploads(cfg, item_id):
+        if row.get("platform"):
+            platforms.add(row["platform"])
+    for platform in publication.read(cfg).get(item_id, {}):
+        platforms.add(platform)
+    return sorted(platforms)
+
+
+def capture_for_posted(cfg, item_ids, *, platforms=None, by=None, at=None, method="hand"):
+    """Capture snapshots before review files are deleted. Skips platforms that already have one."""
+    written = []
+    for item_id in item_ids:
+        targets = list(platforms) if platforms else known_publish_platforms(cfg, item_id)
+        if not targets:
+            targets = ["youtube"]
+        for platform in targets:
+            if has_snapshot(cfg, item_id, platform):
+                continue
+            result = {}
+            for row in db.uploads(cfg, item_id):
+                if row["platform"] == platform:
+                    result = {"id": row.get("remote_id"), "url": row.get("url"),
+                              "privacy": row.get("privacy"), "publish_at": row.get("publish_at"),
+                              "at": row.get("at")}
+                    break
+            pub = publication.read(cfg).get(item_id, {}).get(platform) or {}
+            result = {**result, **pub}
+            if at:
+                result["at"] = at
+            row = capture(cfg, item_id, platform, method=method, result=result, posted_by=by, at=at)
+            if row:
+                written.append(row)
+                if at and (result.get("privacy") in (None, "public") or method == "hand"):
+                    record_public_time(cfg, item_id, platform, at, seq=row["seq"])
+    return written
+
+
+def backfill(cfg, *, dry_run=False):
+    """One-time snapshots for already-posted items. Marked backfilled=1."""
+    ids = sorted(posted(cfg))
+    planned, written = [], []
+    for item_id in ids:
+        platforms = known_publish_platforms(cfg, item_id) or ["youtube"]
+        for platform in platforms:
+            if has_snapshot(cfg, item_id, platform):
+                continue
+            planned.append((item_id, platform))
+            if dry_run:
+                continue
+            result = {}
+            for row in db.uploads(cfg, item_id):
+                if row["platform"] == platform:
+                    result = {"id": row.get("remote_id"), "url": row.get("url"),
+                              "privacy": row.get("privacy"), "publish_at": row.get("publish_at"),
+                              "at": row.get("at")}
+                    break
+            pub = publication.read(cfg).get(item_id, {}).get(platform) or {}
+            result = {**result, **pub}
+            row = capture(cfg, item_id, platform, method="hand", result=result, backfilled=True)
+            if row:
+                written.append(row)
+    return {"planned": planned, "written": written, "dry_run": dry_run}
+
+
+def export_csv(cfg, path):
+    path = Path(path)
+    rows = list_snapshots(cfg)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = list(SNAPSHOT_COLUMNS) + ["public_at", "public_recorded_at"]
+    with path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({k: row.get(k) for k in fieldnames})
+    return len(rows)
