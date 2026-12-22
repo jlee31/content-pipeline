@@ -77,7 +77,7 @@ async function act(body) {
 
 // YouTube logins panel (header). Checks only run when asked: opening the panel the first time, or CHECK.
 const YT_ACCOUNTS = [["stories", "Stories"], ["gta", "GTA"], ["lc", "LeetCode"]];
-const YT_LABEL = { connected: "CONNECTED", expired: "EXPIRED", signin: "NEEDS SIGN-IN", rescope: "ANALYTICS SIGN-IN", unknown: "CAN'T VERIFY", checking: "CHECKING…" };
+const YT_LABEL = { connected: "CONNECTED", expired: "EXPIRED", signin: "NEEDS SIGN-IN", unknown: "CAN'T VERIFY", checking: "CHECKING…" };
 const YT = { open: false, rows: {}, checking: new Set() };
 
 async function ytCheck(account = "") {
