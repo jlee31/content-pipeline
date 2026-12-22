@@ -4,14 +4,30 @@ Automemes reads this file before writing a caption. Pick one format the frames s
 
 The words have to be true of this footage. A format that needs a joke the frames do not show is the wrong format.
 
+The on-screen line does not describe what happened. The picture already does that. A sentence that only names the event is the wrong caption for this layout. The line is a hook, a reaction, or a setup the picture answers.
+
 No real people's names, no slurs, nothing about a real tragedy. One caption for the clip. Timed beats stay optional and short, and only when they mark the payoff that format is about. `cc:` is a look, not a format.
 
 ## event-hook
 
-Name the specific thing in the game and hold the payoff. The situation is already visible in the first second.
+A short judgment of the person on screen. Do not narrate the action. Prefer this when someone is the subject of the clip.
 
-- Have you been arrested in Capri yet. The cops don't arrest you, they…
-- This trunk did not have cash in it
+- he does not give warnings
+- she came prepared
+
+## what-if
+
+Ask what happens if you try one specific thing, then show the result. The clip has to be that attempt and its result.
+
+- what happens if you miss the turn
+- what happens if you don't pull over
+
+## reference-hook
+
+Point at one old meme or detail the viewer already knows, then show it in the game. Only when that reference is actually in the footage.
+
+- they kept that old dance in the game
+- she is still holding that grudge
 
 ## short-reaction
 
@@ -43,4 +59,10 @@ One line over a clip that keeps topping itself.
 
 ## From winners
 
-No brief applied yet.
+Applied 2026-12-14 from `assets/trending/briefs/2026-12-14.md`. The measured lines are YouTube titles, not on-screen captions, so the examples above are the shape, not a copied title. Use the format the footage supports. what-if is the biggest breakout, and it is one option, not the caption for every clip.
+
+- add what-if when the clip is one attempt and its result. GTA Verse, 457.6x its own median, https://www.youtube.com/shorts/woIDhjsv4NM
+- add reference-hook when the footage shows a meme or dance the viewer already knows. LOLIK, 160.6x its own median, https://www.youtube.com/shorts/3RCcncnC91w. The most-viewed post in this shape is a dance clip, GTA6-猎魔都市, 59.1 million views, https://www.youtube.com/shorts/pQ1pNLaHT0k
+- prefer event-hook when a person is the subject: a short judgment, not a narration. The most-viewed example is PrajaGamer, "Jason Is Merciless", 15.4 million views, https://www.youtube.com/shorts/ajHK_yP3grg
+- prefer relatable-setup when a stranger can match a POV or "when you" line to the picture. VertyGoose, 144.0x its own median, https://www.youtube.com/shorts/okRIfNSBewo. The most-viewed example is YERRIKILLERXD, 30.1 million views, https://www.youtube.com/shorts/VSjjHRgoyY0
+- keep ranking-compilation off single clips. Rank Render, 468.9x its own median, is a compilation title, https://www.youtube.com/shorts/Y-c1KCKme5s
