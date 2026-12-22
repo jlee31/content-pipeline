@@ -166,8 +166,17 @@ def pull(cfg, when=None):
             for item_id, upload in uploads.items():
                 remote_id = upload["remote_id"]
                 if remote_id in completed:
-                    snapshot(con, item_id, remote.get(remote_id, {}), stamp, analytics, remote_id,
+                    video = remote.get(remote_id, {})
+                    snapshot(con, item_id, video, stamp, analytics, remote_id,
                              playback.get(remote_id, []), errors.get(remote_id))
+                    status = video.get("status", {})
+                    published_at = (video.get("snippet") or {}).get("publishedAt")
+                    if status.get("privacyStatus") == "public" and published_at:
+                        from storypipe import snapshots as publish_snapshots
+                        try:
+                            publish_snapshots.record_public_time(cfg, item_id, "youtube", published_at)
+                        except ValueError:
+                            pass
                     total += 1
     print(f"Stored {total} YouTube snapshots.", flush=True)
     return not failed
