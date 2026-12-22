@@ -252,6 +252,9 @@ def finish(cfg, video, keeper, use=None, *, draft=False, sound_files=None, top_e
         for caption in lines:
             path = free_path(cfg, draft_name(video, peak))
             write_meme(path, video, start, end, caption, beats, cut)
+            from storypipe import snapshots
+            provider, model = llm.choice(cfg, "automemes", use)
+            snapshots.set_provenance(cfg, path.stem, "scout", provider=provider, model=model)
             try:
                 duration = end-start if draft else meme.run(cfg, path)
             except (SystemExit, OSError, ValueError, subprocess.SubprocessError) as exc:
