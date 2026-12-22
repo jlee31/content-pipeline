@@ -40,10 +40,9 @@ def record(cfg, log, item_id, platform, result):
         snapshots.capture(cfg, item_id, platform, method=method, result=result, posted_by=posted_by)
     elif not existing.get("remote_id") and (result.get("id") or result.get("publish_id")):
         snapshots.fill_upload(cfg, item_id, platform, result, method=method, posted_by=posted_by)
-    if result.get("privacy") == "public" or platform == "instagram":
+    if platform == "instagram":
         try:
-            snapshots.record_public_time(
-                cfg, item_id, platform, result.get("publish_at") or result.get("at") or db.now())
+            snapshots.record_public_time(cfg, item_id, platform, result.get("at") or db.now())
         except ValueError:
             pass
     stored = {**result, "method": method}

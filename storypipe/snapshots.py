@@ -218,18 +218,24 @@ def _account_for(cfg, item_id, platform, kind=None):
 
 
 def infer_method(cfg, item_id, platform, result=None, default="hand"):
-    """API when an upload receipt exists; otherwise the caller default (usually hand)."""
+    """API when a receipt has privacy; older stats.link rows have an id and no privacy."""
     result = result or {}
     if result.get("method") in ("api", "hand"):
         return result["method"]
     pub = publication.read(cfg).get(item_id, {}).get(platform) or {}
     if pub.get("method") in ("api", "hand"):
         return pub["method"]
-    if pub.get("id") or pub.get("publish_id"):
+    # API receipts carry privacy. Older stats.link rows have an id and no privacy/method.
+    if result.get("privacy") or pub.get("privacy"):
         return "api"
     for row in db.uploads(cfg, item_id):
-        if row["platform"] == platform and row.get("remote_id"):
+        if row["platform"] == platform and row.get("privacy"):
             return "api"
+    if pub.get("id") or pub.get("publish_id"):
+        return "hand"
+    for row in db.uploads(cfg, item_id):
+        if row["platform"] == platform and row.get("remote_id") and not row.get("privacy"):
+            return "hand"
     return default
 
 
@@ -304,13 +310,13 @@ def capture(cfg, item_id, platform, *, method="api", result=None, posted_by=None
             "SELECT * FROM publish_snapshots WHERE item_id=? AND platform=? AND seq=?",
             (item_id, platform, seq)).fetchone()
         captured = dict(row) if row else None
-    if captured and (result.get("privacy") == "public" or platform == "instagram"):
-        public_at = result.get("publish_at") or stamp
-        if result.get("privacy") == "public" or platform == "instagram":
-            try:
-                record_public_time(cfg, item_id, platform, public_at, seq=seq)
-            except ValueError:
-                pass
+    # YouTube publishedAt comes from stats.pull. Recording the local upload clock here
+    # would freeze the wrong public time because publish_public_times is write-once.
+    if captured and platform == "instagram":
+        try:
+            record_public_time(cfg, item_id, platform, stamp, seq=seq)
+        except ValueError:
+            pass
     return captured
 
 
@@ -357,7 +363,17 @@ def fill_upload(cfg, item_id, platform, result, *, method=None, posted_by=None):
             "SELECT * FROM publish_snapshots WHERE item_id=? AND platform=? AND seq=?",
             (item_id, platform, seq)).fetchone()
         filled = dict(row) if row else None
-    if filled and (fields.get("privacy") == "public" or platform == "instagram"):
+        prior_at = None
+        prior = con.execute(
+            "SELECT public_at FROM publish_public_times WHERE item_id=? AND platform=? AND seq=?",
+            (item_id, platform, prev["seq"])).fetchone()
+        prior_at = prior["public_at"] if prior else None
+    if filled and prior_at:
+        try:
+            record_public_time(cfg, item_id, platform, prior_at, seq=seq)
+        except ValueError:
+            pass
+    elif filled and platform == "instagram":
         try:
             record_public_time(cfg, item_id, platform, result.get("at") or db.now(), seq=seq)
         except ValueError:

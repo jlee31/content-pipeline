@@ -149,8 +149,10 @@ def test_provenance_first_write_wins(cfg):
 def test_backfill_dry_run_and_missing_md(cfg):
     cfg["posted_file"].write_text("gone-clip\nlive-clip\n")
     write_meme(cfg, "live-clip", caption="still here")
-    db.record_upload(cfg, "gone-clip", "youtube", {"id": "old", "at": "2026-01-01T00:00:00+00:00"})
-    db.record_upload(cfg, "live-clip", "youtube", {"id": "live", "at": "2026-01-02T00:00:00+00:00"})
+    db.record_upload(cfg, "gone-clip", "youtube",
+                     {"id": "old", "at": "2026-01-01T00:00:00+00:00", "privacy": "private"})
+    db.record_upload(cfg, "live-clip", "youtube",
+                     {"id": "live", "at": "2026-01-02T00:00:00+00:00", "privacy": "private"})
     dry = snapshots.backfill(cfg, dry_run=True)
     assert {(i, p) for i, p in dry["planned"]} == {("gone-clip", "youtube"), ("live-clip", "youtube")}
     assert dry["written"] == []
@@ -331,3 +333,85 @@ def test_scout_failed_render_does_not_leave_provenance(tmp_path, monkeypatch):
     assert path_holder.get("id")
     assert snapshots.get_provenance(cfg, path_holder["id"]) is None
     assert not list(cfg["memes_dir"].glob("*.md"))
+
+
+def test_youtube_public_capture_leaves_public_time_for_pull(cfg, monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from storypipe import publish
+
+    write_meme(cfg, "yt-public")
+    snapshots.capture(cfg, "yt-public", "youtube", method="api",
+                      result={"id": "ytpub2", "privacy": "public",
+                              "at": "2026-12-22T01:00:00+00:00"})
+    assert snapshots.list_snapshots(cfg, "yt-public")[0]["public_at"] is None
+    db.record_upload(cfg, "yt-public", "youtube", {"id": "ytpub2", "privacy": "public"})
+
+    def videos(**params):
+        return {"items": [{"id": "ytpub2", "statistics": {"viewCount": "3"},
+                           "contentDetails": {"duration": "PT12S"},
+                           "status": {"privacyStatus": "public"},
+                           "snippet": {"title": "T", "publishedAt": "2026-12-21T08:00:00Z"}}]}
+
+    monkeypatch.setattr(publish, "youtube_client",
+                        lambda *a, **k: SimpleNamespace(videos=lambda: SimpleNamespace(
+                            list=lambda **kw: SimpleNamespace(execute=lambda: videos(**kw)))))
+    monkeypatch.setattr(publish, "youtube_analytics_client",
+                        lambda *a: (_ for _ in ()).throw(SystemExit("no analytics")))
+    stats.pull(cfg, datetime(2026, 12, 22, tzinfo=timezone.utc))
+    assert snapshots.list_snapshots(cfg, "yt-public")[0]["public_at"] == "2026-12-21T08:00:00Z"
+
+
+def test_link_copies_hand_public_time_onto_new_seq(cfg):
+    write_meme(cfg, "hand-at", caption="hand posted")
+    (cfg["review_dir"] / "hand-at.mp4").write_bytes(b"x")
+    config.mark_posted(cfg, ["hand-at"], platforms=["youtube"], by="alex",
+                       at="2026-12-20T10:00:00+00:00")
+    first = snapshots.list_snapshots(cfg, "hand-at")[0]
+    assert first["seq"] == 1 and first["public_at"] == "2026-12-20T10:00:00+00:00"
+    with publication.locked(cfg) as log:
+        publication.record(cfg, log, "hand-at", "youtube",
+                           {"id": "linked2", "url": "https://youtu.be/linked2", "method": "hand"})
+    rows = snapshots.list_snapshots(cfg, "hand-at")
+    assert [r["seq"] for r in rows] == [1, 2]
+    assert rows[1]["remote_id"] == "linked2"
+    assert rows[1]["public_at"] == "2026-12-20T10:00:00+00:00"
+
+
+def test_backfill_old_stats_link_receipt_is_hand(cfg):
+    cfg["posted_file"].write_text("linked-hand\n")
+    write_meme(cfg, "linked-hand")
+    db.record_upload(cfg, "linked-hand", "youtube",
+                     {"id": "handyt", "url": "https://youtu.be/handyt",
+                      "at": "2026-01-03T00:00:00+00:00"})
+    publication.path(cfg).write_text(json.dumps({
+        "linked-hand": {"youtube": {"id": "handyt", "url": "https://youtu.be/handyt"}}
+    }))
+    snapshots.backfill(cfg)
+    row = snapshots.list_snapshots(cfg, "linked-hand")[0]
+    assert row["method"] == "hand" and row["remote_id"] == "handyt"
+
+
+def test_scout_provenance_failure_still_reports_result(tmp_path, monkeypatch):
+    from storypipe import scout
+
+    cfg = {"work_dir": tmp_path / "work", "memes_dir": tmp_path / "memes", "review_dir": tmp_path / "review"}
+    cfg["work_dir"].mkdir()
+    cfg["memes_dir"].mkdir()
+    cfg["review_dir"].mkdir()
+    video = tmp_path / "rec.mov"
+    video.write_bytes(b"x")
+
+    monkeypatch.setattr(scout.meme, "run", lambda _cfg, path: 9.5)
+    monkeypatch.setattr(scout.llm, "choice",
+                        lambda *a, **k: (_ for _ in ()).throw(SystemExit("no model")))
+    monkeypatch.setattr(scout, "locate", lambda *a, **k: dict(keep=True, why="", payoff=10, stages=1))
+    monkeypatch.setattr(scout, "select_cut",
+                        lambda *a, **k: (dict(start=0, end=12, speed=1, layout="fit",
+                                              zoom=1, audio="game", beats=[], events=[]), True))
+    monkeypatch.setattr(scout, "captions", lambda *a, **k: ["boom"])
+    monkeypatch.setattr(scout, "covered", lambda *a, **k: False)
+    results = scout.finish(cfg, video, dict(peak=10, start=0, end=20, clip_score=80))
+    assert results[0][0] == "RESULT"
+    assert "9.5s" in results[0][1]
+    assert list(cfg["memes_dir"].glob("*.md"))
