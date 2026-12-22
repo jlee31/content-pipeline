@@ -62,7 +62,6 @@ def test_schema_version_2_and_immutability_triggers(cfg):
         joined = dict(con.execute(
             "SELECT * FROM publish_snapshots_v WHERE item_id='clip-a'").fetchone())
     assert joined["public_at"] == "2026-12-20T12:00:00+00:00"
-    assert joined["caption"] is None or True  # creative may be unknown without md
 
 
 def test_snapshot_captures_meme_beats_sfx_reactions(cfg, tmp_path):
@@ -159,7 +158,9 @@ def test_backfill_dry_run_and_missing_md(cfg):
     assert len(done["written"]) == 2
     by_id = {r["item_id"]: r for r in snapshots.list_snapshots(cfg)}
     assert by_id["gone-clip"]["backfilled"] == 1 and by_id["gone-clip"]["kind"] == "unknown"
+    assert by_id["gone-clip"]["method"] == "api"
     assert by_id["live-clip"]["caption"] == "still here" and by_id["live-clip"]["backfilled"] == 1
+    assert by_id["live-clip"]["account"] == "gta"
     assert snapshots.backfill(cfg)["planned"] == []
 
 
@@ -222,3 +223,111 @@ def test_migrate_existing_v1_db(tmp_path):
             VALUES ('x', 'youtube', 1, 't', 0)""")
         with pytest.raises(sqlite3.IntegrityError):
             con.execute("DELETE FROM publish_snapshots WHERE item_id='x'")
+
+
+def test_posted_then_stats_link_fills_youtube_id(cfg):
+    write_meme(cfg, "hand-yt", caption="hand posted")
+    (cfg["review_dir"] / "hand-yt.mp4").write_bytes(b"x")
+    (cfg["review_dir"] / "hand-yt.txt").write_text("hand posted\n\n#gta6\n")
+    config.mark_posted(cfg, ["hand-yt"], platforms=["youtube"], by="alex")
+    first = snapshots.latest_snapshot(cfg, "hand-yt", "youtube")
+    assert first["seq"] == 1 and first["remote_id"] is None and first["caption"] == "hand posted"
+    with publication.locked(cfg) as log:
+        publication.record(cfg, log, "hand-yt", "youtube",
+                           {"id": "linked1", "url": "https://youtu.be/linked1", "method": "hand"})
+    rows = snapshots.list_snapshots(cfg, "hand-yt")
+    assert [r["seq"] for r in rows] == [1, 2]
+    assert rows[0]["remote_id"] is None
+    assert rows[1]["remote_id"] == "linked1" and rows[1]["caption"] == "hand posted"
+    assert rows[1]["method"] == "hand"
+
+
+def test_features_prefer_youtube_and_keep_measured_duration(cfg):
+    write_meme(cfg, "multi", caption="youtube caption")
+    snapshots.capture(cfg, "multi", "youtube", method="api", result={"id": "yt"})
+    write_meme(cfg, "multi", caption="instagram later")
+    snapshots.capture(cfg, "multi", "instagram", method="hand", result={"id": "ig"})
+    feats = stats.features(cfg)
+    assert feats["multi"]["caption"] == "youtube caption"
+    assert "duration_s" not in feats["multi"]
+    db.record_upload(cfg, "multi", "youtube", {"id": "yt", "at": "2026-12-01T00:00:00Z"})
+    with db.connect(cfg) as con, con:
+        con.execute("INSERT INTO stats (item_id, day, duration_s, privacy, views) VALUES (?,?,?,?,?)",
+                    ("multi", "2026-12-02", 40.0, "public", 10))
+    row = next(r for r in stats.report(cfg)["rows"] if r["item_id"] == "multi")
+    assert row["duration_s"] == 40.0
+    assert row["caption"] == "youtube caption"
+
+
+def test_posted_without_platform_does_not_invent_youtube(cfg):
+    write_meme(cfg, "unknown-plat")
+    (cfg["review_dir"] / "unknown-plat.mp4").write_bytes(b"x")
+    config.mark_posted(cfg, ["unknown-plat"])
+    assert snapshots.list_snapshots(cfg, "unknown-plat") == []
+
+
+def test_deleted_meme_keeps_gta_account(cfg):
+    write_meme(cfg, "gone-gta")
+    snapshots.set_provenance(cfg, "gone-gta", "hand")
+    (cfg["memes_dir"] / "gone-gta.md").unlink()
+    db.upsert_item(cfg, "gone-gta", kind="meme")
+    row = snapshots.capture(cfg, "gone-gta", "youtube", method="hand", result={})
+    assert row["account"] == "gta" and row["kind"] == "meme"
+
+
+def test_pull_records_public_time(cfg, monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from storypipe import publish
+
+    write_meme(cfg, "pub-clip")
+    snapshots.capture(cfg, "pub-clip", "youtube", method="api",
+                      result={"id": "ytpub", "privacy": "private"})
+    db.record_upload(cfg, "pub-clip", "youtube", {"id": "ytpub", "privacy": "private"})
+
+    def videos(**params):
+        return {"items": [{"id": "ytpub", "statistics": {"viewCount": "3"},
+                           "contentDetails": {"duration": "PT12S"},
+                           "status": {"privacyStatus": "public"},
+                           "snippet": {"title": "T", "publishedAt": "2026-12-21T08:00:00Z"}}]}
+
+    monkeypatch.setattr(publish, "youtube_client",
+                        lambda *a, **k: SimpleNamespace(videos=lambda: SimpleNamespace(
+                            list=lambda **kw: SimpleNamespace(execute=lambda: videos(**kw)))))
+    monkeypatch.setattr(publish, "youtube_analytics_client",
+                        lambda *a: (_ for _ in ()).throw(SystemExit("no analytics")))
+    stats.pull(cfg, datetime(2026, 12, 22, tzinfo=timezone.utc))
+    row = snapshots.list_snapshots(cfg, "pub-clip")[0]
+    assert row["public_at"] == "2026-12-21T08:00:00Z"
+    stats.pull(cfg, datetime(2026, 12, 23, tzinfo=timezone.utc))
+    assert snapshots.list_snapshots(cfg, "pub-clip")[0]["public_at"] == "2026-12-21T08:00:00Z"
+
+
+def test_scout_failed_render_does_not_leave_provenance(tmp_path, monkeypatch):
+    from storypipe import scout
+
+    cfg = {"work_dir": tmp_path / "work", "memes_dir": tmp_path / "memes", "review_dir": tmp_path / "review"}
+    cfg["work_dir"].mkdir()
+    cfg["memes_dir"].mkdir()
+    cfg["review_dir"].mkdir()
+    video = tmp_path / "rec.mov"
+    video.write_bytes(b"x")
+    path_holder = {}
+
+    def boom(_cfg, path):
+        path_holder["id"] = Path(path).stem
+        raise SystemExit("render failed")
+
+    monkeypatch.setattr(scout.meme, "run", boom)
+    monkeypatch.setattr(scout.llm, "choice", lambda *a, **k: ("claude", None))
+    monkeypatch.setattr(scout, "locate", lambda *a, **k: dict(keep=True, why="", payoff=10, stages=1))
+    monkeypatch.setattr(scout, "select_cut",
+                        lambda *a, **k: (dict(start=0, end=12, speed=1, layout="fit",
+                                              zoom=1, audio="game", beats=[], events=[]), True))
+    monkeypatch.setattr(scout, "captions", lambda *a, **k: ["boom"])
+    monkeypatch.setattr(scout, "covered", lambda *a, **k: False)
+    results = scout.finish(cfg, video, dict(peak=10, start=0, end=20, clip_score=80))
+    assert results[0][0] == "SKIPPED"
+    assert path_holder.get("id")
+    assert snapshots.get_provenance(cfg, path_holder["id"]) is None
+    assert not list(cfg["memes_dir"].glob("*.md"))
