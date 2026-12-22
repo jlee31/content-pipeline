@@ -261,9 +261,12 @@ def finish(cfg, video, keeper, use=None, *, draft=False, sound_files=None, top_e
                 path.unlink(missing_ok=True)
                 results.append(("SKIPPED", f"{peak}: rendering {path.name} failed: {exc}"))
                 continue
-            from storypipe import snapshots
-            provider, model = llm.choice(cfg, "automemes", use)
-            snapshots.set_provenance(cfg, path.stem, "scout", provider=provider, model=model)
+            try:
+                from storypipe import snapshots
+                provider, model = llm.choice(cfg, "automemes", use)
+                snapshots.set_provenance(cfg, path.stem, "scout", provider=provider, model=model)
+            except (Exception, SystemExit):
+                pass  # the render already succeeded; provenance can be recorded later
             results.append(("RESULT", f"{path.stem} {duration:.1f}s"))
         return results
     except (ValueError, SystemExit, OSError, subprocess.SubprocessError) as exc:
