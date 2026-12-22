@@ -28,7 +28,47 @@ CREATE TABLE IF NOT EXISTS runs (
 CREATE TABLE IF NOT EXISTS retention (
     item_id TEXT, day TEXT, ratio REAL, watch REAL, PRIMARY KEY (item_id, day, ratio));
 """
-SCHEMA_VERSION = 1
+# Version 2 statements are listed (not split on ';') so trigger bodies keep their semicolons.
+SCHEMA_V2 = [
+    """CREATE TABLE IF NOT EXISTS publish_snapshots (
+        item_id TEXT NOT NULL, platform TEXT NOT NULL, seq INTEGER NOT NULL,
+        kind TEXT, format TEXT, caption_style TEXT, layout TEXT, zoom REAL, speed REAL,
+        audio TEXT, mic TEXT, cc TEXT, beats_json TEXT, sfx_json TEXT, reactions_json TEXT,
+        duration_s REAL, width INTEGER, height INTEGER,
+        source_clip TEXT, source_start REAL, source_end REAL, score INTEGER,
+        title TEXT, caption TEXT, hook TEXT, words INTEGER, voice TEXT, bg TEXT, tts TEXT,
+        part TEXT, is_long INTEGER,
+        generator_mode TEXT, provider TEXT, model TEXT, brief_date TEXT,
+        account TEXT, method TEXT, remote_id TEXT, url TEXT, privacy TEXT, publish_at TEXT,
+        published_caption TEXT, hashtags_json TEXT, posted_by TEXT,
+        captured_at TEXT NOT NULL, backfilled INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (item_id, platform, seq))""",
+    """CREATE TRIGGER IF NOT EXISTS publish_snapshots_no_update
+        BEFORE UPDATE ON publish_snapshots
+        BEGIN SELECT RAISE(ABORT, 'publish_snapshots is immutable'); END""",
+    """CREATE TRIGGER IF NOT EXISTS publish_snapshots_no_delete
+        BEFORE DELETE ON publish_snapshots
+        BEGIN SELECT RAISE(ABORT, 'publish_snapshots is immutable'); END""",
+    """CREATE TABLE IF NOT EXISTS publish_public_times (
+        item_id TEXT NOT NULL, platform TEXT NOT NULL, seq INTEGER NOT NULL,
+        public_at TEXT NOT NULL, recorded_at TEXT NOT NULL,
+        PRIMARY KEY (item_id, platform, seq))""",
+    """CREATE TRIGGER IF NOT EXISTS publish_public_times_no_update
+        BEFORE UPDATE ON publish_public_times
+        BEGIN SELECT RAISE(ABORT, 'publish_public_times is immutable'); END""",
+    """CREATE TRIGGER IF NOT EXISTS publish_public_times_no_delete
+        BEFORE DELETE ON publish_public_times
+        BEGIN SELECT RAISE(ABORT, 'publish_public_times is immutable'); END""",
+    """CREATE VIEW IF NOT EXISTS publish_snapshots_v AS
+        SELECT s.*, p.public_at, p.recorded_at AS public_recorded_at
+        FROM publish_snapshots s
+        LEFT JOIN publish_public_times p
+          ON s.item_id = p.item_id AND s.platform = p.platform AND s.seq = p.seq""",
+    """CREATE TABLE IF NOT EXISTS meme_provenance (
+        item_id TEXT PRIMARY KEY, mode TEXT NOT NULL,
+        provider TEXT, model TEXT, brief_date TEXT, recorded_at TEXT NOT NULL)""",
+]
+SCHEMA_VERSION = 2
 STATS_COLUMNS = {
     "comments": "INTEGER", "privacy": "TEXT", "duration_s": "REAL", "pulled_at": "TEXT",
     "published_at": "TEXT", "youtube_title": "TEXT", "engaged_views": "INTEGER",
@@ -40,6 +80,21 @@ def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _apply_base_schema(con):
+    for statement in SCHEMA.strip().rstrip(";").split(";"):
+        con.execute(statement)
+    for table, columns in (("stats", STATS_COLUMNS), ("uploads", {"publish_at": "TEXT"})):
+        existing = {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}
+        for name, kind in columns.items():
+            if name not in existing:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+
+
+def _apply_v2(con):
+    for statement in SCHEMA_V2:
+        con.execute(statement)
+
+
 def connect(cfg):
     path = Path(cfg["work_dir"]) / "pipeline.db"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -49,14 +104,16 @@ def connect(cfg):
         if con.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
             with con:
                 con.execute("BEGIN IMMEDIATE")
-                if con.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
-                    for statement in SCHEMA.strip().rstrip(";").split(";"):
-                        con.execute(statement)
-                    for table, columns in (("stats", STATS_COLUMNS), ("uploads", {"publish_at": "TEXT"})):
-                        existing = {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}
-                        for name, kind in columns.items():
-                            if name not in existing:
-                                con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+                version = con.execute("PRAGMA user_version").fetchone()[0]
+                if version < SCHEMA_VERSION:
+                    if version < 1:
+                        _apply_base_schema(con)
+                        version = 1
+                    else:
+                        # v1 DBs still need any late column adds from the base migration.
+                        _apply_base_schema(con)
+                    if version < 2:
+                        _apply_v2(con)
                     con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     except BaseException:
         con.close()
