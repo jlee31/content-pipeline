@@ -35,9 +35,21 @@ def record(cfg, log, item_id, platform, result):
     method = result.pop("method", None) or "api"
     posted_by = result.pop("posted_by", None)
     # Snapshot before review files can be cleared by mark_posted.
-    if not snapshots.has_snapshot(cfg, item_id, platform):
+    existing = snapshots.latest_snapshot(cfg, item_id, platform)
+    if existing is None:
         snapshots.capture(cfg, item_id, platform, method=method, result=result, posted_by=posted_by)
-    log.setdefault(item_id, {})[platform] = result
+    elif not existing.get("remote_id") and (result.get("id") or result.get("publish_id")):
+        snapshots.fill_upload(cfg, item_id, platform, result, method=method, posted_by=posted_by)
+    if result.get("privacy") == "public" or platform == "instagram":
+        try:
+            snapshots.record_public_time(
+                cfg, item_id, platform, result.get("publish_at") or result.get("at") or db.now())
+        except ValueError:
+            pass
+    stored = {**result, "method": method}
+    if posted_by:
+        stored["posted_by"] = posted_by
+    log.setdefault(item_id, {})[platform] = stored
     dest = path(cfg)
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=dest.parent, delete=False) as temp:
         try:
