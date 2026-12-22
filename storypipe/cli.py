@@ -266,6 +266,12 @@ def main(argv=None):
                     p.error(f"unknown platform '{raw}' (youtube|tiktok|instagram)")
                 platforms.append(name)
         new = config.mark_posted(cfg, ids, platforms=platforms, by=args.by, at=args.at)
+        if not platforms:
+            missing = [i for i in ids if not snapshots.known_publish_platforms(cfg, i)
+                       and not snapshots.has_snapshot(cfg, i)]
+            if missing:
+                print("posted: no platform known for " + ", ".join(missing)
+                      + "; pass --platform to freeze a publish snapshot", file=sys.stderr)
         return print(f"posted: {len(new)} marked, output/review/ cleared for {', '.join(ids)}")
     if args.command == "palmier":
         if not args.source or len(args.times) != 2:
