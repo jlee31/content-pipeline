@@ -113,6 +113,16 @@ def creative_from_story(cfg, story):
     }
 
 
+def _item_kind(cfg, item_id):
+    try:
+        for row in db.items(cfg):
+            if row["id"] == item_id:
+                return row.get("kind")
+    except Exception:
+        return None
+    return None
+
+
 def gather_creative(cfg, item_id):
     """Build creative fields from the live source file, or a minimal stub if it's gone."""
     memes_dir = cfg.get("memes_dir")
@@ -136,6 +146,12 @@ def gather_creative(cfg, item_id):
                 return creative_from_story(cfg, story)
     if item_id.startswith("leet-"):
         return {"kind": "leet", "title": item_id}
+    # items.kind defaults to 'story', so only trust an explicit meme/leet row after files are gone.
+    kind = _item_kind(cfg, item_id)
+    if kind in ("meme", "leet"):
+        return {"kind": kind, "title": item_id}
+    if get_provenance(cfg, item_id):
+        return {"kind": "meme", "title": item_id}
     return {"kind": "unknown"}
 
 
@@ -184,12 +200,14 @@ def _published_caption_fields(cfg, item_id, platform, result):
     return caption, (list(tags) if tags else [])
 
 
-def _account_for(cfg, item_id, platform):
+def _account_for(cfg, item_id, platform, kind=None):
     if platform == "youtube":
-        if item_id.startswith("leet-"):
+        if item_id.startswith("leet-") or kind == "leet":
             return "lc"
         memes_dir = cfg.get("memes_dir")
-        if memes_dir and (Path(memes_dir) / f"{item_id}.md").exists():
+        if kind == "meme" or (memes_dir and (Path(memes_dir) / f"{item_id}.md").exists()):
+            return "gta"
+        if get_provenance(cfg, item_id) or _item_kind(cfg, item_id) == "meme":
             return "gta"
         return "stories"
     if platform == "tiktok":
@@ -197,6 +215,22 @@ def _account_for(cfg, item_id, platform):
     if platform == "instagram":
         return (cfg.get("publish") or {}).get("instagram", {}).get("account") or "instagram"
     return platform
+
+
+def infer_method(cfg, item_id, platform, result=None, default="hand"):
+    """API when an upload receipt exists; otherwise the caller default (usually hand)."""
+    result = result or {}
+    if result.get("method") in ("api", "hand"):
+        return result["method"]
+    pub = publication.read(cfg).get(item_id, {}).get(platform) or {}
+    if pub.get("method") in ("api", "hand"):
+        return pub["method"]
+    if pub.get("id") or pub.get("publish_id"):
+        return "api"
+    for row in db.uploads(cfg, item_id):
+        if row["platform"] == platform and row.get("remote_id"):
+            return "api"
+    return default
 
 
 def next_seq(con, item_id, platform):
@@ -242,7 +276,7 @@ def capture(cfg, item_id, platform, *, method="api", result=None, posted_by=None
         provider=prov.get("provider"),
         model=prov.get("model"),
         brief_date=prov.get("brief_date"),
-        account=_account_for(cfg, item_id, platform),
+        account=_account_for(cfg, item_id, platform, kind=creative.get("kind")),
         method=method,
         remote_id=result.get("id") or result.get("publish_id") or result.get("remote_id"),
         url=result.get("url"),
@@ -269,7 +303,66 @@ def capture(cfg, item_id, platform, *, method="api", result=None, posted_by=None
         row = con.execute(
             "SELECT * FROM publish_snapshots WHERE item_id=? AND platform=? AND seq=?",
             (item_id, platform, seq)).fetchone()
+        captured = dict(row) if row else None
+    if captured and (result.get("privacy") == "public" or platform == "instagram"):
+        public_at = result.get("publish_at") or stamp
+        if result.get("privacy") == "public" or platform == "instagram":
+            try:
+                record_public_time(cfg, item_id, platform, public_at, seq=seq)
+            except ValueError:
+                pass
+    return captured
+
+
+def latest_snapshot(cfg, item_id, platform):
+    with db.reader(cfg) as con:
+        if con is None or not db.has_table(con, "publish_snapshots"):
+            return None
+        row = con.execute(
+            """SELECT * FROM publish_snapshots WHERE item_id=? AND platform=?
+               ORDER BY seq DESC LIMIT 1""",
+            (item_id, platform)).fetchone()
         return dict(row) if row else None
+
+
+def fill_upload(cfg, item_id, platform, result, *, method=None, posted_by=None):
+    """Append a new seq that copies frozen creative fields and fills missing upload identity.
+
+    Snapshots cannot be updated. Used when `posted` froze creative before `stats link` knew the remote id.
+    """
+    prev = latest_snapshot(cfg, item_id, platform)
+    if not prev:
+        return capture(cfg, item_id, platform, method=method or "hand", result=result, posted_by=posted_by)
+    remote = result.get("id") or result.get("publish_id") or result.get("remote_id")
+    if not remote or prev.get("remote_id"):
+        return None
+    fields = {col: prev.get(col) for col in SNAPSHOT_COLUMNS}
+    fields.update(
+        remote_id=remote,
+        url=result.get("url") or prev.get("url"),
+        privacy=result.get("privacy") or prev.get("privacy"),
+        publish_at=result.get("publish_at") or prev.get("publish_at"),
+        method=prev.get("method") or method or "hand",
+        posted_by=posted_by or prev.get("posted_by") or result.get("posted_by"),
+        captured_at=prev.get("captured_at") or db.now(),
+    )
+    with closing(db.connect(cfg)) as con, con:
+        seq = next_seq(con, item_id, platform)
+        fields["seq"] = seq
+        cols = ", ".join(SNAPSHOT_COLUMNS)
+        placeholders = ", ".join("?" for _ in SNAPSHOT_COLUMNS)
+        con.execute(f"INSERT INTO publish_snapshots ({cols}) VALUES ({placeholders})",
+                    tuple(fields[c] for c in SNAPSHOT_COLUMNS))
+        row = con.execute(
+            "SELECT * FROM publish_snapshots WHERE item_id=? AND platform=? AND seq=?",
+            (item_id, platform, seq)).fetchone()
+        filled = dict(row) if row else None
+    if filled and (fields.get("privacy") == "public" or platform == "instagram"):
+        try:
+            record_public_time(cfg, item_id, platform, result.get("at") or db.now(), seq=seq)
+        except ValueError:
+            pass
+    return filled
 
 
 def record_public_time(cfg, item_id, platform, public_at, *, seq=None):
@@ -303,39 +396,49 @@ def list_snapshots(cfg, item_id=None):
         return [dict(r) for r in con.execute(sql, args)]
 
 
-def snapshot_features(cfg):
-    """Latest snapshot creative fields per item_id from publish_snapshots_v."""
+def _feature_row(data):
+    score = data.get("score")
+    band = None if score is None else ("70+" if score >= 70 else "55–69" if score >= 55 else "under 55")
+    out = {"kind": data.get("kind") or "unknown", "feature_source": "snapshot",
+           "score": score, "score_band": band}
+    # duration_s stays on the snapshot for analysis; stats.report keeps YouTube's measured length.
+    for key in ("title", "caption", "layout", "speed", "audio", "cc", "hook", "words", "voice",
+                "bg", "tts", "part", "format", "caption_style", "zoom", "mic",
+                "generator_mode", "provider", "model", "brief_date"):
+        if data.get(key) is not None:
+            out[key] = data[key]
+    if data.get("is_long") is not None:
+        out["long"] = bool(data["is_long"])
+    if data.get("beats_json"):
+        try:
+            out["beats"] = json.loads(data["beats_json"])
+        except json.JSONDecodeError:
+            pass
+    return out
+
+
+def snapshot_features(cfg, prefer="youtube"):
+    """Latest snapshot creative fields per item_id. Prefer the YouTube row used by stats.report."""
     rows = {}
+    fallback = {}
     with db.reader(cfg) as con:
         if con is None or not db.has_table(con, "publish_snapshots"):
             return rows
         for row in con.execute("""
             SELECT * FROM publish_snapshots_v s
             WHERE seq = (SELECT MAX(t.seq) FROM publish_snapshots t
-                         WHERE t.item_id=s.item_id)
+                         WHERE t.item_id=s.item_id AND t.platform=s.platform)
             ORDER BY item_id, platform
             """):
-            item_id = row["item_id"]
-            if item_id in rows:
-                continue
             data = dict(row)
-            score = data.get("score")
-            band = None if score is None else ("70+" if score >= 70 else "55–69" if score >= 55 else "under 55")
-            out = {"kind": data.get("kind") or "unknown", "feature_source": "snapshot",
-                   "score": score, "score_band": band}
-            for key in ("title", "caption", "layout", "speed", "audio", "cc", "hook", "words", "voice",
-                        "bg", "tts", "part", "format", "caption_style", "zoom", "mic", "duration_s",
-                        "generator_mode", "provider", "model", "brief_date"):
-                if data.get(key) is not None:
-                    out[key] = data[key]
-            if data.get("is_long") is not None:
-                out["long"] = bool(data["is_long"])
-            if data.get("beats_json"):
-                try:
-                    out["beats"] = json.loads(data["beats_json"])
-                except json.JSONDecodeError:
-                    pass
-            rows[item_id] = out
+            item_id = data["item_id"]
+            feat = _feature_row(data)
+            if data["platform"] == prefer:
+                rows[item_id] = feat
+            elif item_id not in fallback:
+                fallback[item_id] = feat
+    for item_id, feat in fallback.items():
+        rows.setdefault(item_id, feat)
     return rows
 
 
@@ -349,31 +452,39 @@ def known_publish_platforms(cfg, item_id):
     return sorted(platforms)
 
 
-def capture_for_posted(cfg, item_ids, *, platforms=None, by=None, at=None, method="hand"):
-    """Capture snapshots before review files are deleted. Skips platforms that already have one."""
+def _upload_result(cfg, item_id, platform):
+    result = {}
+    for row in db.uploads(cfg, item_id):
+        if row["platform"] == platform:
+            result = {"id": row.get("remote_id"), "url": row.get("url"),
+                      "privacy": row.get("privacy"), "publish_at": row.get("publish_at"),
+                      "at": row.get("at")}
+            break
+    pub = publication.read(cfg).get(item_id, {}).get(platform) or {}
+    return {**result, **pub}
+
+
+def capture_for_posted(cfg, item_ids, *, platforms=None, by=None, at=None, method=None):
+    """Capture snapshots before review files are deleted. Skips platforms that already have one.
+
+    Does not invent a YouTube row when no platform is known. Pass --platform on hand posts.
+    """
     written = []
     for item_id in item_ids:
         targets = list(platforms) if platforms else known_publish_platforms(cfg, item_id)
-        if not targets:
-            targets = ["youtube"]
         for platform in targets:
             if has_snapshot(cfg, item_id, platform):
                 continue
-            result = {}
-            for row in db.uploads(cfg, item_id):
-                if row["platform"] == platform:
-                    result = {"id": row.get("remote_id"), "url": row.get("url"),
-                              "privacy": row.get("privacy"), "publish_at": row.get("publish_at"),
-                              "at": row.get("at")}
-                    break
-            pub = publication.read(cfg).get(item_id, {}).get(platform) or {}
-            result = {**result, **pub}
+            result = _upload_result(cfg, item_id, platform)
             if at:
                 result["at"] = at
-            row = capture(cfg, item_id, platform, method=method, result=result, posted_by=by, at=at)
+            chosen = method or infer_method(cfg, item_id, platform, result, default="hand")
+            if by:
+                chosen = "hand"
+            row = capture(cfg, item_id, platform, method=chosen, result=result, posted_by=by, at=at)
             if row:
                 written.append(row)
-                if at and (result.get("privacy") in (None, "public") or method == "hand"):
+                if at and (result.get("privacy") in (None, "public") or chosen == "hand"):
                     record_public_time(cfg, item_id, platform, at, seq=row["seq"])
     return written
 
@@ -383,23 +494,16 @@ def backfill(cfg, *, dry_run=False):
     ids = sorted(posted(cfg))
     planned, written = [], []
     for item_id in ids:
-        platforms = known_publish_platforms(cfg, item_id) or ["youtube"]
+        platforms = known_publish_platforms(cfg, item_id)
         for platform in platforms:
             if has_snapshot(cfg, item_id, platform):
                 continue
             planned.append((item_id, platform))
             if dry_run:
                 continue
-            result = {}
-            for row in db.uploads(cfg, item_id):
-                if row["platform"] == platform:
-                    result = {"id": row.get("remote_id"), "url": row.get("url"),
-                              "privacy": row.get("privacy"), "publish_at": row.get("publish_at"),
-                              "at": row.get("at")}
-                    break
-            pub = publication.read(cfg).get(item_id, {}).get(platform) or {}
-            result = {**result, **pub}
-            row = capture(cfg, item_id, platform, method="hand", result=result, backfilled=True)
+            result = _upload_result(cfg, item_id, platform)
+            method = infer_method(cfg, item_id, platform, result, default="hand")
+            row = capture(cfg, item_id, platform, method=method, result=result, backfilled=True)
             if row:
                 written.append(row)
     return {"planned": planned, "written": written, "dry_run": dry_run}
