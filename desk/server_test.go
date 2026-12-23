@@ -677,25 +677,25 @@ func TestRankLabel(t *testing.T) {
 
 func TestAutomemesScoreFloor(t *testing.T) {
 	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, recordingsDir), 0o755)
+	projectFixture(t, root)
 	os.MkdirAll(filepath.Join(root, ".venv", "bin"), 0o755)
-	os.WriteFile(filepath.Join(root, recordingsDir, "test.mp4"), []byte("x"), 0o644)
+
 	os.WriteFile(filepath.Join(root, ".venv", "bin", "python"), []byte("#!/bin/sh\nprintf '%s\n' \"$@\" > argv.txt\n"), 0o755)
 	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
 	tooHigh := 101
-	if _, err := s.act(action{Do: "automemes", Key: "content/gta/recordings/test.mp4", MinScore: &tooHigh}); err == nil || !strings.Contains(err.Error(), "0 to 100") {
+	if _, err := s.act(action{Do: "automemes", Key: testVideo, MinScore: &tooHigh}); err == nil || !strings.Contains(err.Error(), "0 to 100") {
 		t.Fatalf("101 should be rejected, err=%v jobs=%d", err, len(s.jobs))
 	}
 	if len(s.jobs) != 0 {
 		t.Fatal("an invalid score started a job")
 	}
 	zero := 0
-	msg, err := s.act(action{Do: "automemes", Key: "content/gta/recordings/test.mp4", MinScore: &zero})
+	msg, err := s.act(action{Do: "automemes", Key: testVideo, MinScore: &zero})
 	if err != nil || !strings.Contains(msg, "score 0 or higher") {
 		t.Fatalf("msg=%q err=%v", msg, err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for s.keyBusy("content/gta/recordings/test.mp4") {
+	for s.keyBusy(testVideo) {
 		if time.Now().After(deadline) {
 			t.Fatal("automemes job never finished")
 		}
@@ -730,5 +730,70 @@ func TestYouTubeLoginRefusesSecondSignIn(t *testing.T) {
 	defer s.finish(j, true)
 	if _, err := s.act(action{Do: "youtube-login", Text: "gta"}); err == nil || !strings.Contains(err.Error(), "already") {
 		t.Fatalf("second sign-in: %v", err)
+	}
+}
+
+func projectPipeline(t *testing.T) (string, *server) {
+	t.Helper()
+	root, s := fakePipeline(t, "", "")
+	if err := os.WriteFile(filepath.Join(root, ".venv/bin/python"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > argv.txt\necho progress\necho result\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Join(root, recordingsDir), 0755)
+	os.WriteFile(filepath.Join(root, recordingsDir, "new.mov"), []byte("recording"), 0644)
+	return root, s
+}
+
+func TestProjectNewRunsPython(t *testing.T) {
+	root, s := projectPipeline(t)
+	projectFixture(t, root)
+	for _, tc := range []struct {
+		a    action
+		argv string
+	}{
+		{action{Do: "project-new", File: recordingsDir + "/new.mov", Text: "night drive"}, "new\n" + recordingsDir + "/new.mov\n--name\nnight drive"},
+		{action{Do: "project-new", File: recordingsDir + "/new.mov"}, "new\n" + recordingsDir + "/new.mov"},
+		{action{Do: "project-rename", Key: "x", Text: "night drive"}, "rename\nx\nnight drive"},
+		{action{Do: "project-archive", Key: "x"}, "archive\nx"},
+		{action{Do: "project-unarchive", Key: "x"}, "unarchive\nx"},
+	} {
+		msg, err := s.act(tc.a)
+		b, _ := os.ReadFile(filepath.Join(root, "argv.txt"))
+		if err != nil || msg != "result" || string(b) != "-m\nstorypipe\nproject\n"+tc.argv+"\n" {
+			t.Fatalf("%+v: msg=%q err=%v argv=%q", tc.a, msg, err, b)
+		}
+	}
+	for _, kind := range []string{"scan", "automemes", "cuts"} {
+		j := s.start(kind, recordingsDir+"/new.mov", kind)
+		if _, err := s.act(action{Do: "project-new", File: j.Key}); err == nil {
+			t.Fatal("moved a busy file")
+		}
+		s.finish(j, true)
+	}
+	if _, err := s.act(action{Do: "project-new", File: reviewDir + "/t1.mp4"}); err == nil {
+		t.Fatal("moved a render")
+	}
+}
+
+func TestScanOutsideProjectRefused(t *testing.T) {
+	_, s := projectPipeline(t)
+	for _, do := range []string{"scan", "cuts", "automemes", "cuts-flags", "automemes-flags", "find-clips", "find"} {
+		if _, err := s.act(action{Do: do, Key: recordingsDir + "/new.mov", Text: "jump"}); err == nil || err.Error() != "Start a project for this recording first" {
+			t.Fatalf("%s: %v", do, err)
+		}
+	}
+}
+func TestScanInsideProjectStarts(t *testing.T) {
+	root, s := projectPipeline(t)
+	projectFixture(t, root)
+	if _, err := s.act(action{Do: "scan", Key: testVideo}); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitJob(t, s, testVideo); !j.OK || j.Kind != "scan" {
+		t.Fatalf("%+v", j)
+	}
+	b, _ := os.ReadFile(filepath.Join(root, "argv.txt"))
+	if string(b) != "-m\nstorypipe\nscan\n"+testVideo+"\n" {
+		t.Fatalf("%q", b)
 	}
 }

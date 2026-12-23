@@ -54,6 +54,7 @@ type server struct {
 	durs  map[string]float64
 	token string // only the Mac app has it (appOnly)
 
+	projectMu    sync.Mutex // serialize project moves, metadata edits and draft ID allocation
 	statsMu      sync.Mutex
 	statsAttempt time.Time
 }
@@ -377,6 +378,7 @@ func (s *server) board() map[string]any {
 }
 
 type action struct {
+	File     string `json:"file"` // recording to move into a new project
 	Platform string `json:"platform"`
 	Do       string `json:"do"`
 	Key      string `json:"key"`       // story key or leet slug
@@ -505,8 +507,69 @@ func (s *server) keyBusy(key string) bool {
 	return false
 }
 
+func (s *server) projectAction(a action) (string, error) {
+	s.projectMu.Lock()
+	defer s.projectMu.Unlock()
+	args := []string{"-m", "storypipe", "project", strings.TrimPrefix(a.Do, "project-")}
+	name := strings.TrimSpace(a.Text)
+	if a.Do == "project-new" {
+		if s.keyBusy(a.File) {
+			return "", fmt.Errorf("%s already has a job running", a.File)
+		}
+		// Accept only a recording the board offers in New footage.
+		found := false
+		for _, ft := range scanFootage(s.root, nil) {
+			if ft.File == a.File && ft.Project == "" && s.safe(a.File) != "" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return "", fmt.Errorf("no new recording %q", a.File)
+		}
+		args = append(args, a.File)
+		if name != "" {
+			if strings.HasPrefix(name, "-") {
+				args = append(args, "--name="+name)
+			} else {
+				args = append(args, "--name", name)
+			}
+		}
+	} else {
+		folder := filepath.Join(projectsDir, a.Key)
+		if filepath.Base(a.Key) != a.Key || s.safe(folder+"/project.yaml") == "" {
+			return "", fmt.Errorf("invalid project %q", a.Key)
+		}
+		if _, ok := readProject(s.root, folder); !ok {
+			return "", fmt.Errorf("no project %q", a.Key)
+		}
+		args = append(args, a.Key)
+		if a.Do == "project-rename" {
+			if strings.HasPrefix(name, "-") {
+				args = append(args, "--")
+			}
+			args = append(args, name)
+		}
+	}
+	cmd := exec.Command(filepath.Join(s.root, ".venv/bin/python"), args...)
+	cmd.Dir = s.root
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return "", fmt.Errorf("%s", msg[strings.LastIndexByte(msg, '\n')+1:])
+		}
+		return "", err
+	}
+	msg := strings.TrimSpace(string(out))
+	return msg[strings.LastIndexByte(msg, '\n')+1:], nil
+}
+
 func (s *server) act(a action) (string, error) {
 	switch a.Do {
+	case "project-new", "project-rename", "project-archive", "project-unarchive":
+		return s.projectAction(a)
 	case "stats":
 		return s.statsReport()
 	case "stats-pull":
@@ -564,11 +627,20 @@ func (s *server) act(a action) (string, error) {
 			break
 		}
 	}
-	footage := func() (string, error) { // a recording under content/gta/recordings/ (or legacy videos/<game>/)
+	footage := func() (string, error) {
 		p := s.safe(a.Key)
 		rel := s.rel(p)
-		if p == "" || !(projectOf(s.root, p) != nil || strings.HasPrefix(rel, recordingsDir+string(os.PathSeparator)) || strings.HasPrefix(rel, legacyVideos+string(os.PathSeparator))) || !videoExtRe.MatchString(p) || mtime(p) == 0 {
+		if p == "" || !videoExtRe.MatchString(p) || mtime(p) == 0 {
 			return "", fmt.Errorf("no recording %q", a.Key)
+		}
+		if projectOf(s.root, p) == nil {
+			if !strings.HasPrefix(rel, recordingsDir+"/") && !strings.HasPrefix(rel, legacyVideos+"/") {
+				return "", fmt.Errorf("no recording %q", a.Key)
+			}
+			switch a.Do {
+			case "scan", "cuts", "automemes", "cuts-flags", "automemes-flags", "find-clips", "find":
+				return "", fmt.Errorf("Start a project for this recording first")
+			}
 		}
 		return rel, nil
 	}
@@ -843,6 +915,8 @@ func (s *server) act(a action) (string, error) {
 				preset = other.Preset
 			}
 		}
+		s.projectMu.Lock()
+		defer s.projectMu.Unlock()
 		id := uniqueMemeID(s.root, fmt.Sprintf("%s-%d", slugify(stem), int(anchor)))
 		path := filepath.Join(memesDirFor(s.root, filepath.Join(s.root, f)), id+".md")
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -1007,7 +1081,7 @@ func (s *server) act(a action) (string, error) {
 			return "CapCut isn't installed as \"CapCut\"; revealed the cut clip in Finder instead", nil
 		}
 		return "opened in CapCut: " + filepath.Base(dest), nil
-	case "find-clips":
+	case "find-clips", "find":
 		f, err := footage()
 		if err != nil {
 			return "", err
@@ -1056,9 +1130,10 @@ func (s *server) act(a action) (string, error) {
 		if a.Do == "automemes" && a.MinScore != nil {
 			floor = fmt.Sprintf(" at score %d or higher", *a.MinScore)
 		}
+		cuts := s.rel(cutsDirFor(s.root, filepath.Join(s.root, f)))
 		return map[string]string{"scan": "scanning " + filepath.Base(f) + " for moments (~3 min per hour)",
-			"cuts": "cutting raw clips into " + cutsDir + "/", "automemes": "the agent is drafting moments" + floor,
-			"cuts-flags": "cutting your flagged moments into " + cutsDir + "/", "automemes-flags": "the agent is clipping your flags"}[a.Do], nil
+			"cuts": "cutting raw clips into " + cuts + "/", "automemes": "the agent is drafting moments" + floor,
+			"cuts-flags": "cutting your flagged moments into " + cuts + "/", "automemes-flags": "the agent is clipping your flags"}[a.Do], nil
 	case "memes":
 		if s.busy("memes") {
 			return "", fmt.Errorf("already rendering memes")
