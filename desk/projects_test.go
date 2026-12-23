@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -137,5 +138,16 @@ func TestFileAllowsProjectMedia(t *testing.T) {
 		if w.Code != want {
 			t.Errorf("%s: %d want %d", path, w.Code, want)
 		}
+	}
+}
+
+func TestBoardUnscannedProjectDuration(t *testing.T) {
+	root := t.TempDir()
+	projectFixture(t, root)
+	file := filepath.Join(root, testVideo)
+	s := &server{root: root, durs: map[string]float64{fmt.Sprintf("%s@%d", file, mtime(file)): 125}}
+	ft := s.board()["footage"].([]Footage)[0]
+	if ft.Duration != 125 || ft.Scanned {
+		t.Fatalf("unscanned project duration = %v, scanned = %v", ft.Duration, ft.Scanned)
 	}
 }

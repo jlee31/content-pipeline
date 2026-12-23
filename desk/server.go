@@ -372,6 +372,11 @@ func (s *server) board() map[string]any {
 		memes = []Meme{}
 	}
 	footage := scanFootage(s.root, memes)
+	for i, ft := range footage {
+		if ft.Project != "" && ft.Duration == 0 {
+			footage[i].Duration = s.duration(filepath.Join(s.root, ft.File))
+		}
+	}
 	return map[string]any{"root": s.root, "pid": os.Getpid(), "stories": stories, "leets": leets, "jobs": jobs,
 		"memes": memes, "footage": footage, "projects": scanProjects(s.root, memes, footage), "trending": scanTrending(s.root), "reactions": scanReactions(s.root), "llm": s.llmSwitch(),
 		"now": time.Now()}
