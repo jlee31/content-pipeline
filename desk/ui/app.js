@@ -400,7 +400,7 @@ function clipsHome({ inbox, projects, active, archived }) {
 function projectHeader(p) {
   const archived = p.status === "archived";
   return `<div class="project-header">
-    <button class="btn" data-project="">CLIPS</button> /
+    <button class="btn primary" data-project="">← BACK TO CLIPS</button>
     ${p.slug === UNSORTED ? "Unsorted" : `<button class="project-name" title="Rename project" data-project-rename>${esc(p.name)} ✎</button>
       <button class="btn tiny" data-project-status="${archived ? "unarchive" : "archive"}">${archived ? "UNARCHIVE" : "ARCHIVE"}</button>`}
   </div>`;
@@ -612,7 +612,9 @@ function closeOverlay() {
   $("#overlay").innerHTML = "";
 }
 
-const head = (title, status) => `<div class="panel-head"><h2>${esc(title)}</h2>${status ? `<span class="status" id="ov-status" style="--sc:${STATUS_C[status]}">${status}</span>` : ""}<button class="btn x" data-close>ESC ✕</button></div>`;
+const head = (title, status) => `<div class="panel-head">
+  ${["footage", "meme"].includes(S.open?.type) ? '<button class="btn" data-close>← BACK</button>' : ""}
+  <h2>${esc(title)}</h2>${status ? `<span class="status" id="ov-status" style="--sc:${STATUS_C[status]}">${status}</span>` : ""}<button class="btn x" data-close>ESC ✕</button></div>`;
 
 function newPanel() {
   return `<div class="panel narrow">${head("NEW LEETCODE VIDEO")}
