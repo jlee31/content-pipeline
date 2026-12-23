@@ -13,6 +13,8 @@ const S = {
   err: null,
   tab: store.get("tab", "stories"),
   q: "",
+  project: store.get("project", "") || null,
+  archived: false,
   open: null, // {type: "story"|"leet"|"new", key}
   armed: null, // destructive action waiting for a second click
   dock: store.get("dock", "0") === "1",
@@ -53,7 +55,7 @@ async function poll() {
   render();
 }
 
-const QUIET = ["edit", "meme-edit", "leet-folder", "reveal", "flags", "llm", "open-capcut", "meme-save", "meme-make", "rank-label"]; // actions that don't start a job
+const QUIET = ["project-new", "project-rename", "project-archive", "project-unarchive", "edit", "meme-edit", "leet-folder", "reveal", "flags", "llm", "open-capcut", "meme-save", "meme-make", "rank-label"]; // actions that don't start a job
 
 async function act(body) {
   try {
@@ -186,6 +188,7 @@ const ICON = ["✓", "!", "✗"];
 
 // ---------- render ----------
 function render() {
+  if (S.data && S.tab === "clips" && S.project && !clipView(S.data).current) selectProject(null);
   renderChrome();
   renderYT();
   renderBar();
@@ -225,7 +228,7 @@ function renderBar() {
   const d = S.data;
   const busy = (kind) => (d?.jobs || []).some((j) => j.running && j.kind === kind);
   const acts = $("#bb-actions");
-  const want = S.tab === "stories" ? "stories" + busy("batch") + busy("auto") + busy("fetch") : S.tab === "clips" ? "clips" + busy("memes") : S.tab === "stats" ? "stats" + busy("stats-pull") : "leet";
+  const want = S.tab === "stories" ? "stories" + busy("batch") + busy("auto") + busy("fetch") : S.tab === "clips" ? "clips" + !!S.project + busy("memes") : S.tab === "stats" ? "stats" + busy("stats-pull") : "leet";
   if (acts.dataset.v !== want) {
     acts.dataset.v = want;
     acts.innerHTML =
@@ -235,7 +238,7 @@ function renderBar() {
            <button class="btn" data-do="batch" ${busy("batch") || busy("auto") ? "disabled" : ""}>▶ BATCH</button>
            <button class="btn primary" data-do="auto" ${busy("batch") || busy("auto") ? "disabled" : ""}>⚡ AUTO</button>`
         : S.tab === "clips"
-          ? `<button class="btn primary" data-do="memes" ${busy("memes") ? "disabled" : ""}>▶ RENDER MEMES</button>`
+          ? S.project ? "" : `<button class="btn primary" data-do="memes" ${busy("memes") ? "disabled" : ""}>▶ RENDER ALL MEMES</button>`
           : S.tab === "stats"
             ? `<button class="btn primary" data-do="stats-pull" ${busy("stats-pull") ? "disabled" : ""}>${busy("stats-pull") ? "PULLING…" : "PULL NOW"}</button>`
             : `<button class="btn primary" data-new>+ NEW VIDEO <kbd>N</kbd></button>`;
@@ -247,9 +250,17 @@ function renderBar() {
     const rev = d.stories.filter((s) => s.status === "rendered").length;
     $("#readout").innerHTML = statBox(d.stories.length, "stories") + statBox(n, "new") + statBox(rev, "in review", "good") + statBox(fix, "need fixes", fix ? "hot" : "");
   } else if (S.tab === "clips") {
-    const moments = d.footage.reduce((a, f) => a + f.moments.length, 0);
-    const rev = d.memes.filter((m) => m.status === "rendered").length;
-    $("#readout").innerHTML = statBox(d.footage.length, "recordings") + statBox(moments, "moments") + statBox(d.memes.length, "memes") + statBox(rev, "in review", "good");
+    const view = clipView(d);
+    if (view.current) {
+      const counts = CLIP_COLS.map((col) => view.items.filter(col.has).length);
+      const moments = view.items.find((x) => x._t === "f")?.moments.filter((m) => m.kind !== "found").length || 0;
+      $("#readout").innerHTML = statBox(moments, "moments") + statBox(counts[1], "drafts") +
+        statBox(counts[2], "rendered", "good") + statBox(counts[3], "posted");
+    } else {
+      const total = (key) => view.projects.reduce((n, p) => n + p[key], 0);
+      $("#readout").innerHTML = statBox(view.inbox.length, "new footage") + statBox(view.projects.length, "projects") +
+        statBox(total("drafts"), "drafts") + statBox(total("rendered"), "rendered", "good");
+    }
   } else if (S.tab === "stats") {
     $("#readout").textContent = ST.report?.last_pulled ? "Updated " + ago(ST.report.last_pulled) + " ago" : "";
   } else {
@@ -327,6 +338,102 @@ const hms = (n) => {
   return n >= 3600 ? `${Math.floor(n / 3600)}:${p(Math.floor(n / 60) % 60)}:${p(n % 60)}` : `${Math.floor(n / 60)}:${p(n % 60)}`;
 };
 
+// A colon cannot occur in a project slug, even when a recording is named "Unsorted".
+const UNSORTED = ":unsorted";
+function selectProject(slug) {
+  S.project = slug || null;
+  store.set("project", S.project || "");
+  S.showAllPosted = false;
+  S.q = $("#search").value = "";
+}
+
+function clipView(d) {
+  const all = [...(d.projects || [])];
+  const legacy = d.memes.filter((m) => !m.project);
+  if (legacy.length) {
+    const count = (...statuses) => legacy.filter((m) => statuses.includes(m.status)).length;
+    all.push({ slug: UNSORTED, name: "Unsorted", recording: "Clips without a project", status: "active",
+      moments: 0, drafts: count("new", "stale"), rendered: count("rendered"), posted: count("posted") });
+  }
+  const current = all.find((p) => p.slug === S.project);
+  if (current) {
+    const footage = d.footage.filter((f) => f.project === current.slug && matches(f.name, f.game));
+    const memes = d.memes.filter((m) => (m.project || UNSORTED) === current.slug && matches(m.id, m.caption, m.clip));
+    return { current, items: [...footage.map((f) => ({ ...f, _t: "f" })), ...memes.map((m) => ({ ...m, _t: "m" }))] };
+  }
+  const inbox = d.footage.filter((f) => !f.project && matches(f.name, f.game));
+  const archived = all.filter((p) => p.status === "archived").length;
+  const projects = all.filter((p) => (p.status === "archived") === S.archived && matches(p.name, p.recording));
+  return { inbox, projects, archived, active: all.length - archived };
+}
+
+function projectCard(p) {
+  const f = S.data.footage.find((f) => f.project === p.slug);
+  const [stage, color] = p.drafts ? ["DRAFTING", "ac"] : p.rendered && p.posted ? ["POSTING", "ok"]
+    : p.rendered ? ["READY TO POST", "ok"] : p.posted ? ["DONE", "muted"]
+    : f?.scanned ? ["SCANNED", "info"] : ["NOT SCANNED", "warn"];
+  return `<button class="project-card" data-project="${esc(p.slug)}" style="--c:var(--${color})">
+    <span class="project-stage"><b>${stage}</b>${f?.duration ? hms(f.duration) : ""}</span>
+    <strong>${esc(p.name)}</strong><span class="project-file">${esc(p.recording)}</span>
+    <span class="project-counts">${["moments","drafts","rendered","posted"].map((k) =>
+      `<span><b>${p[k]}</b>${k.toUpperCase()}</span>`).join("")}</span>
+  </button>`;
+}
+
+function clipsHome({ inbox, projects, active, archived }) {
+  const rows = inbox.map((f) => `<div class="inbox-row"><span>${esc(f.name)}</span>
+    <button class="btn tiny" data-project-new="${esc(f.file)}" ${liveJob(f.file) ? "disabled" : ""}>+ PROJECT</button></div>`).join("");
+  return `<div class="clips-home">
+    <section class="col" style="--c:var(--info)">
+      <div class="col-head"><b>NEW FOOTAGE · ${inbox.length}</b></div>
+      ${rows || '<div class="empty">No new footage</div>'}
+    </section>
+    <section class="col" style="--c:var(--ac)">
+      <div class="col-head"><b>Projects</b><span class="spacer"></span>
+        <button class="btn tiny" data-filter-project="active" aria-pressed="${!S.archived}">ACTIVE ${active}</button>
+        <button class="btn tiny" data-filter-project="archived" aria-pressed="${S.archived}">ARCHIVED ${archived}</button>
+      </div>
+      <div class="project-grid">${projects.map(projectCard).join("") || `<div class="empty">${S.q ? "No matching projects" : S.archived ? "No archived projects" : "Start a project from New Footage"}</div>`}</div>
+    </section></div>`;
+}
+
+function projectHeader(p) {
+  const archived = p.status === "archived";
+  return `<div class="project-header">
+    <button class="btn" data-project="">CLIPS</button> /
+    ${p.slug === UNSORTED ? "Unsorted" : `<button class="project-name" title="Rename project" data-project-rename>${esc(p.name)} ✎</button>
+      <button class="btn tiny" data-project-status="${archived ? "unarchive" : "archive"}">${archived ? "UNARCHIVE" : "ARCHIVE"}</button>`}
+  </div>`;
+}
+
+// The macOS shell has no WKUIDelegate handler for window.prompt().
+function projectDialog(file, project) {
+  const dialog = $("#project-dialog");
+  $("#project-title").textContent = file ? "Start a project" : "Rename project";
+  $("#project-recording").textContent = file ? "This moves " + file.split("/").pop() + " into its own project folder." : project.recording;
+  const name = $("#project-name");
+  name.value = file ? "" : project.name;
+  name.required = !file;
+  name.placeholder = file ? "Optional · defaults to the recording name" : "Project name";
+  $("#project-submit").textContent = file ? "START PROJECT" : "RENAME";
+  dialog.onclose = async () => {
+    if (dialog.returnValue !== "save") return;
+    const text = name.value.trim();
+    if (file) {
+      if (await act({ do: "project-new", file, text })) {
+        S.archived = false;
+        selectProject(null);
+        await poll();
+      }
+    } else if (text && text !== project.name) {
+      await act({ do: "project-rename", key: project.slug, text });
+    }
+  };
+  dialog.returnValue = "";
+  dialog.showModal();
+  name.select();
+}
+
 function footageCard(f) {
   const job = liveJob(f.file);
   const st = f.scanned ? "scanned" : "unscanned";
@@ -380,15 +487,20 @@ function renderBoard() {
     board.innerHTML = `<div class="empty" style="grid-column:1/-1">${S.err ? "can't reach the storydesk server. Is <b>storydesk serve</b> running?" : "loading…"}</div>`;
     return;
   }
+  const clips = S.tab === "clips" && clipView(d);
+  if (clips && !clips.current) {
+    const html = clipsHome(clips);
+    if (board._html !== html) board.innerHTML = board._html = html;
+    return;
+  }
   const cols = S.tab === "stories" ? STORY_COLS : S.tab === "clips" ? CLIP_COLS : LEET_COLS;
   const items = S.tab === "stories"
     ? d.stories.filter((s) => matches(s.key, s.hook, s.id))
     : S.tab === "clips"
-      ? [...d.footage.map((f) => ({ ...f, _t: "f" })).filter((f) => matches(f.name, f.game)),
-         ...d.memes.map((m) => ({ ...m, _t: "m" })).filter((m) => matches(m.id, m.caption, m.clip))]
+      ? clips.items
       : d.leets.filter((l) => matches(l.slug, l.title, l.request));
   items.sort((a, b) => b.modified - a.modified);
-  const html = cols.map((c, ci) => {
+  const html = (clips ? projectHeader(clips.current) : "") + cols.map((c, ci) => {
     let list = items.filter(c.has);
     const total = list.length + (S.tab === "leet" && c.id === "queue" ? pendingLeets().length : 0);
     let more = "";
@@ -405,7 +517,7 @@ function renderBoard() {
     }
     if (!cards) cards = `<div class="empty">nothing here</div>`;
     return `<section class="col" data-col="${c.id}" style="--c:${c.c}">
-      <div class="col-head"><span class="idx">0${ci + 1}</span><b>${c.title}</b>${c.sub ? `<span class="sub">${c.sub}</span>` : ""}<span class="n">${total}</span>${c.id === "rendered" && S.tab !== "leet" ? `<button class="btn tiny" data-post-all title="Mark every video in Review as posted">✓ POST ALL</button>` : ""}</div>
+      <div class="col-head"><span class="idx">0${ci + 1}</span><b>${c.title}</b>${c.sub ? `<span class="sub">${c.sub}</span>` : ""}<span class="n">${total}</span>${c.id === "rendered" && S.tab === "stories" ? `<button class="btn tiny" data-post-all title="Mark every video in Review as posted">✓ POST ALL</button>` : ""}</div>
       <div class="col-cards">${S.tab === "clips" && c.id === "rendered" ? '<button class="btn-new" data-blind-open>Blind comparison</button>' : ""}${cards}${more}</div></section>`;
   }).join("");
   if (board._html !== html) board.innerHTML = board._html = html; // unchanged polls leave the DOM alone
@@ -1372,6 +1484,25 @@ document.addEventListener("click", async (e) => {
     store.set("tab", S.tab);
     return render();
   }
+  if (t.hasAttribute("data-project")) {
+    selectProject(t.dataset.project);
+    return render();
+  }
+  if (t.dataset.filterProject) {
+    S.archived = t.dataset.filterProject === "archived";
+    return render();
+  }
+  if (t.id === "project-cancel") return $("#project-dialog").close();
+  if (t.dataset.projectNew) return projectDialog(t.dataset.projectNew);
+  if (t.hasAttribute("data-project-rename")) return projectDialog(null, clipView(S.data).current);
+  if (t.dataset.projectStatus) {
+    const key = S.project;
+    if (await act({ do: "project-" + t.dataset.projectStatus, key }) && S.project === key) {
+      selectProject(null);
+      await poll();
+    }
+    return;
+  }
   if (t.dataset.statsSort) {
     ST.reverse = ST.sort === t.dataset.statsSort ? !ST.reverse : t.dataset.statsSort !== "name";
     ST.sort = t.dataset.statsSort;
@@ -1452,7 +1583,7 @@ async function startNew() {
 }
 
 document.addEventListener("keydown", (e) => {
-  if ($("#blind-dialog").open) return;
+  if ($("#blind-dialog").open || $("#project-dialog").open) return;
   const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if (e.key === "Escape") {
     if (YT.open) return ytToggle(false);
@@ -1494,6 +1625,7 @@ document.addEventListener("keydown", (e) => {
 
 $("#search").addEventListener("input", (e) => {
   S.q = e.target.value.trim().toLowerCase();
+  if (S.tab === "clips") renderBar();
   renderBoard();
 });
 

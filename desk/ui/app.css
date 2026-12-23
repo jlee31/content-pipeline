@@ -464,3 +464,34 @@ textarea:focus, .field input:focus { border-color: var(--ac); box-shadow: var(--
 .yt-row[data-st="checking"] .yt-st { color: var(--info); }
 .yt-msg { grid-column: 1; font: 400 11px/1.35 var(--ui); color: var(--body); min-width: 0; overflow-wrap: anywhere; }
 .yt-acts { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 6px; align-items: center; }
+
+/* Clips library */
+.clips-home { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(285px, 25%) minmax(0, 1fr); gap: 26px; }
+.clips-home .col-head { align-items: center; min-height: 36px; }
+.clips-home [aria-pressed=true] { border-color: var(--ac); color: var(--fg); background: var(--tint-bg); }
+.inbox-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 2px; border-bottom: 1px solid var(--border); }
+.inbox-row span, .project-file { font: 400 11px/1.45 var(--mono); overflow-wrap: anywhere; }
+.inbox-row button { flex: none; }
+.project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 286px), 1fr)); gap: 14px; }
+.project-grid .empty { grid-column: 1 / -1; }
+.project-card { display: flex; flex-direction: column; min-width: 0; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); text-align: left; }
+.project-card:hover, .project-card:focus-visible { background: var(--raised); border-color: var(--c); }
+.project-stage { display: flex; align-items: center; width: 100%; font: 600 10px/1 var(--mono); letter-spacing: .06em; }
+.project-stage b { color: var(--c); margin-right: auto; }
+.project-stage b::before { content: ""; display: inline-block; width: 7px; height: 7px; background: currentColor; border-radius: 50%; margin-right: 7px; }
+.project-card strong { margin: 18px 0 4px; color: var(--fg); font: 600 19px/1.25 var(--ui); overflow-wrap: anywhere; }
+.project-file { color: var(--muted); padding-bottom: 16px; }
+.project-counts { display: flex; justify-content: space-between; width: 100%; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border); }
+.project-counts span { font: 600 9px/1 var(--ui); letter-spacing: .06em; color: var(--muted); }
+.project-counts b { display: block; color: var(--fg); font: 400 23px/1 var(--display); margin-bottom: 4px; }
+.project-header { grid-column: 1 / -1; display: flex; gap: 12px; align-items: center; font: 600 18px/1.3 var(--ui); }
+.project-name { background: transparent; border: 0; padding: 0; text-align: left; color: var(--fg); overflow-wrap: anywhere; }
+.project-name:hover { color: var(--ac); }
+.project-header .btn:last-child { margin-left: auto; }
+#project-dialog { width: min(420px, 94vw); padding: 22px; background: var(--b1); color: var(--fg); border: 1px solid var(--border-strong); border-radius: 10px; }
+#project-dialog::backdrop { background: var(--scrim); backdrop-filter: blur(5px); }
+#project-dialog h2 { font: 30px/1 var(--display); margin: 0; }
+#project-dialog p { overflow-wrap: anywhere; color: var(--body); }
+#project-dialog input { margin: 6px 0 18px; padding-left: 10px; }
+#project-dialog form div { display: flex; justify-content: end; gap: 8px; }
+@media (max-width: 720px) { .clips-home { grid-template-columns: minmax(0, 1fr); } }

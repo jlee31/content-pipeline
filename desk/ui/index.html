@@ -43,6 +43,15 @@
   </aside>
 
   <div class="overlay" id="overlay" hidden></div>
+  <dialog id="project-dialog" aria-labelledby="project-title">
+    <form method="dialog">
+      <h2 id="project-title"></h2>
+      <p id="project-recording"></p>
+      <label>Project name<input class="bb-input" id="project-name" autocomplete="off" autofocus></label>
+      <div><button class="btn" value="cancel" type="button" id="project-cancel">CANCEL</button>
+        <button class="btn primary" id="project-submit" value="save"></button></div>
+    </form>
+  </dialog>
   <dialog id="blind-dialog" aria-labelledby="blind-title">
     <header><h2 id="blind-title">Blind comparison</h2><button class="btn" id="blind-close" aria-label="Close blind comparison">Close</button></header>
     <div id="blind-body"></div>
