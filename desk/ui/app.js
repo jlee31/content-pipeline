@@ -382,7 +382,9 @@ function projectCard(p) {
 
 function clipsHome({ inbox, projects, active, archived }) {
   const rows = inbox.map((f) => `<div class="inbox-row"><span>${esc(f.name)}</span>
-    <button class="btn tiny" data-project-new="${esc(f.file)}" ${liveJob(f.file) ? "disabled" : ""}>+ PROJECT</button></div>`).join("");
+    <div class="inbox-actions">
+      <button class="btn tiny" data-reveal="${esc(f.file)}" title="Show ${esc(f.name)} in Finder">OPEN IN FINDER</button>
+      <button class="btn tiny" data-project-new="${esc(f.file)}" ${liveJob(f.file) ? "disabled" : ""}>+ PROJECT</button></div></div>`).join("");
   return `<div class="clips-home">
     <section class="col" style="--c:var(--info)">
       <div class="col-head"><b>NEW FOOTAGE · ${inbox.length}</b></div>
@@ -402,6 +404,7 @@ function projectHeader(p) {
   return `<div class="project-header">
     <button class="btn primary" data-project="">← BACK TO CLIPS</button>
     ${p.slug === UNSORTED ? "Unsorted" : `<button class="project-name" title="Rename project" data-project-rename>${esc(p.name)} ✎</button>
+      <button class="btn" data-reveal="${esc(p.video)}" title="Show the recording in its project folder">OPEN IN FINDER</button>
       <button class="btn tiny" data-project-status="${archived ? "unarchive" : "archive"}">${archived ? "UNARCHIVE" : "ARCHIVE"}</button>`}
   </div>`;
 }
@@ -1168,7 +1171,7 @@ function renderOverlayLive() {
       f.scanned && `<button class="btn ${f.flags.length ? "" : "primary"}" data-do="automemes" title="Draft every saved moment at or above Edit at score. 0 keeps the low scores too." ${live ? "disabled" : ""}>✦ AI: SCORE &amp; FIND CLIPS</button>`,
       f.flags.length > 0 && `<button class="btn" data-do="cuts-flags" title="raw clips land in cuts/ for Palmier Pro" ${live ? "disabled" : ""}>✂ CUT MY FLAGS</button>`,
       f.scanned && `<button class="btn" data-do="cuts" title="raw clips land in cuts/ for Palmier Pro" ${live ? "disabled" : ""}>✂ CUT RAW CLIPS</button>`,
-      `<button class="btn" data-reveal="${esc(f.file)}">⌕ REVEAL</button>`,
+      `<button class="btn" data-reveal="${esc(f.file)}">OPEN IN FINDER</button>`,
     ];
   } else if (type === "meme") {
     const m = S.data.memes.find((x) => x.id === key);
@@ -1183,7 +1186,8 @@ function renderOverlayLive() {
       (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="palmier">PALMIER PRO</button>`,
       (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="open-capcut">CAPCUT</button>`,
       `<button class="btn" data-do="meme-edit">✎ EDIT FILE</button>`,
-      m.video && `<button class="btn" data-reveal="${esc(m.video)}">⌕ REVEAL</button>`,
+      m.clip && `<button class="btn" data-reveal="${esc(m.clip)}">SOURCE IN FINDER</button>`,
+      m.video && `<button class="btn" data-reveal="${esc(m.video)}">RENDER IN FINDER</button>`,
       armBtn("meme-delete", "🗑 DELETE", "danger"),
     ];
   } else {

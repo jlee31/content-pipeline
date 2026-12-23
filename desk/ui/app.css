@@ -472,6 +472,10 @@ textarea:focus, .field input:focus { border-color: var(--ac); box-shadow: var(--
 .inbox-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 2px; border-bottom: 1px solid var(--border); }
 .inbox-row span, .project-file { font: 400 11px/1.45 var(--mono); overflow-wrap: anywhere; }
 .inbox-row button { flex: none; }
+.inbox-row { container-type: inline-size; }
+.inbox-actions { display: flex; gap: 5px; flex: none; }
+.inbox-actions .btn { justify-content: center; }
+@container (max-width: 410px) { .inbox-actions { display: grid; } }
 .project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 286px), 1fr)); gap: 14px; }
 .project-grid .empty { grid-column: 1 / -1; }
 .project-card { display: flex; flex-direction: column; min-width: 0; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); text-align: left; }
