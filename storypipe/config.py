@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parent.parent
 def load(path=ROOT / "config.yaml"):
     load_dotenv(ROOT / ".env")
     cfg = yaml.safe_load(Path(path).read_text())
+    cfg["root"] = ROOT
+    cfg["projects_dir"] = ROOT / cfg.get("projects_dir", "content/gta/projects")
     cfg["work_dir"] = ROOT / cfg["work_dir"]
     cfg["review_dir"] = ROOT / cfg["review_dir"]
     cfg["stories_dir"] = ROOT / cfg["stories_dir"]

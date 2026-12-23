@@ -2,6 +2,7 @@
 
 work_dir: work
 review_dir: output/review
+projects_dir: content/gta/projects
 cuts_dir: output/cuts            # `cuts`: raw clips of every scanned moment, to edit yourself
 posted_file: posted.txt   # `posted <id>`: ids uploaded already; batch/memes skip them
 
