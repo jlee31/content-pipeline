@@ -387,7 +387,7 @@ func TestWriteFlagsRoundTripsPreset(t *testing.T) {
 	if len(got) != 3 || got[0].Preset != "warm" || got[1].Preset != "" || got[2].Preset != "" {
 		t.Fatalf("flags = %+v", got) // an unknown preset name gets dropped, not saved as-is
 	}
-	b, err := os.ReadFile(flagsPath(root, "rec"))
+	b, err := os.ReadFile(flagsFileFor(root, "rec"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +399,7 @@ func TestWriteFlagsRoundTripsPreset(t *testing.T) {
 func TestFlagMigratesLegacyCCBool(t *testing.T) {
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "work", "flags"), 0o755)
-	os.WriteFile(flagsPath(root, "rec"), []byte(`[{"t":5,"end":null,"note":"old flag","cc":true},{"t":9,"cc":false}]`), 0o644)
+	os.WriteFile(flagsFileFor(root, "rec"), []byte(`[{"t":5,"end":null,"note":"old flag","cc":true},{"t":9,"cc":false}]`), 0o644)
 	got := readFlags(root, "rec")
 	if len(got) != 2 || got[0].Preset != "natural" || got[1].Preset != "" {
 		t.Fatalf("flags = %+v", got)

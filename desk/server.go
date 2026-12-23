@@ -370,8 +370,9 @@ func (s *server) board() map[string]any {
 	if memes == nil {
 		memes = []Meme{}
 	}
+	footage := scanFootage(s.root, memes)
 	return map[string]any{"root": s.root, "pid": os.Getpid(), "stories": stories, "leets": leets, "jobs": jobs,
-		"memes": memes, "footage": scanFootage(s.root, memes), "trending": scanTrending(s.root), "reactions": scanReactions(s.root), "llm": s.llmSwitch(),
+		"memes": memes, "footage": footage, "projects": scanProjects(s.root, memes, footage), "trending": scanTrending(s.root), "reactions": scanReactions(s.root), "llm": s.llmSwitch(),
 		"now": time.Now()}
 }
 
@@ -566,7 +567,7 @@ func (s *server) act(a action) (string, error) {
 	footage := func() (string, error) { // a recording under content/gta/recordings/ (or legacy videos/<game>/)
 		p := s.safe(a.Key)
 		rel := s.rel(p)
-		if p == "" || !(strings.HasPrefix(rel, recordingsDir+string(os.PathSeparator)) || strings.HasPrefix(rel, legacyVideos+string(os.PathSeparator))) || !videoExtRe.MatchString(p) || mtime(p) == 0 {
+		if p == "" || !(projectOf(s.root, p) != nil || strings.HasPrefix(rel, recordingsDir+string(os.PathSeparator)) || strings.HasPrefix(rel, legacyVideos+string(os.PathSeparator))) || !videoExtRe.MatchString(p) || mtime(p) == 0 {
 			return "", fmt.Errorf("no recording %q", a.Key)
 		}
 		return rel, nil
@@ -768,8 +769,7 @@ func (s *server) act(a action) (string, error) {
 		if err := json.Unmarshal([]byte(a.Text), &flags); err != nil {
 			return "", fmt.Errorf("bad flags: %v", err)
 		}
-		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
-		return "", writeFlags(s.root, stem, flags)
+		return "", writeFlags(s.root, filepath.Join(s.root, f), flags)
 	case "rank-label": // K / X in the clips player: tell the ranker this moment is (not) wanted
 		f, err := footage()
 		if err != nil {
@@ -829,7 +829,7 @@ func (s *server) act(a action) (string, error) {
 		} else {
 			caption = note
 		}
-		for _, other := range readFlags(s.root, stem) { // pull in any other sfx/preset flags inside this clip's range
+		for _, other := range readFlags(s.root, filepath.Join(s.root, f)) { // pull in any other sfx/preset flags inside this clip's range
 			if other.T == anchor && other.Note == in.Note {
 				continue
 			}
@@ -844,7 +844,7 @@ func (s *server) act(a action) (string, error) {
 			}
 		}
 		id := uniqueMemeID(s.root, fmt.Sprintf("%s-%d", slugify(stem), int(anchor)))
-		path := filepath.Join(s.root, memesDir, id+".md")
+		path := filepath.Join(memesDirFor(s.root, filepath.Join(s.root, f)), id+".md")
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return "", err
 		}
@@ -991,8 +991,7 @@ func (s *server) act(a action) (string, error) {
 		if in.End <= in.T {
 			in.T, in.End = initialClipRange(in.T-20, s.duration(filepath.Join(s.root, f)))
 		}
-		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
-		dest := filepath.Join(s.root, cutsDir, stem, fmt.Sprintf("cc_%d-%d.mp4", int(in.T*100), int(in.End*100)))
+		dest := filepath.Join(cutsDirFor(s.root, filepath.Join(s.root, f)), fmt.Sprintf("cc_%d-%d.mp4", int(in.T*100), int(in.End*100)))
 		if mtime(dest) == 0 {
 			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 				return "", err
@@ -1347,7 +1346,7 @@ func (s *server) handler() http.Handler {
 	// project files the board shows: thumbnails, videos (range requests work, so <video> can seek)
 	mux.HandleFunc("/file/", func(w http.ResponseWriter, r *http.Request) {
 		rel := strings.TrimPrefix(r.URL.Path, "/file/")
-		ok := strings.HasPrefix(rel, reviewDir+"/") || strings.HasPrefix(rel, "work/scan/") || strings.HasPrefix(rel, cutsDir+"/") ||
+		ok := projectMedia(rel) || strings.HasPrefix(rel, reviewDir+"/") || strings.HasPrefix(rel, "work/scan/") || strings.HasPrefix(rel, cutsDir+"/") ||
 			strings.HasPrefix(rel, "work/cc-preview/") || strings.HasPrefix(rel, "work/meme-preview/") ||
 			((strings.HasPrefix(rel, recordingsDir+"/") || strings.HasPrefix(rel, legacyVideos+"/")) && videoExtRe.MatchString(rel)) || // the clips player
 			((strings.HasPrefix(rel, soundsDir+"/") || strings.HasPrefix(rel, trendingDir+"/")) && soundExtRe.MatchString(rel)) ||

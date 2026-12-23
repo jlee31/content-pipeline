@@ -14,7 +14,7 @@ func TestPathsMatchConfig(t *testing.T) {
 	}
 	cfg := string(b)
 	for _, want := range []string{"stories_dir: " + storiesDir, "scripts_dir: " + scriptsDir, "review_dir: " + reviewDir,
-		"cuts_dir: " + cutsDir, "dir: " + memesDir, "- " + recordingsDir} {
+		"projects_dir: " + projectsDir, "cuts_dir: " + cutsDir, "dir: " + memesDir, "- " + recordingsDir} {
 		if !strings.Contains(cfg, want) {
 			t.Errorf("config.yaml has no %q: update desk/paths.go", want)
 		}

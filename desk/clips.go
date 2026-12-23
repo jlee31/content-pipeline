@@ -16,6 +16,7 @@ import (
 // memes made from them (content/gta/memes/*.md -> output/review/<id>.mp4).
 
 type Footage struct {
+	Project   string           `json:"project"`
 	File      string           `json:"file"` // root-relative
 	Name      string           `json:"name"`
 	Game      string           `json:"game"`
@@ -69,8 +70,6 @@ func (f *Flag) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-func flagsPath(root, stem string) string { return filepath.Join(root, "work", "flags", stem+".json") }
-
 // attachFinds adds description-search hits from work/find/<stem>.json. A hit is kept only while the
 // recording's modification time still matches the search, so a replaced file does not keep old times.
 func attachFinds(root, video string, ft *Footage) {
@@ -80,7 +79,7 @@ func attachFinds(root, video string, ft *Footage) {
 		Query    string           `json:"query"`
 		Matches  []map[string]any `json:"matches"`
 	}
-	b, err := os.ReadFile(filepath.Join(root, "work", "find", ft.Stem+".json"))
+	b, err := os.ReadFile(findFileFor(root, video))
 	st, stErr := os.Stat(video)
 	if err != nil || stErr != nil || json.Unmarshal(b, &found) != nil || found.Mtime != st.ModTime().UnixNano() {
 		return
@@ -126,7 +125,7 @@ func initialClipRange(start, duration float64) (float64, float64) {
 func uniqueMemeID(root, base string) string {
 	id := base
 	for i := 2; ; i++ {
-		if _, err := os.Stat(filepath.Join(root, memesDir, id+".md")); err != nil {
+		if memePath(root, id) == "" {
 			return id
 		}
 		id = fmt.Sprintf("%s-%d", base, i)
@@ -152,9 +151,9 @@ func memeMarkdown(clipRel string, start, end float64, caption, preset string, si
 	return b.String()
 }
 
-func readFlags(root, stem string) []Flag {
+func readFlags(root, video string) []Flag {
 	out := []Flag{}
-	if b, err := os.ReadFile(flagsPath(root, stem)); err == nil {
+	if b, err := os.ReadFile(flagsFileFor(root, video)); err == nil {
 		json.Unmarshal(b, &out)
 	}
 	if out == nil {
@@ -164,7 +163,7 @@ func readFlags(root, stem string) []Flag {
 }
 
 // writeFlags validates and saves the flags for a recording (sorted; ends before their start dropped).
-func writeFlags(root, stem string, flags []Flag) error {
+func writeFlags(root, video string, flags []Flag) error {
 	clean := []Flag{}
 	for _, f := range flags {
 		if f.T < 0 || f.T != f.T {
@@ -186,7 +185,7 @@ func writeFlags(root, stem string, flags []Flag) error {
 		clean = append(clean, f)
 	}
 	sort.Slice(clean, func(i, j int) bool { return clean[i].T < clean[j].T })
-	p := flagsPath(root, stem)
+	p := flagsFileFor(root, video)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
@@ -235,6 +234,7 @@ func scanTrending(root string) []TrendingSound {
 }
 
 type Meme struct {
+	Project  string   `json:"project"`
 	ID       string   `json:"id"`
 	File     string   `json:"file"`
 	Clip     string   `json:"clip"`
@@ -269,14 +269,15 @@ func scanMemes(root string) []Meme {
 		}
 	}
 	var out []Meme
-	for _, n := range names(filepath.Join(root, memesDir)) {
-		if !strings.HasSuffix(n, ".md") {
-			continue
-		}
-		path := filepath.Join(root, memesDir, n)
+	for _, path := range memeFiles(root) {
+		n := filepath.Base(path)
+		rel, _ := filepath.Rel(root, path)
 		b, _ := os.ReadFile(path)
 		head, body, _ := strings.Cut(string(b), "\n---")
-		m := Meme{ID: strings.TrimSuffix(n, ".md"), File: memesDir + "/" + n, Beats: []string{}, Draft: string(b), Modified: mtime(path)}
+		m := Meme{ID: strings.TrimSuffix(n, ".md"), File: rel, Beats: []string{}, Draft: string(b), Modified: mtime(path)}
+		if filepath.Dir(rel) != memesDir {
+			m.Project = filepath.Base(filepath.Dir(filepath.Dir(rel)))
+		}
 		speed := 1.0
 		for _, line := range strings.Split(head, "\n") {
 			k, v, ok := strings.Cut(line, ":")
@@ -334,7 +335,7 @@ func scanMemes(root string) []Meme {
 }
 
 func scanFootage(root string, memes []Meme) []Footage {
-	type rec struct{ path, game string }
+	type rec struct{ path, game, project string }
 	var files []rec
 	seen := map[string]bool{} // videos/gta6 may be a symlink to the recordings folder: list each file once
 	add := func(dir, game string) {
@@ -346,13 +347,20 @@ func scanFootage(root string, memes []Meme) []Footage {
 				p := filepath.Join(sub, n)
 				real, err := filepath.EvalSymlinks(p)
 				if err != nil {
-					real = p
+					continue
 				}
 				if !seen[real] {
 					seen[real] = true
-					files = append(files, rec{p, game})
+					files = append(files, rec{p, game, ""})
 				}
 			}
+		}
+	}
+	for _, p := range loadProjects(root) {
+		video := filepath.Join(root, p.Video)
+		if real, err := filepath.EvalSymlinks(video); err == nil && !seen[real] {
+			seen[real] = true
+			files = append(files, rec{video, "gta6", p.Slug})
 		}
 	}
 	add(filepath.Join(root, recordingsDir), "gta6")
@@ -367,13 +375,13 @@ func scanFootage(root string, memes []Meme) []Footage {
 		f, game := r.path, r.game
 		rel, _ := filepath.Rel(root, f)
 		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
-		ft := Footage{File: rel, Name: filepath.Base(f), Game: game, Stem: stem, Moments: []map[string]any{},
-			Flags: readFlags(root, stem), Modified: mtime(f)}
+		ft := Footage{Project: r.project, File: rel, Name: filepath.Base(f), Game: game, Stem: stem, Moments: []map[string]any{},
+			Flags: readFlags(root, f), Modified: mtime(f)}
 		var sc struct {
 			Duration float64          `json:"duration"`
 			Moments  []map[string]any `json:"moments"`
 		}
-		if b, err := os.ReadFile(filepath.Join(root, "work", "scan", stem+".json")); err == nil && json.Unmarshal(b, &sc) == nil {
+		if b, err := os.ReadFile(scanFileFor(root, f)); err == nil && json.Unmarshal(b, &sc) == nil {
 			ft.Scanned, ft.Duration = true, sc.Duration
 			best := -1.0
 			for _, m := range sc.Moments {
@@ -394,11 +402,11 @@ func scanFootage(root string, memes []Meme) []Footage {
 		}
 		attachFinds(root, f, &ft)
 		for _, m := range memes {
-			if filepath.Base(m.Clip) == ft.Name {
+			if m.Project == ft.Project && filepath.Base(m.Clip) == ft.Name {
 				ft.Memes++
 			}
 		}
-		filepath.WalkDir(filepath.Join(root, cutsDir, stem), func(p string, d fs.DirEntry, err error) error {
+		filepath.WalkDir(cutsDirFor(root, f), func(p string, d fs.DirEntry, err error) error {
 			if err == nil && !d.IsDir() && strings.HasSuffix(p, ".mp4") {
 				ft.Cuts++
 			}

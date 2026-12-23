@@ -1,0 +1,141 @@
+package main
+
+import (
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+)
+
+const testFolder = "content/gta/projects/x"
+const testVideo = testFolder + "/r.mov"
+
+func projectFixture(t *testing.T, root string) string {
+	t.Helper()
+	dir := filepath.Join(root, testFolder)
+	if err := os.MkdirAll(filepath.Join(dir, "memes"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "project.yaml"), []byte("name: X\nrecording: r.mov\nstatus: active\ncreated: 2026-12-22\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "r.mov"), []byte("video"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestPythonProjectYamlReadByGo(t *testing.T) {
+	repo, _ := filepath.Abs("..")
+	py := filepath.Join(repo, ".venv/bin/python")
+	if _, err := os.Stat(py); err != nil {
+		t.Skip("no storypipe virtual environment")
+	}
+	root := t.TempDir()
+	cmd := exec.Command(py, "-c", `
+import sys
+from pathlib import Path
+from storypipe.projects import Project,write
+folder=Path(sys.argv[1])
+folder.mkdir(parents=True)
+(folder/"a b.mov").touch()
+write(Project("x","Dec 22 02:08","a b.mov","archived","2026-12-22",folder))
+`, filepath.Join(root, testFolder))
+	cmd.Dir = repo
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	want := Project{Slug: "x", Name: "Dec 22 02:08", Recording: "a b.mov", Status: "archived", Created: "2026-12-22", Folder: testFolder, Video: testFolder + "/a b.mov"}
+	if p, ok := readProject(root, testFolder); !ok || p != want {
+		t.Fatalf("got %+v", p)
+	}
+}
+
+func TestResolversInsideAndOutsideProject(t *testing.T) {
+	root := t.TempDir()
+	projectFixture(t, root)
+	for _, c := range []struct {
+		resolve func(string, string) string
+		in, out string
+	}{
+		{scanFileFor, "scan/scan.json", "work/scan/r.json"},
+		{findFileFor, "scan/find.json", "work/find/r.json"},
+		{flagsFileFor, "flags.json", "work/flags/r.json"},
+		{cutsDirFor, "cuts", "output/cuts/r"},
+		{memesDirFor, "memes", memesDir},
+	} {
+		for file, want := range map[string]string{testVideo: testFolder + "/" + c.in, recordingsDir + "/r.mov": c.out} {
+			if got := c.resolve(root, filepath.Join(root, file)); got != filepath.Join(root, want) {
+				t.Errorf("%s: got %s, want %s", file, got, want)
+			}
+		}
+	}
+}
+
+func TestBoardListsProjectsWithCounts(t *testing.T) {
+	root := t.TempDir()
+	dir := projectFixture(t, root)
+	for _, name := range []string{"a", "b"} {
+		os.WriteFile(filepath.Join(dir, "memes", name+".md"), []byte("clip: "+testVideo+"\n"), 0644)
+	}
+	os.MkdirAll(filepath.Join(root, reviewDir), 0755)
+	os.WriteFile(filepath.Join(root, reviewDir, "a.mp4"), nil, 0644)
+	memes := scanMemes(root)
+	ft := scanFootage(root, memes)
+	ft[0].Moments = []map[string]any{{"kind": "found"}, {"kind": "crash"}}
+	ps := scanProjects(root, memes, ft)
+	if len(ps) != 1 || ps[0].Drafts != 1 || ps[0].Rendered != 1 || ps[0].Moments != 1 || ft[0].Memes != 2 {
+		t.Fatalf("board: %+v %+v", ps, ft)
+	}
+}
+func TestBrokenProjectIsSkipped(t *testing.T) {
+	root := t.TempDir()
+	dir := projectFixture(t, root)
+	for _, body := range []string{"name: X", "recording: missing.mov", "recording: ../x/r.mov"} {
+		os.WriteFile(filepath.Join(dir, "project.yaml"), []byte(body), 0644)
+		if len(scanProjects(root, nil, nil)) != 0 || len(scanFootage(root, nil)) != 0 {
+			t.Fatalf("accepted %q", body)
+		}
+	}
+}
+func TestProjectRecordingListedOnce(t *testing.T) {
+	root := t.TempDir()
+	dir := projectFixture(t, root)
+	os.MkdirAll(filepath.Join(root, legacyVideos), 0755)
+	if err := os.Symlink(dir, filepath.Join(root, legacyVideos, "gta6")); err != nil {
+		t.Fatal(err)
+	}
+	if got := scanFootage(root, nil); len(got) != 1 || got[0].Project != "x" || got[0].File != testVideo {
+		t.Fatalf("%+v", got)
+	}
+}
+func TestUniqueMemeIDSpansProjects(t *testing.T) {
+	root := t.TempDir()
+	dir := projectFixture(t, root)
+	os.MkdirAll(filepath.Join(root, memesDir), 0755)
+	legacy := filepath.Join(root, memesDir, "x.md")
+	os.WriteFile(legacy, nil, 0644)
+	os.WriteFile(filepath.Join(dir, "memes/x.md"), nil, 0644)
+	os.WriteFile(filepath.Join(dir, "memes/x-2.md"), nil, 0644)
+	if memePath(root, "x") != legacy || uniqueMemeID(root, "x") != "x-3" {
+		t.Fatal("id collision or lookup order")
+	}
+}
+func TestFileAllowsProjectMedia(t *testing.T) {
+	root := t.TempDir()
+	dir := projectFixture(t, root)
+	h := asApp((&server{root: root, token: testToken}).handler())
+	for path, want := range map[string]int{"r.mov": 200, "scan/m01.jpg": 200, "scan/peek/x.png": 200, "cuts/c.mp4": 200, "project.yaml": 404, "flags.json": 404, "scan/scan.json": 404, "memes/x.md": 404, "cuts/a.jpg": 404} {
+		file := filepath.Join(dir, path)
+		os.MkdirAll(filepath.Dir(file), 0755)
+		if _, err := os.Stat(file); os.IsNotExist(err) {
+			os.WriteFile(file, nil, 0644)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1/file/"+testFolder+"/"+path, nil))
+		if w.Code != want {
+			t.Errorf("%s: %d want %d", path, w.Code, want)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package main
 
 // Project layout, relative to the root. Keep in sync with config.yaml (TestPathsMatchConfig checks it).
 const (
+	projectsDir   = "content/gta/projects"
 	storiesDir    = "content/reddit/stories" // raw Reddit posts (config.yaml stories_dir)
 	scriptsDir    = "content/reddit/scripts" // rewritten scripts (scripts_dir)
 	memesDir      = "content/gta/memes"      // meme clip files (memes.dir)
