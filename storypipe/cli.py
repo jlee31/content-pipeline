@@ -11,15 +11,15 @@
   find <recording> --notes "..." [--force]   -> find stretches that match a description
   peek <file> <start> <end>                  -> frame sheet of one stretch (to fine-tune a clip)
   sound <url> <start> <end> [--name x] [--drop T] -> save a YouTube sound with a beat marker
-  meme content/gta/memes/<name>.md                       -> render one captioned clip
-  memes                                      -> render every meme in content/gta/memes/ not rendered yet
+  meme <project>/memes/<name>.md                       -> render one captioned clip
+  memes                                      -> render unrendered memes across all projects and legacy drafts
   automemes <recording> [--flags] [--min-score N]
                                              -> a headless agent (claude or codex) writes + renders memes from a scanned and/or
                                                 flagged recording (--flags: only your Storydesk flags).
                                                 --min-score drafts every saved moment at or above N (0-100; default memes.min_score).
   finish-memes [recording]                   -> caption, trim, and add one sound and one reaction to caption-less drafts
-  cuts [file|folder]                         -> raw 16:9 clip of every scanned moment -> output/cuts/ (to edit yourself)
-  drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> output/cuts/<stem>/drives/
+  cuts [file|folder]                         -> raw 16:9 clip of every scanned moment -> project cuts/ or legacy output/cuts/
+  drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> project cuts/drives/ or legacy output/cuts/<stem>/drives/
   palmier <file> <start> <end> [--look punchy|natural|warm|crisp|none] [--name x]
                                              -> grade + sharpen that stretch in Palmier Pro (must be open), 4K export to output/cuts/palmier/
   posted <id ...> | posted all               -> mark uploaded: delete from output/review/, never re-render

@@ -120,7 +120,9 @@ its own `id:`. Same hook/ending rules; trim only filler.
 
 When the user adds OBS recordings to `content/gta/recordings/` (or Replay Buffer clips to `content/gta/recordings/clips/`):
 
-1. `.venv/bin/python -m storypipe scan content/gta/recordings` (and `content/gta/recordings/clips`). Each recording gets
+1. Start only the selected recording with `.venv/bin/python -m storypipe project new "<recording>"`.
+   This moves it into its own folder. Use the returned slug to run
+   `.venv/bin/python -m storypipe scan "content/gta/projects/<slug>/<file>"`. Leave other recordings in New footage. Each recording gets
    frame sheets from scan signals, visual activity across the timeline, notebook candidates and hand flags.
    The vision reviewer applies `docs/guides/SCORING.md`. The scan JSON stores the five criterion scores and
    reasons in `rubric_reviews`. Its `moments` list contains scores of 55+ and confirmed must-flag events.
@@ -144,10 +146,10 @@ When the user adds OBS recordings to `content/gta/recordings/` (or Replay Buffer
    (3) rolling into oncoming traffic and exploding is long-form: cutting to 20s keeps only one of those
    three stages. A single crash with no lead-up or aftermath worth showing is 8-20s even if more footage
    exists around it.
-4. Write `content/gta/memes/<short-name>.md`:
+4. Write `content/gta/projects/<slug>/memes/<short-name>.md`:
 
 ```
-clip: content/gta/recordings/<file>.mkv
+clip: content/gta/projects/<slug>/<file>.mkv
 start: 12:31.5
 end: 12:44
 caption: <top caption, black on white>
@@ -168,14 +170,16 @@ score: 78                 # rubric score for this moment; kept for comparison, n
 ```
 
 5. `.venv/bin/python -m storypipe memes` renders every meme not in `output/review/` or `posted.txt` yet.
-6. Also run `cuts content/gta/recordings` so the user gets raw clips of every moment to edit themselves.
+6. Also run `cuts "content/gta/projects/<slug>/<file>"` so the user gets raw clips of every moment to edit themselves.
 
 **Hand flags:** the user can watch a recording in Storydesk's clips panel and flag moments (F = approximate area of the event,
-E = end of a range, optional note). They live in `work/flags/<stem>.json` (`storypipe/flags.py`). For a point flag, inspect at least 60 seconds before and 45 after, moving farther if the action crosses the edge. Pick the 30-second draft from the setup through the payoff and reaction. An explicit end marks the user’s chosen range. Flags beat scan
+E = end of a range, optional note). They live in `content/gta/projects/<slug>/flags.json` (legacy `work/flags/<stem>.json`) (`storypipe/flags.py`). For a point flag, inspect at least 60 seconds before and 45 after, moving farther if the action crosses the edge. Pick the 30-second draft from the setup through the payoff and reaction. An explicit end marks the user’s chosen range. Flags beat scan
 moments: clip every flag (peek it first), use its note for the caption. `automemes <rec> --flags` / `cuts <rec> --flags`
 do only the flags; a flagged recording doesn't need a scan.
 
-**Storydesk Clips:** use Footage to watch recordings, scan, and add flags. **Add to Memes** saves a
+**Storydesk Clips:** choose **+ PROJECT** beside New footage or open an existing project. Use the
+CLIPS breadcrumb to return home, click the project name to rename it, or archive it to hide it from Active.
+Unsorted holds legacy memes. Inside a project, use Footage to watch recordings, scan, and add flags. **Add to Memes** saves a
 flag or scan moment as a draft. **AI: Find Clips** scouts the recording and saves its picks as drafts
 using `automemes --drafts-only`. Use Memes to adjust the clip, add captions and timed sound effects,
 preview color correction, or send the selected range to Palmier Pro or CapCut. Set color with
@@ -214,13 +218,17 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
 - `.venv/bin/python -m storypipe batch`: render all new scripts
 - `.venv/bin/python -m storypipe make --text content/reddit/scripts/<file>.md`: one script
 - Single stages: `script|voice|bg|captions|card|render <id>` (ids are in `work/`); `bg <id>` re-rolls footage/music
+- `project new <recording> [--name N]` moves a recording and its existing work into a project.
+  `project list` shows slugs. `project rename <slug> <name>`, `project archive <slug>` and
+  `project unarchive <slug>` change metadata only. Preview `project migrate --dry-run` and ask before
+  running `project migrate`, which moves recordings with existing work.
 - `scan [file|folder] [--force]`: find moments in recordings; `peek <file> <start> <end>`: one frame sheet
 - `find <recording> --notes "..."`: search that recording for a described moment (Storydesk: FIND THIS CLIP). The description is text, including a leading dash. A long activity stays one range. The same description on an unchanged file reuses the last result; `--force` searches again. When the OpenRouter switch is a text-only model, frame search uses `agents.openrouter.vision`.
 - `sound <youtube-url> <start> <end> [--name x] [--drop T] [--force]` saves up to 60 seconds in assets/sounds/. Use source video time for the drop. Audio may get Content ID claimed or muted.
-- `memes`: render all new memes; `meme content/gta/memes/<name>.md`: one
+- `memes`: render all new memes; `meme content/gta/projects/<slug>/memes/<name>.md`: one
 - `winners`: rank recent GTA-clip Shorts against each account's own median (`assets/trending/accounts.md`), write `assets/trending/briefs/YYYY-MM-DD.md`. A brief changes captions only after it is applied to "From winners" in `docs/guides/CAPTIONS.md`. TikTok and Instagram handles in the accounts file are seeds, not measured.
 - `automemes <recording> [--min-score N]`: a headless agent does steps 2-5 of "GTA 6 clips" for one scanned recording (reads the
-  sheets, peeks, writes `content/gta/memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. N is the rubric
+  sheets, peeks, writes `content/gta/projects/<slug>/memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. N is the rubric
   floor (default `memes.min_score`, 70). `0` drafts every saved moment, low scores included, and stamps `score:` on
   each file. Storydesk uses `--drafts-only` to hand the selected clips to the Memes column for editing.
   Set `agents.automemes_mode` in config.yaml or use `--mode legacy|scout` for one run.
@@ -230,7 +238,7 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
   Use `usage --days 7` for calls, uncached input, cached input, output tokens and reported cost per task.
 - `finish-memes [recording]`: a headless agent captions, trims to 8-20s, and adds one sound and one reaction
   on every caption-less draft (or only that recording's). It does not render. Run `memes` after to move them to review.
-- `cuts [file|folder]`: raw 16:9 clip (30s initially, source quality) of every scanned moment -> `output/cuts/<stem>/`,
+- `cuts [file|folder]`: raw 16:9 clip (30s initially, source quality) of every scanned moment -> `content/gta/projects/<slug>/cuts/` (legacy `output/cuts/<stem>/`),
   for the user to edit in Palmier Pro
 - `posted <id ...>` | `posted all`: user uploaded these: deletes their `output/review/` files and adds the ids to
   `posted.txt` so `batch`/`memes` never re-render them. Tell the user to use this instead of deleting review files.
@@ -251,9 +259,9 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
 ## Layout
 
 - `animations/` narrated LeetCode videos: `common/` shared base/TTS/build (own ManimGL venv in `animations/.venv`), one folder per problem
-- `content/reddit/stories/` raw posts (user's) · `content/reddit/scripts/` rewritten scripts (yours) · `content/gta/memes/` meme clips (yours) ·
-  `content/gta/recordings/` OBS recordings · `assets/gameplay/` story backgrounds · `assets/music/` tracks ·
+- `content/reddit/stories/` raw posts (user's) · `content/reddit/scripts/` rewritten scripts (yours) · `content/gta/memes/` legacy clips and reactions ·
+  `content/gta/recordings/` new footage · `content/gta/projects/<slug>/` recording, project.yaml, flags.json, memes/, scan/ and cuts/ · `assets/gameplay/` story backgrounds · `assets/music/` tracks ·
   `assets/soundeffects/` meme sound cues · `assets/trending/manual.md` trending notes
-- `output/review/<id>.mp4|.jpg|.txt` finished video, thumbnail, post caption (includes required music credits) · `posted.txt` already uploaded · `output/cuts/` raw clips
+- `output/review/<id>.mp4|.jpg|.txt` finished video, thumbnail, post caption (includes required music credits) · `posted.txt` already uploaded · `output/cuts/` legacy raw clips
 - `config.yaml` voice, speed, captions, music volume + credits, length target
 - Homebrew ffmpeg has no libass: captions are Pillow PNGs overlaid via the concat demuxer, not `.ass`.
