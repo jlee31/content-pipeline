@@ -188,7 +188,7 @@ def features(cfg):
                                  voice=voice.resolve_voice(cfg, story["voice"]), speed=story["speed"] or tts["playback"],
                                  bg=story["bg"] or "default", tts=story["tts"] or tts["backend"],
                                  part=story["part"], long=bool(story["length"]))
-    for path in projects.meme_files(cfg):
+    for path in projects.canonical_memes(cfg):
         try:
             info = meme.parse(path)
         except (OSError, ValueError, SystemExit):

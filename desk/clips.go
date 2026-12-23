@@ -269,8 +269,13 @@ func scanMemes(root string) []Meme {
 		}
 	}
 	var out []Meme
+	seen := map[string]bool{}
 	for _, path := range memeFiles(root) {
 		n := filepath.Base(path)
+		if seen[n] {
+			continue
+		}
+		seen[n] = true
 		rel, _ := filepath.Rel(root, path)
 		b, _ := os.ReadFile(path)
 		head, body, _ := strings.Cut(string(b), "\n---")

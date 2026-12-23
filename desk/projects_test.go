@@ -151,3 +151,40 @@ func TestBoardUnscannedProjectDuration(t *testing.T) {
 		t.Fatalf("unscanned project duration = %v, scanned = %v", ft.Duration, ft.Scanned)
 	}
 }
+
+func TestBoardUsesFirstMemePerID(t *testing.T) {
+	root := t.TempDir()
+	dir := projectFixture(t, root)
+	for _, folder := range []string{filepath.Join(root, memesDir), filepath.Join(dir, "memes")} {
+		if err := os.MkdirAll(folder, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "same.md"), []byte("clip: r.mov\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := scanMemes(root)
+	if len(got) != 1 || got[0].Project != "" {
+		t.Fatalf("expected legacy only, got %d", len(got))
+	}
+}
+
+func TestProjectBackgroundCheck(t *testing.T) {
+	root := t.TempDir()
+	projectFixture(t, root)
+	for _, name := range []string{storiesDir, scriptsDir} {
+		folder := filepath.Join(root, name)
+		if err := os.MkdirAll(folder, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, "story.md"), []byte("title: X\nbg: gta6\n---\nStory"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, check := range scan(root)[0].Checks {
+		if check.Label == "bg gta6" {
+			return
+		}
+	}
+	t.Fatal("missing GTA background check")
+}

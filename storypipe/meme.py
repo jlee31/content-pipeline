@@ -769,7 +769,7 @@ def is_draft(path):
 
 
 def batch(cfg):
-    files = projects.meme_files(cfg)
+    files = projects.canonical_memes(cfg)
     todo = [f for f in files if not done(cfg, f.stem)]
     drafts = [f for f in todo if is_draft(f)]  # Storydesk / automemes --drafts-only: no caption written yet
     todo = [f for f in todo if f not in drafts]

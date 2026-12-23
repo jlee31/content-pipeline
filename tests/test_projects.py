@@ -202,3 +202,14 @@ def test_project_video_remains_available_as_story_background(cfg, recording):
     cfg["footage"] = {"gta6": [recording.parent]}
     item = p.create(cfg, recording)
     assert footage_files(cfg, "gta6") == [item.video]
+
+
+def test_batch_renders_duplicate_id_only_once(cfg, project, monkeypatch):
+    from storypipe import meme
+    legacy = put(cfg["memes_dir"]/"same.md", "caption: old")
+    put(project.folder/"memes/same.md", "caption: new")
+    rendered = []
+    monkeypatch.setattr(meme, "done", lambda *_: False)
+    monkeypatch.setattr(meme, "run", lambda cfg, path: rendered.append(path) or 1)
+    meme.batch(cfg)
+    assert rendered == [legacy]

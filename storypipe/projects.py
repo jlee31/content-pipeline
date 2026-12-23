@@ -121,6 +121,14 @@ def meme_files(cfg):
     return sorted(files, key=lambda path: path.name)
 
 
+def canonical_memes(cfg):
+    """One draft per global output id, using the same precedence as meme_path."""
+    by_id = {}
+    for path in meme_files(cfg):
+        by_id.setdefault(path.stem, path)
+    return list(by_id.values())
+
+
 def meme_path(cfg, meme_id):
     return next((path for path in meme_files(cfg) if path.stem == meme_id), None)
 

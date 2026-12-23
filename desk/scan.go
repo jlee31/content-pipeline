@@ -200,7 +200,7 @@ func checkScript(r *Row, text, story string, hasGTA bool) {
 		add(male, "male voice", "poster reads male, no voice: male", warn)
 	}
 	if hasGTA {
-		add(f["bg"] == "gta6", "bg gta6", recordingsDir+" has recordings, set bg: gta6", warn)
+		add(f["bg"] == "gta6", "bg gta6", "GTA recordings available, set bg: gta6", warn)
 	}
 
 	r.TTS = f["tts"]
@@ -240,7 +240,7 @@ func scan(root string) []Row {
 			posted[id] = true
 		}
 	}
-	hasGTA := false
+	hasGTA := len(loadProjects(root)) > 0
 	for _, n := range names(j(recordingsDir)) {
 		hasGTA = hasGTA || videoExtRe.MatchString(n)
 	}
