@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -16,8 +18,14 @@ func (s *server) statsReport() (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, filepath.Join(s.root, ".venv/bin/python"), "-m", "storypipe", "stats", "--json")
 	cmd.Dir = s.root
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
+		if detail := strings.TrimSpace(stderr.String()); detail != "" {
+			line := detail[strings.LastIndex(detail, "\n")+1:]
+			return "", fmt.Errorf("could not read YouTube stats: %s", line)
+		}
 		return "", fmt.Errorf("could not read YouTube stats: %w", err)
 	}
 	var report struct {

@@ -5,9 +5,11 @@ Statuses: draft -> rendered -> approved -> scheduled -> posted, plus rejected, f
 import json
 import sqlite3
 import sys
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+
+from storypipe import publication
 
 STATUSES = ["draft", "rendered", "approved", "scheduled", "posted", "rejected", "failed"]
 
@@ -23,7 +25,15 @@ CREATE TABLE IF NOT EXISTS stats (
     likes INTEGER, PRIMARY KEY (item_id, day));
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT, started TEXT NOT NULL, seconds REAL, summary TEXT);
+CREATE TABLE IF NOT EXISTS retention (
+    item_id TEXT, day TEXT, ratio REAL, watch REAL, PRIMARY KEY (item_id, day, ratio));
 """
+SCHEMA_VERSION = 1
+STATS_COLUMNS = {
+    "comments": "INTEGER", "privacy": "TEXT", "duration_s": "REAL", "pulled_at": "TEXT",
+    "published_at": "TEXT", "youtube_title": "TEXT", "engaged_views": "INTEGER",
+    "content_type": "TEXT", "kept_3s": "REAL", "analytics_status": "TEXT",
+}
 
 
 def now():
@@ -33,10 +43,36 @@ def now():
 def connect(cfg):
     path = Path(cfg["work_dir"]) / "pipeline.db"
     path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(path)
+    con = sqlite3.connect(path, timeout=30)
     con.row_factory = sqlite3.Row
-    con.executescript(SCHEMA)
+    try:
+        if con.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+            with con:
+                con.execute("BEGIN IMMEDIATE")
+                if con.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+                    for statement in SCHEMA.strip().rstrip(";").split(";"):
+                        con.execute(statement)
+                    for table, columns in (("stats", STATS_COLUMNS), ("uploads", {"publish_at": "TEXT"})):
+                        existing = {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}
+                        for name, kind in columns.items():
+                            if name not in existing:
+                                con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+                    con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    except BaseException:
+        con.close()
+        raise
     return con
+
+
+@contextmanager
+def reader(cfg):
+    path = (Path(cfg["work_dir"]) / "pipeline.db").resolve()
+    if not path.is_file():
+        yield None
+        return
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=30)) as con:
+        con.row_factory = sqlite3.Row
+        yield con
 
 
 def _check(status):
@@ -57,9 +93,12 @@ def upsert_item(cfg, item_id, kind="story", status=None):
 
 def set_status(cfg, item_id, status, error=None):
     _check(status)
-    upsert_item(cfg, item_id)
     with closing(connect(cfg)) as con, con:
-        con.execute("UPDATE items SET status=?, error=?, updated=? WHERE id=?", (status, error, now(), item_id))
+        stamp = now()
+        con.execute("""
+            INSERT INTO items (id, status, error, created, updated) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (id) DO UPDATE SET status=excluded.status, error=excluded.error, updated=excluded.updated
+            """, (item_id, status, error, stamp, stamp))
 
 
 def items(cfg, status=None):
@@ -71,86 +110,115 @@ def items(cfg, status=None):
 
 
 def _store_upload(con, item_id, platform, fields, at):
-    con.execute("INSERT OR REPLACE INTO uploads (item_id, platform, remote_id, url, privacy, at) VALUES (?,?,?,?,?,?)",
-                (item_id, platform, *fields, at))
+    con.execute("""
+        INSERT INTO uploads (item_id, platform, remote_id, url, privacy, publish_at, at) VALUES (?,?,?,?,?,?,?)
+        ON CONFLICT (item_id, platform) DO UPDATE SET remote_id=excluded.remote_id, url=excluded.url,
+            privacy=excluded.privacy, publish_at=excluded.publish_at, at=excluded.at
+        """, (item_id, platform, *fields, at))
 
 
 def _upload_fields(result):
-    return result.get("id") or result.get("publish_id"), result.get("url"), result.get("privacy")
+    return result.get("id") or result.get("publish_id"), result.get("url"), result.get("privacy"), result.get("publish_at")
 
 
 def record_upload(cfg, item_id, platform, result):
-    upsert_item(cfg, item_id)
     with closing(connect(cfg)) as con, con:
-        _store_upload(con, item_id, platform, _upload_fields(result), result.get("at") or now())
+        stamp = now()
+        con.execute("INSERT OR IGNORE INTO items (id, created, updated) VALUES (?, ?, ?)", (item_id, stamp, stamp))
+        _store_upload(con, item_id, platform, _upload_fields(result), result.get("at") or stamp)
 
 
 def uploads(cfg, item_id=None):
     sql, args = "SELECT * FROM uploads", ()
     if item_id:
         sql, args = sql + " WHERE item_id=?", (item_id,)
-    with closing(connect(cfg)) as con:
+    with reader(cfg) as con:
+        if con is None or not has_table(con, "uploads"):
+            return []
         return [dict(r) for r in con.execute(sql, args)]
 
 
-def import_existing(cfg):
-    """Reconcile file-backed state and return discrepancies found before the run."""
+def has_table(con, name):
+    return con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
+
+
+def _file_changes(cfg, con):
+    """Read the current state and collect any necessary repairs."""
     notices = []
+    states, uploads = [], []
     posted_file = Path(cfg["posted_file"])
     review_dir = Path(cfg["review_dir"])
-    log = Path(cfg["work_dir"]) / "published.json"
-    with closing(connect(cfg)) as con, con:
-        con.execute("BEGIN IMMEDIATE")
-        posted = set(posted_file.read_text().split()) if posted_file.exists() else set()
-        videos = {f.stem: f for f in review_dir.glob("*.mp4") if f.is_file()}
-        known = {row["id"]: row["status"] for row in con.execute("SELECT id, status FROM items")}
-        for item_id in sorted(known.keys() | posted | videos.keys()):
-            status = known.get(item_id)
-            file_status = status
-            if item_id in posted:
-                file_status = "posted"
-                if item_id in videos:
-                    notices.append(f"{videos[item_id]} still exists for an ID in {posted_file.name}")
-            elif status == "posted":
-                notices.append(f"{item_id} is posted in SQLite but missing from {posted_file.name}")
-            elif item_id in videos and status in (None, "draft", "failed"):
-                file_status = "rendered"
-            elif item_id in videos and status == "rejected":
-                notices.append(f"{videos[item_id]} still exists for a rejected item")
-            elif item_id not in videos and status in ("rendered", "approved", "scheduled"):
-                notices.append(f"missing {review_dir / (item_id + '.mp4')} ({status} in SQLite)")
-            if file_status != status:
-                kind = "leet" if item_id.startswith("leet-") else (
-                    "meme" if (Path(cfg["memes_dir"]) / f"{item_id}.md").exists() else "story")
-                stamp = now()
+    posted = set(posted_file.read_text().split()) if posted_file.exists() else set()
+    videos = {f.stem: f for f in review_dir.glob("*.mp4") if f.is_file()}
+    known = {row["id"]: row["status"] for row in con.execute("SELECT id, status FROM items")}
+    for item_id in sorted(known.keys() | posted | videos.keys()):
+        status = known.get(item_id)
+        file_status = status
+        if item_id in posted:
+            file_status = "posted"
+            if item_id in videos:
+                notices.append(f"{videos[item_id]} still exists for an ID in {posted_file.name}")
+        elif status == "posted":
+            notices.append(f"{item_id} is posted in SQLite but missing from {posted_file.name}")
+        elif item_id in videos and status in (None, "draft", "failed"):
+            file_status = "rendered"
+        elif item_id in videos and status == "rejected":
+            notices.append(f"{videos[item_id]} still exists for a rejected item")
+        elif item_id not in videos and status in ("rendered", "approved", "scheduled"):
+            notices.append(f"missing {review_dir / (item_id + '.mp4')} ({status} in SQLite)")
+        if file_status != status:
+            kind = "leet" if item_id.startswith("leet-") else (
+                "meme" if (Path(cfg["memes_dir"]) / f"{item_id}.md").exists() else "story")
+            states.append((item_id, kind, file_status))
+            notices.append(f"{item_id}: SQLite status updated from {status or 'missing'} to {file_status}")
+
+    log = publication.path(cfg)
+    try:
+        published = publication.read(cfg)
+    except json.JSONDecodeError as exc:
+        notices.append(f"could not read {log}: {exc.msg} (line {exc.lineno})")
+        return notices, states, uploads
+    recorded = {(row["item_id"], row["platform"]): row for row in con.execute("SELECT * FROM uploads")}
+    seen = set()
+    for item_id, platforms in published.items():
+        for platform, result in platforms.items():
+            key = item_id, platform
+            seen.add(key)
+            prior = recorded.get(key)
+            fields = _upload_fields(result)
+            if prior and prior["remote_id"]:
+                if not fields[0]:
+                    continue
+                if fields[0] == prior["remote_id"] and not fields[-1]:
+                    fields = (*fields[:-1], prior["publish_at"])
+            at = result.get("at") or (prior["at"] if prior else None) or now()
+            if prior is None or (*fields, at) != tuple(prior[k] for k in ("remote_id", "url", "privacy", "publish_at", "at")):
+                uploads.append((item_id, platform, fields, at))
+                notices.append(f"{item_id}: reconciled {platform} upload in SQLite from {log.name}")
+    for item_id, platform in sorted(recorded.keys() - seen):
+        notices.append(f"{item_id}: {platform} upload in SQLite is missing from {log.name}")
+    return notices, states, uploads
+
+
+def import_existing(cfg):
+    """Warn about drift and lock for writing only when a repair is needed."""
+    with closing(connect(cfg)) as con:
+        notices, states, uploads = _file_changes(cfg, con)
+        if not states and not uploads:
+            return notices
+        with con:
+            con.execute("BEGIN IMMEDIATE")
+            notices, states, uploads = _file_changes(cfg, con)
+            stamp = now()
+            for item_id, kind, status in states:
                 con.execute("""
                     INSERT INTO items (id, kind, status, created, updated) VALUES (?, ?, ?, ?, ?)
                     ON CONFLICT (id) DO UPDATE SET status=excluded.status, error=NULL, updated=excluded.updated
-                    """, (item_id, kind, file_status, stamp, stamp))
-                notices.append(f"{item_id}: SQLite status updated from {status or 'missing'} to {file_status}")
-
-        try:
-            published = json.loads(log.read_text()) if log.exists() else {}
-        except json.JSONDecodeError as exc:
-            notices.append(f"could not read {log}: {exc.msg} (line {exc.lineno})")
-            return notices
-        recorded = {(row["item_id"], row["platform"]): row for row in con.execute("SELECT * FROM uploads")}
-        seen = set()
-        for item_id, platforms in published.items():
-            for platform, result in platforms.items():
-                key = item_id, platform
-                seen.add(key)
-                prior = recorded.get(key)
-                fields = _upload_fields(result)
-                at = result.get("at") or (prior["at"] if prior else None) or now()
-                if prior is None or (*fields, at) != (prior["remote_id"], prior["url"], prior["privacy"], prior["at"]):
-                    stamp = now()
-                    con.execute("INSERT OR IGNORE INTO items (id, created, updated) VALUES (?, ?, ?)",
-                                (item_id, stamp, stamp))
-                    _store_upload(con, item_id, platform, fields, at)
-                    notices.append(f"{item_id}: reconciled {platform} upload in SQLite from {log.name}")
-        for item_id, platform in sorted(recorded.keys() - seen):
-            notices.append(f"{item_id}: {platform} upload in SQLite is missing from {log.name}")
+                    """, (item_id, kind, status, stamp, stamp))
+            for item_id, platform, fields, at in uploads:
+                con.execute("INSERT OR IGNORE INTO items (id, created, updated) VALUES (?, ?, ?)",
+                            (item_id, stamp, stamp))
+                _store_upload(con, item_id, platform, fields, at)
     return notices
 
 

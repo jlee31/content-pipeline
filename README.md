@@ -190,7 +190,7 @@ Open **Stats** in Storydesk to sort videos by views, engaged views, or watch met
 .venv/bin/python -m storypipe stats link --dry-run
 ```
 
-Run `stats link` after reviewing the proposed matches. It links hand-posted videos only when the local title and channel upload match uniquely.
+Run `stats link` after reviewing the proposed matches. It prefers the saved post caption and matches only unique titles. Older posts with no saved caption fall back to the source title. Older parts with identical titles may still need manual identification.
 
 The Data API provides views, likes, comments, visibility and duration on existing logins. To add watch metrics, enable the **YouTube Analytics API** in the Google Cloud project and sign in again for each channel from **YouTube Accounts**. Fresh public videos can have empty retention reports while YouTube processes the data. Shorts views include starts and replays. **Engaged** is YouTube's engaged-views metric. **3s watch ratio** estimates audience watch ratio at three seconds and can exceed 100% with replays.
 

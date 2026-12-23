@@ -77,7 +77,7 @@ async function act(body) {
 
 // YouTube logins panel (header). Checks only run when asked: opening the panel the first time, or CHECK.
 const YT_ACCOUNTS = [["stories", "Stories"], ["gta", "GTA"], ["lc", "LeetCode"]];
-const YT_LABEL = { connected: "CONNECTED", expired: "EXPIRED", signin: "NEEDS SIGN-IN", rescope: "ANALYTICS SIGN-IN", unknown: "CAN'T VERIFY", checking: "CHECKING…" };
+const YT_LABEL = { connected: "CONNECTED", expired: "EXPIRED", signin: "NEEDS SIGN-IN", unknown: "CAN'T VERIFY", checking: "CHECKING…" };
 const YT = { open: false, rows: {}, checking: new Set() };
 
 async function ytCheck(account = "") {
@@ -963,7 +963,7 @@ function memePanel(id) {
             <textarea id="meme-caption" rows="3" maxlength="500" style="width:100%" placeholder="Write the caption shown above the clip">${esc(memeDraftFields(m.draft).caption || "")}</textarea>
             <div class="meme-caption-control"><label for="meme-caption-style">Caption style</label>
             <select id="meme-caption-style" class="cc-select">
-              ${[["auto", "Default"], ["white", "White text"], ["badge", "White label"]].map(([value, label]) =>
+              ${[["auto", "Default"], ["white", "White text"], ["badge", "White label"], ["tweet", "Tweet"]].map(([value, label]) =>
                 `<option value="${value}"${value === (memeDraftFields(m.draft).caption_style || "auto").toLowerCase() ? " selected" : ""}>${label}</option>`).join("")}
             </select><button class="btn" data-caption-preview>Preview caption</button></div>
             <div id="meme-caption-preview" aria-live="polite"></div>

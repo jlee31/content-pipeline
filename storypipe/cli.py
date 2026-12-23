@@ -94,6 +94,7 @@ def main(argv=None):
     p.add_argument("--days", type=float, default=7, help="usage: lookback in days")
     args = p.parse_args(argv)
     cfg = config.load()
+    # Utilities and stats handle their own state. In particular, stats reports must stay read-only.
     if args.command == "sound":
         from storypipe import sound
 
@@ -115,8 +116,7 @@ def main(argv=None):
     # Storydesk calls these helpers for configuration, previews and account checks.
     if args.command not in ("llm", "llm-env", "flag-window", "meme-caption-preview",
                             "youtube-auth", "youtube-status", "tiktok-auth",
-                            "instagram-status", "schedule", "winners") and not (
-                                args.command == "stats" and args.source == "link" and args.dry_run):
+                            "instagram-status", "schedule", "stats", "winners"):
         db.check_files(cfg)
     if args.command == "flag-window":
         from storypipe import flag_window

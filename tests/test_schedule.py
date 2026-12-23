@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from storypipe import config, db, publish, schedule
 
@@ -141,14 +142,34 @@ def test_never_reuploads_a_story_already_on_youtube(tmp_path, monkeypatch):
 def test_scheduler_skips_missing_media_and_picks_up_file_only_render(tmp_path, monkeypatch, capsys):
     cfg, (missing, uploaded) = mk(tmp_path, n=2)
     (cfg["review_dir"] / f"{missing}.mp4").unlink()
-    db.record_upload(cfg, uploaded, "youtube", {"id": "existing"})
+    db.record_upload(cfg, uploaded, "youtube", {"id": "existing", "publish_at": "2026-11-27T09:00:00Z"})
     (cfg["review_dir"] / "file-only.mp4").touch()
     calls = []
     monkeypatch.setattr(publish, "upload_youtube", fake_upload(calls))
     monkeypatch.setattr(schedule, "now", lambda: datetime(2026, 11, 27, 6, 0, tzinfo=timezone.utc))
 
-    assert schedule.run(cfg) == [("file-only", "2026-11-27T09:00:00Z")]
+    assert schedule.run(cfg) == [("file-only", "2026-11-27T10:12:00Z")]
     assert [item_id for item_id, _ in calls] == ["file-only"]
     warnings = capsys.readouterr().err
     assert f"{missing}.mp4" in warnings
     assert uploaded in warnings and "published.json" in warnings
+    assert {row["id"] for row in db.items(cfg, "scheduled")} == {"file-only", uploaded}
+
+
+def test_scheduler_queries_legacy_upload_date_and_skips_occupied_slot(tmp_path, monkeypatch):
+    cfg, (old, new) = mk(tmp_path, n=2)
+    db.record_upload(cfg, old, "youtube", {"id": "old-remote"})
+    calls = []
+    monkeypatch.setattr(publish, "upload_youtube", fake_upload(calls))
+    monkeypatch.setattr(schedule, "now", lambda: datetime(2026, 11, 27, 9, 0, tzinfo=timezone.utc))
+
+    def lookup(**params):
+        assert params["id"] == "old-remote"
+        return SimpleNamespace(execute=lambda: {"items": [
+            {"id": "old-remote", "status": {"privacyStatus": "private", "publishAt": "2026-11-27T10:12:00Z"}}]})
+
+    monkeypatch.setattr(publish, "youtube_client", lambda *a, **k: SimpleNamespace(
+        videos=lambda: SimpleNamespace(list=lookup)))
+    assert schedule.run(cfg) == [(new, "2026-11-27T11:24:00Z")]
+    assert db.uploads(cfg, old)[0]["publish_at"] == "2026-11-27T10:12:00Z"
+    assert len(calls) == 1

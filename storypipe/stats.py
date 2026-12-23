@@ -5,32 +5,12 @@ from contextlib import closing
 from datetime import datetime, timezone
 from statistics import mean
 
-from storypipe import db, ingest, meme, publish, voice
-from storypipe.config import posted, read_json, write_json
+from storypipe import db, ingest, meme, publication, publish, voice
+from storypipe.clean import human
+from storypipe.config import archived_caption, posted
 
-EXTRA_COLUMNS = {
-    "comments": "INTEGER", "privacy": "TEXT", "duration_s": "REAL", "pulled_at": "TEXT",
-    "published_at": "TEXT", "youtube_title": "TEXT", "engaged_views": "INTEGER",
-    "content_type": "TEXT", "kept_3s": "REAL", "analytics_status": "TEXT",
-}
 METRICS = ("views", "avg_view_seconds", "avg_view_pct", "engaged_views", "kept_3s")
-
-
-def connect(cfg):
-    con = db.connect(cfg)
-    try:
-        with con:
-            con.execute("BEGIN IMMEDIATE")
-            columns = {row["name"] for row in con.execute("PRAGMA table_info(stats)")}
-            for name, kind in EXTRA_COLUMNS.items():
-                if name not in columns:
-                    con.execute(f"ALTER TABLE stats ADD COLUMN {name} {kind}")
-            con.execute("""CREATE TABLE IF NOT EXISTS retention (
-                item_id TEXT, day TEXT, ratio REAL, watch REAL, PRIMARY KEY (item_id, day, ratio))""")
-    except BaseException:
-        con.close()
-        raise
-    return con
+PLAYBACK_METRICS = "engagedViews,averageViewDuration,averageViewPercentage"
 
 
 def number(value):
@@ -45,10 +25,14 @@ def duration(value):
 
 
 def upload_accounts(cfg):
+    uploads = {u["item_id"]: u for u in db.uploads(cfg) if u["platform"] == "youtube" and u["remote_id"]}
+    for item_id, entries in publication.read(cfg).items():
+        youtube = entries.get("youtube", {})
+        if youtube.get("id"):
+            uploads[item_id] = dict(item_id=item_id, remote_id=youtube["id"], at=youtube.get("at"))
     grouped = defaultdict(dict)
-    for upload in db.uploads(cfg):
-        if upload["platform"] == "youtube" and upload["remote_id"]:
-            grouped[publish.yt_account(cfg, upload["item_id"])][upload["item_id"]] = upload
+    for item_id, upload in uploads.items():
+        grouped[publish.yt_account(cfg, item_id)][item_id] = upload
     return grouped
 
 
@@ -63,10 +47,10 @@ def api_error(error):
     return f"HTTP {status}" + (f" ({reason})" if reason else "")
 
 
-def report_rows(analytics, remote_id, day, dimension, metrics):
+def report_rows(analytics, remote_ids, day, dimension, metrics, **kwargs):
     result = analytics.reports().query(
-        ids="channel==MINE", startDate="2005-01-01", endDate=day, filters=f"video=={remote_id}",
-        dimensions=dimension, metrics=metrics).execute()
+        ids="channel==MINE", startDate="2013-01-01", endDate=day, filters=f"video=={remote_ids}",
+        dimensions=dimension, metrics=metrics, **kwargs).execute()
     names = [header["name"] for header in result.get("columnHeaders", [])]
     return [dict(zip(names, row, strict=True)) for row in result.get("rows", [])]
 
@@ -84,7 +68,27 @@ def at_three_seconds(curve, seconds):
     return None
 
 
-def snapshot(con, item_id, remote, stamp, analytics, remote_id):
+def playback_reports(analytics, remote, day):
+    public = sorted(remote_id for remote_id, video in remote.items()
+                    if video.get("status", {}).get("privacyStatus") == "public")
+    playback = defaultdict(list)
+    errors = {}
+    # The channel report allows 200 rows, with up to five content types per video.
+    for start in range(0, len(public), 40):
+        batch = public[start:start + 40]
+        try:
+            rows = report_rows(analytics, ",".join(batch), day, "video,creatorContentType", PLAYBACK_METRICS,
+                               sort="-views", maxResults=200)
+            for row in rows:
+                playback[row["video"]].append(row)
+        except Exception as exc:
+            reason = api_error(exc)
+            errors.update(dict.fromkeys(batch, reason))
+            print(f"  playback report unavailable ({reason})", flush=True)
+    return playback, errors
+
+
+def snapshot(con, item_id, remote, stamp, analytics, remote_id, playback, playback_error):
     day = stamp[:10]
     status = remote.get("status", {})
     privacy = status.get("privacyStatus") if remote else "gone"
@@ -97,20 +101,18 @@ def snapshot(con, item_id, remote, stamp, analytics, remote_id):
         "privacy": privacy, "duration_s": seconds, "pulled_at": stamp,
         "published_at": snippet.get("publishedAt"), "youtube_title": snippet.get("title"),
         "analytics_status": "unavailable" if privacy == "public" else None,
+        "avg_view_seconds": None, "avg_view_pct": None, "engaged_views": None, "content_type": None, "kept_3s": None,
     }
-    curve = None
+    curve = []
     if analytics and privacy == "public":
+        if len(playback) == 1:
+            entry = playback[0]
+            row.update(engaged_views=entry.get("engagedViews"), avg_view_seconds=entry.get("averageViewDuration"),
+                       avg_view_pct=entry.get("averageViewPercentage"), content_type=entry.get("creatorContentType"))
+            row["analytics_status"] = "available"
+        else:
+            row["analytics_status"] = playback_error or ("mixed content" if playback else "pending")
         try:
-            playback = report_rows(analytics, remote_id, day, "creatorContentType",
-                                   "engagedViews,averageViewDuration,averageViewPercentage")
-            if len(playback) == 1:
-                entry = playback[0]
-                row.update(engaged_views=entry.get("engagedViews"), avg_view_seconds=entry.get("averageViewDuration"),
-                           avg_view_pct=entry.get("averageViewPercentage"), content_type=entry.get("creatorContentType"))
-                row["analytics_status"] = "available"
-            else:
-                row["analytics_status"] = "pending" if not playback else "mixed content"
-                row.update(engaged_views=None, avg_view_seconds=None, avg_view_pct=None, content_type=None)
             points = report_rows(analytics, remote_id, day, "elapsedVideoTimeRatio", "audienceWatchRatio")
             curve = sorted((p["elapsedVideoTimeRatio"], p["audienceWatchRatio"]) for p in points)
             row["kept_3s"] = at_three_seconds(curve, seconds)
@@ -118,27 +120,22 @@ def snapshot(con, item_id, remote, stamp, analytics, remote_id):
             reason = api_error(exc)
             row["analytics_status"] = reason
             print(f"  {item_id}: analytics unavailable ({reason})", flush=True)
-    elif privacy != "public":
-        curve = []
-        row.update(avg_view_seconds=None, avg_view_pct=None, engaged_views=None, content_type=None, kept_3s=None)
-
     keys = ", ".join(row)
     values = ", ".join("?" for _ in row)
     updates = ", ".join(f"{key}=excluded.{key}" for key in row if key not in ("item_id", "day"))
     with con:
         con.execute(f"INSERT INTO stats ({keys}) VALUES ({values}) ON CONFLICT (item_id, day) DO UPDATE SET {updates}",
                     tuple(row.values()))
-        if curve is not None:
-            con.execute("DELETE FROM retention WHERE item_id=? AND day=?", (item_id, day))
-            con.executemany("INSERT INTO retention VALUES (?, ?, ?, ?)",
-                            [(item_id, day, ratio, watch) for ratio, watch in curve])
+        con.execute("DELETE FROM retention WHERE item_id=? AND day=?", (item_id, day))
+        con.executemany("INSERT INTO retention VALUES (?, ?, ?, ?)",
+                        [(item_id, day, ratio, watch) for ratio, watch in curve])
 
 
 def pull(cfg, when=None):
     stamp = (when or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")
     total = 0
     failed = False
-    with closing(connect(cfg)) as con:
+    with closing(db.connect(cfg)) as con:
         for account, uploads in upload_accounts(cfg).items():
             try:
                 yt = publish.youtube_client(cfg, account, interactive=False)
@@ -165,10 +162,12 @@ def pull(cfg, when=None):
                 completed.update(batch)
                 remote.update((v["id"], v) for v in response.get("items", []))
             print(f"{account}: {len(remote)} videos returned, {len(completed - remote.keys())} unavailable", flush=True)
+            playback, errors = playback_reports(analytics, remote, stamp[:10]) if analytics else ({}, {})
             for item_id, upload in uploads.items():
                 remote_id = upload["remote_id"]
                 if remote_id in completed:
-                    snapshot(con, item_id, remote.get(remote_id, {}), stamp, analytics, remote_id)
+                    snapshot(con, item_id, remote.get(remote_id, {}), stamp, analytics, remote_id,
+                             playback.get(remote_id, []), errors.get(remote_id))
                     total += 1
     print(f"Stored {total} YouTube snapshots.", flush=True)
     return not failed
@@ -210,8 +209,8 @@ def groups(rows):
         values = {d: row.get(d) for d in dims}
         if n := values["words"]:
             values["words"] = "≤250" if n <= 250 else "251–300" if n <= 300 else "301+"
-        if n := values["duration_s"]:
-            values["duration_s"] = "<45s" if n < 45 else "45–70s" if n <= 70 else ">70s"
+        n = values["duration_s"]
+        values["duration_s"] = None if n is None or n <= 0 else "<45s" if n < 45 else "45–70s" if n <= 70 else ">70s"
         for dim, label in values.items():
             if label is not None:
                 buckets[dim][str(label)].append(row)
@@ -229,15 +228,19 @@ def report(cfg, when=None):
     today = (when or datetime.now(timezone.utc)).astimezone(timezone.utc).date()
     source = features(cfg)
     result = []
-    with closing(connect(cfg)) as con:
-        latest = {r["item_id"]: dict(r) for r in con.execute("""
-            SELECT s.* FROM stats s WHERE s.day=(SELECT MAX(t.day) FROM stats t WHERE t.item_id=s.item_id)""")}
-        curves = defaultdict(list)
-        for point in con.execute("""
-            SELECT r.* FROM retention r
-            WHERE r.day=(SELECT MAX(t.day) FROM stats t WHERE t.item_id=r.item_id)
-            ORDER BY r.item_id, r.ratio"""):
-            curves[point["item_id"]].append([point["ratio"], point["watch"]])
+    latest = {}
+    curves = defaultdict(list)
+    with db.reader(cfg) as con:
+        if con is not None and db.has_table(con, "stats"):
+            con.execute("BEGIN")
+            latest = {r["item_id"]: dict(r) for r in con.execute("""
+                SELECT s.* FROM stats s WHERE s.day=(SELECT MAX(t.day) FROM stats t WHERE t.item_id=s.item_id)""")}
+            if db.has_table(con, "retention"):
+                for point in con.execute("""
+                    SELECT r.* FROM retention r
+                    WHERE r.day=(SELECT MAX(t.day) FROM stats t WHERE t.item_id=r.item_id)
+                    ORDER BY r.item_id, r.ratio"""):
+                    curves[point["item_id"]].append([point["ratio"], point["watch"]])
     for account, uploads in upload_accounts(cfg).items():
         for item_id, upload in uploads.items():
             row = {"item_id": item_id, **latest.get(item_id, {})}
@@ -279,43 +282,60 @@ def channel_titles(yt):
             return titles
 
 
+def caption_titles(cfg, item_id, fallback):
+    for path in (archived_caption(cfg, item_id), cfg["review_dir"] / f"{item_id}.txt"):
+        if path.is_file() and (paragraphs := publish.caption_paragraphs(path.read_text())):
+            title = paragraphs[0].replace("\n", " ")
+            break
+    else:
+        title = human(fallback) if fallback else ""
+    if not title:
+        return set()
+    return {normalized_title(t) for t in (title, title[:100], publish.youtube_title(cfg, item_id, title))}
+
+
 def link(cfg, dry_run=False):
-    uploads = db.uploads(cfg)
-    linked = {u["item_id"] for u in uploads if u["platform"] == "youtube" and u["remote_id"]}
-    used = {u["remote_id"] for u in uploads if u["platform"] == "youtube" and u["remote_id"]}
+    uploads = {i: u["remote_id"] for account in upload_accounts(cfg).values() for i, u in account.items()}
+    used = set(uploads.values())
     posted_ids = posted(cfg)
-    pending = posted_ids - linked
+    pending = posted_ids - uploads.keys()
     source = features(cfg)
-    lookups = defaultdict(lambda: defaultdict(list))
-    for item_id in posted_ids:
-        title = normalized_title(source.get(item_id, {}).get("title"))
-        if title:
-            lookups[publish.yt_account(cfg, item_id)][title].append(item_id)
+    lookups = defaultdict(dict)
+    for item_id in pending:
+        titles = caption_titles(cfg, item_id, source.get(item_id, {}).get("title"))
+        if titles:
+            lookups[publish.yt_account(cfg, item_id)][item_id] = titles
     matches = {}
-    for account, titles in lookups.items():
-        if not any(i in pending for ids in titles.values() for i in ids):
-            continue
+    for account, candidates in lookups.items():
         try:
             available = channel_titles(publish.youtube_client(cfg, account, interactive=False))
         except (Exception, SystemExit) as exc:
             print(f"{account}: could not list channel uploads ({api_error(exc)})", flush=True)
             continue
-        for title, ids in titles.items():
-            remotes = available.get(title, set())
-            if len(ids) == 1 and ids[0] in pending and len(remotes) == 1 and not remotes & used:
+        possible = {i: set().union(*(available.get(t, set()) for t in titles)) - used
+                    for i, titles in candidates.items()}
+        reverse = defaultdict(set)
+        for i, remotes in possible.items():
+            for remote in remotes:
+                reverse[remote].add(i)
+        for i, remotes in possible.items():
+            if len(remotes) == 1:
                 remote = next(iter(remotes))
-                matches[ids[0]] = remote
-                used.add(remote)
+                if len(reverse[remote]) == 1:
+                    matches[i] = remote
+                    used.add(remote)
+    if matches and not dry_run:
+        with publication.locked(cfg) as log:
+            current = {i: u["remote_id"] for account in upload_accounts(cfg).values() for i, u in account.items()}
+            taken = set(current.values())
+            for item_id, remote in list(matches.items()):
+                if item_id in current or remote in taken:
+                    del matches[item_id]
+                    continue
+                publication.record(cfg, log, item_id, "youtube", {"id": remote, "url": f"https://youtu.be/{remote}"})
+                db.set_status(cfg, item_id, "posted")
+                taken.add(remote)
     for item_id in sorted(pending):
         remote = matches.get(item_id)
         print(f"{item_id}: {'would link' if dry_run else 'match'} {remote}" if remote else f"{item_id}: no unique match")
-    if matches and not dry_run:
-        path = cfg["work_dir"] / "published.json"
-        log = read_json(path) if path.exists() else {}
-        for item_id, remote in matches.items():
-            entry = log.setdefault(item_id, {})
-            if not entry.get("youtube", {}).get("id"):
-                entry["youtube"] = {"id": remote, "url": f"https://youtu.be/{remote}", "at": db.now()}
-        write_json(path, log)
-        db.import_existing(cfg)
     return matches
