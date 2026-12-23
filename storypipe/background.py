@@ -26,6 +26,9 @@ def footage_files(cfg, pool="default"):
     if pool not in cfg["footage"]:
         raise SystemExit(f"no footage pool '{pool}'; pools in config.yaml: {', '.join(cfg['footage'])}")
     files = collect(cfg["footage"][pool], VIDEO_EXTS)
+    if pool == "gta6" and "projects_dir" in cfg:
+        from storypipe.projects import load_all
+        files = list(dict.fromkeys([*files, *(p.video for p in load_all(cfg))]))
     if not files:
         raise SystemExit(f"no footage in pool '{pool}'; check 'footage' in config.yaml")
     return files

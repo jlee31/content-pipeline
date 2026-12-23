@@ -85,3 +85,10 @@ secrets/
 
 # pytest temp dirs created when TMPDIR points at the repo
 pytest-of-*/
+
+# Keep project metadata, flags and drafts in Git.
+content/gta/projects/*/*.mov
+content/gta/projects/*/*.mp4
+content/gta/projects/*/*.mkv
+content/gta/projects/*/scan/
+content/gta/projects/*/cuts/

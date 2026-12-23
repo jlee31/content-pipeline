@@ -5,6 +5,8 @@
   make <reddit-url> | make --text story.md | make <id>   -> every stage
   batch                                      -> make every script in content/reddit/scripts/ not rendered yet
 
+  project new <recording> [--name N] | list | migrate [--dry-run]
+  project rename <slug> <name> | archive <slug> | unarchive <slug>
   scan [file|folder] [--force]               -> find good moments + dead seconds in recordings
   find <recording> --notes "..." [--force]   -> find stretches that match a description
   peek <file> <start> <end>                  -> frame sheet of one stretch (to fine-tune a clip)
@@ -41,7 +43,7 @@ import time
 from pathlib import Path
 
 from storypipe import background, captions, card, clean, config, ingest, meme, render, scan, voice
-from storypipe import agent, db, fetch, grade, leet, llm, palmier, publish, schedule, stats, winners
+from storypipe import projects, agent, db, fetch, grade, leet, llm, palmier, publish, schedule, stats, winners
 
 STAGES = {
     "script": clean.run,
@@ -65,7 +67,7 @@ def resolve(cfg, source, text):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "find", "peek", "sound", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
+    p.add_argument("command", choices=["project", "add", "make", "batch", *STAGES, "scan", "find", "peek", "sound", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
                                        "fetch", "auto", "automemes", "finish-memes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "winners", "usage", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
@@ -94,6 +96,29 @@ def main(argv=None):
     p.add_argument("--days", type=float, default=7, help="usage: lookback in days")
     args = p.parse_args(argv)
     cfg = config.load()
+    if args.command == "project":
+        action = args.source
+        values = args.times
+        if args.dry_run and action != "migrate":
+            p.error("--dry-run is for project migrate")
+        if action == "list" and not values:
+            for item in projects.load_all(cfg):
+                print(item.slug, item.status, item.name, item.recording, sep="\t")
+            return
+        if action == "migrate" and not values:
+            items = projects.migrate(cfg, dry_run=args.dry_run)
+            if not args.dry_run:
+                print(f"Migrated {len(items)} projects")
+            return
+        if action == "new" and len(values) == 1:
+            item = projects.create(cfg, Path(values[0]), args.name)
+        elif action == "rename" and len(values) == 2:
+            item = projects.rename(cfg, *values)
+        elif action in ("archive", "unarchive") and len(values) == 1:
+            item = projects.set_status(cfg, values[0], "active" if action == "unarchive" else "archived")
+        else:
+            p.error("project new <recording> [--name N] | list | migrate [--dry-run] | rename <slug> <name> | archive <slug> | unarchive <slug>")
+        return print(f"{item.name} ({item.status}) · {item.slug}")
     # Utilities and stats handle their own state. In particular, stats reports must stay read-only.
     if args.command == "sound":
         from storypipe import sound
@@ -245,7 +270,7 @@ def main(argv=None):
         if not args.source or len(args.times) != 2:
             p.error("peek <file> <start> <end>")
         a, b = (meme.seconds(t) for t in args.times)
-        dest = cfg["work_dir"] / "scan" / "peek" / f"{Path(args.source).stem}_{scan.stamp(a)}-{scan.stamp(b)}.jpg"
+        dest = projects.sheets_dir(cfg, args.source) / "peek" / f"{Path(args.source).stem}_{scan.stamp(a)}-{scan.stamp(b)}.jpg"
         return print(scan.contact_sheet(args.source, a, b, dest))
     if not args.source and not args.text:
         p.error("give a reddit URL, a story id, or --text FILE")
