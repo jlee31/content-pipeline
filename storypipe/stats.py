@@ -5,7 +5,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from statistics import mean
 
-from storypipe import db, ingest, meme, publication, publish, voice
+from storypipe import db, ingest, meme, projects, publication, publish, voice
 from storypipe.clean import human
 from storypipe.config import archived_caption, posted
 
@@ -188,7 +188,7 @@ def features(cfg):
                                  voice=voice.resolve_voice(cfg, story["voice"]), speed=story["speed"] or tts["playback"],
                                  bg=story["bg"] or "default", tts=story["tts"] or tts["backend"],
                                  part=story["part"], long=bool(story["length"]))
-    for path in cfg["memes_dir"].glob("*.md"):
+    for path in projects.meme_files(cfg):
         try:
             info = meme.parse(path)
         except (OSError, ValueError, SystemExit):

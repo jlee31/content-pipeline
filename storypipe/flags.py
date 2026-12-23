@@ -2,13 +2,14 @@
 {"t": seconds, "end": seconds or null, "note": "..."}. A flag with no end marks the payoff; one with an end is an
 exact range. automemes clips these first (or only, with --flags) and `cuts` cuts them too."""
 import json
-from pathlib import Path
+
+from storypipe import projects
 
 LEAD, TAIL = 20.0, 10.0  # a point flag becomes [t - LEAD, t + TAIL] for cuts / the first peek
 
 
 def path(cfg, video):
-    return cfg["work_dir"] / "flags" / f"{Path(video).stem}.json"
+    return projects.flags_file(cfg, video)
 
 
 def load(cfg, video):

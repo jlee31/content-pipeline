@@ -7,7 +7,7 @@ from tempfile import NamedTemporaryFile
 
 import numpy as np
 
-from storypipe import flags, llm, scan
+from storypipe import flags, llm, projects, scan
 from storypipe.config import ROOT, read_json, write_json
 
 GUIDE = ROOT / "docs/guides/SCORING.md"
@@ -46,7 +46,7 @@ def candidates(cfg, video, data, ranges=None):
             peak = start + int(np.argmax(motion[start:start + 120]))
             if all(abs(peak - other) > 6 for other in moments):
                 add(peak, peak - 6, peak + 6)
-    folder = scan.scan_path(cfg, video).with_suffix("")
+    folder = projects.sheets_dir(cfg, video)
     prior_windows = {m["peak"]: (m["start"], m["end"]) for m in data.get("rubric_reviews", [])}
     for m in moments.values():
         if not m.get("sheet") or not Path(m["sheet"]).is_file():

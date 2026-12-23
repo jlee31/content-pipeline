@@ -37,7 +37,7 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from storypipe import config, db, sound as sounds, trending
+from storypipe import config, db, projects, sound as sounds, trending
 from storypipe.background import pick_music, probe_duration
 from storypipe.clean import human
 from storypipe.config import ROOT, done
@@ -769,11 +769,11 @@ def is_draft(path):
 
 
 def batch(cfg):
-    files = sorted(f for f in cfg["memes_dir"].glob("*.md"))
+    files = projects.meme_files(cfg)
     todo = [f for f in files if not done(cfg, f.stem)]
     drafts = [f for f in todo if is_draft(f)]  # Storydesk / automemes --drafts-only: no caption written yet
     todo = [f for f in todo if f not in drafts]
-    print(f"memes: {len(todo)} new of {len(files)} in {cfg['memes_dir']}"
+    print(f"memes: {len(todo)} new of {len(files)} across all meme folders"
           + (f" ({len(drafts)} caption-less drafts skipped: finish them in Storydesk Memes)" if drafts else ""))
     results = []
     for i, f in enumerate(todo, 1):

@@ -154,4 +154,5 @@ def test_agent_prompts_and_fences_use_the_configured_layout():
     assert f"Edit({stories}/**)" in agent.DENIED and f"Edit({stories}/**)" in leet.DENIED
     assert f"Bash(rm {review}/:*)" in agent.ALLOWED
     assert f"{stories}/{{name}}" in agent.PROMPT and f"{scripts}/{{stem}}.md" in agent.PROMPT
-    assert f"{rel(CFG['memes_dir'])}/<short-name>.md" in agent.MEMES_PROMPT
+    prompt = agent.MEMES_PROMPT.format(video="r.mov", source="", memes_dir=rel(CFG["memes_dir"]))
+    assert f"{rel(CFG['memes_dir'])}/<short-name>.md" in prompt

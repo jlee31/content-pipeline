@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from storypipe import projects
 from storypipe.background import VIDEO_EXTS, collect, probe_duration
 from storypipe.config import read_json, write_json
 
@@ -26,11 +27,11 @@ FONT = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
 
 
 def scan_path(cfg, video):
-    return cfg["work_dir"] / "scan" / f"{Path(video).stem}.json"
+    return projects.scan_file(cfg, video)
 
 
 def signals_path(cfg, video):
-    p = cfg["work_dir"] / "scan" / f"{Path(video).stem}.npz"
+    p = projects.signals_file(cfg, video)
     p.parent.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -211,7 +212,7 @@ def scan(cfg, video, force=False):
     explain_moments(moments, components)
     pts, red = keyframe_red(video)
     tag_deaths(moments, pts, red, duration)
-    sheets = scan_path(cfg, video).with_suffix("")
+    sheets = projects.sheets_dir(cfg, video)
     for i, m in enumerate(moments, 1):
         m["sheet"] = str(contact_sheet(video, m["start"], m["end"], sheets / f"m{i:02d}_{stamp(m['start'])}.jpg"))
     data = {
@@ -301,7 +302,7 @@ def cuts(cfg, target=None, only_flags=False):
             from storypipe.clip_review import review
             data = review(cfg, f, scan(cfg, f))
             for i, m in enumerate(data["moments"], 1):
-                dest = cfg["cuts_dir"] / f.stem / f"m{i:02d}_{stamp(m['start'])}.mp4"
+                dest = projects.cuts_dir(cfg, f) / f"m{i:02d}_{stamp(m['start'])}.mp4"
                 if not dest.exists():
                     cut(f, m["start"], m["end"], dest)
             n = len(data["moments"])
@@ -309,10 +310,10 @@ def cuts(cfg, target=None, only_flags=False):
         for i, fl in enumerate(marked, 1):
             from storypipe.flag_window import resolve
             start, end = resolve(cfg, f, fl, duration)
-            dest = cfg["cuts_dir"] / f.stem / f"flag-{i:02d}_{stamp(start)}.mp4"
+            dest = projects.cuts_dir(cfg, f) / f"flag-{i:02d}_{stamp(start)}.mp4"
             if not dest.exists():
                 cut(f, start, end, dest)
-        print(f"cuts: {n} moments + {len(marked)} flags -> {cfg['cuts_dir'] / f.stem}/")
+        print(f"cuts: {n} moments + {len(marked)} flags -> {projects.cuts_dir(cfg, f)}/")
 
 
 def drive_windows(motion, dead, length, n, min_gap=30):
@@ -353,15 +354,15 @@ def drives(cfg, target=None, length=60, n=12):
         dead = np.zeros(len(sig["motion"]), bool)
         dead[[i for i in data["dead"] if i < len(dead)]] = True
         wins = drive_windows(sig["motion"], dead, int(length), int(n))
-        sheets = scan_path(cfg, f).with_suffix("") / "drives"
+        sheets = projects.sheets_dir(cfg, f) / "drives"
         for i, w in enumerate(wins, 1):
             name = f"d{i:02d}_{stamp(w['start'])}"
             w["sheet"] = str(contact_sheet(f, w["start"], w["end"], sheets / f"{name}.jpg", n=12))
-            dest = cfg["cuts_dir"] / f.stem / "drives" / f"{name}.mp4"
+            dest = projects.cuts_dir(cfg, f) / "drives" / f"{name}.mp4"
             if not dest.exists():
                 cut(f, w["start"], w["end"], dest)
             w["clip"] = str(dest)
             print(f"  {name}  {stamp(w['start'])}-{stamp(w['end'])}  motion {w['motion']}", flush=True)
         data["drives"] = wins
         write_json(scan_path(cfg, f), data)
-        print(f"drives: {len(wins)} x {length}s -> {cfg['cuts_dir'] / f.stem / 'drives'}/")
+        print(f"drives: {len(wins)} x {length}s -> {projects.cuts_dir(cfg, f) / 'drives'}/")

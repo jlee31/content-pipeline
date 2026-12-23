@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from storypipe import fetch, llm, trending, usage
+from storypipe import fetch, llm, projects, trending, usage
 from storypipe.config import ROOT, read_json, write_json
 
 # Headless runs can't answer permission prompts, so the agent gets exactly the tools the workflow needs.
@@ -45,14 +45,14 @@ MEMES_PROMPT = """Do AGENTS.md's "GTA 6 clips" workflow, steps 2-5, for ONE reco
 1. Read every sheet you were pointed to (flags have none yet: peek them). Keep only moments with a clear payoff (crash, ragdoll, explosion, near miss, police chaos,
    NPC doing something dumb, stunt landing). Skip plain driving, menus and loading screens.
 2. Tighten each keeper with `.venv/bin/python -m storypipe peek "{video}" <start> <end>` and read the sheet.
-3. Read docs/guides/CAPTIONS.md. Write content/gta/memes/<short-name>.md per AGENTS.md. Set format: to the one format the frames support. The on-screen caption does not describe what happened. Drop the clip when none fits. 8-20 seconds, at most 2 beats. Don't overwrite
-   an existing content/gta/memes/ file; pick another name. Several formats on one moment are fine (own files).
+3. Read docs/guides/CAPTIONS.md. Write {memes_dir}/<short-name>.md per AGENTS.md. Set format: to the one format the frames support. The on-screen caption does not describe what happened. Drop the clip when none fits. 8-20 seconds, at most 2 beats. Don't overwrite
+   an existing file. Pick a name unused across legacy and project meme folders. Several formats on one moment are fine (own files).
 4. Render them: `.venv/bin/python -m storypipe memes`
 Never edit content/reddit/stories/, content/reddit/scripts/ or config.yaml.
 
 End your reply with one line per meme: `RESULT: <name> <seconds>s`, or `SKIPPED: <reason>` if nothing is worth it."""
 
-SCANNED = "It is already scanned: work/scan/{stem}.json lists its moments, and each has a frame sheet in work/scan/{stem}/."
+SCANNED = "It is already scanned: {scan_file} lists its moments, and each has a frame sheet in {sheets}/."
 FLAGGED = """The user watched it and flagged these moments by hand. They are the best picks: do them FIRST and make at least
 one meme per flag unless a peek shows nothing usable there (say why in a SKIPPED line). Peek each flag before
 writing it: a point flag gives the general area (inspect at least 60s before and 45s after, then zoom in); a range is the
@@ -204,11 +204,8 @@ def unfinished_drafts(cfg, video=None):
     """Caption-less meme files. With a recording, only drafts cut from that file."""
     from storypipe.meme import is_draft
 
-    folder = Path(cfg["memes_dir"])
-    if not folder.is_dir():
-        return []
     found = []
-    for path in folder.glob("*.md"):
+    for path in projects.meme_files(cfg):
         if not is_draft(path):
             continue
         fields = _header_fields(path.read_text())
@@ -219,8 +216,7 @@ def unfinished_drafts(cfg, video=None):
 
 
 def _moment_note(cfg, clip, start):
-    stem = Path(clip).stem
-    scan_file = cfg["work_dir"] / "scan" / f"{stem}.json"
+    scan_file = projects.scan_file(cfg, ROOT / clip)
     data = read_json(scan_file) if scan_file.is_file() else {}
     moment = moment_for(start, data.get("moments") or [])
     if moment is None:
@@ -384,7 +380,7 @@ def memes(cfg, video, use=None, only_flags=False, *, drafts_only=False, min_scor
     from storypipe import flags as flagmod
     trending.remind_if_stale()
     video = Path(video)
-    scan_file = cfg["work_dir"] / "scan" / f"{video.stem}.json"
+    scan_file = projects.scan_file(cfg, video)
     scanned = scan_file.exists()
     marked = flagmod.load(cfg, video)
     if only_flags and not marked:
@@ -402,7 +398,13 @@ def memes(cfg, video, use=None, only_flags=False, *, drafts_only=False, min_scor
         return results
     if mode != "legacy":
         raise SystemExit(f"Unknown automemes mode: {mode}")
-    parts = [SCANNED.format(stem=video.stem)] if scanned and not only_flags else []
+
+    def relative(path):
+        return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+
+    parts = []
+    if scanned and not only_flags:
+        parts.append(SCANNED.format(scan_file=relative(scan_file), sheets=relative(projects.sheets_dir(cfg, video))))
     context = trending.manual_context() if not drafts_only else None
     if context:
         parts.append(TRENDING.format(context=context))
@@ -415,7 +417,9 @@ def memes(cfg, video, use=None, only_flags=False, *, drafts_only=False, min_scor
     log.parent.mkdir(parents=True, exist_ok=True)
     shown = log.relative_to(ROOT) if log.is_relative_to(ROOT) else log
     source = "\n".join(parts)
-    prompt = MEMES_PROMPT.format(video=rel, source=source)
+    folder = projects.memes_dir(cfg, video)
+    memes_dir = relative(folder)
+    prompt = MEMES_PROMPT.format(video=rel, source=source, memes_dir=memes_dir)
     deny = ["Edit(content/reddit/scripts/**)"]
     if drafts_only:
         prompt = f"""Scout ONE recording: {rel}
@@ -423,8 +427,8 @@ def memes(cfg, video, use=None, only_flags=False, *, drafts_only=False, min_scor
 Confirm the payoff using the frame sheets and storypipe peek. Save each automatic draft at its reviewed
 30-second initial range. For point flags locate the event in the surrounding footage before setting the 30-second range.
 Keep explicit hand-selected ranges. Leave final trimming to the editor.
-Save the selected ranges as new content/gta/memes/<name>.md drafts with clip, start, end, score, and an empty caption field.
-Leave captions, effects, and rendering for Storydesk. Never overwrite drafts or modify output/review/.
+Save the selected ranges as new {memes_dir}/<name>.md drafts with clip, start, end, score, and an empty caption field.
+Leave captions, effects, and rendering for Storydesk. Use names unused across all project and legacy meme folders. Never overwrite drafts or modify output/review/.
 Report RESULT: <name> <seconds>s for each draft or SKIPPED: <reason>."""
         deny += ["Edit(output/review/**)", *(
             f"Bash(.venv/bin/python -m storypipe {command}:*)"
@@ -482,7 +486,7 @@ Report RESULT: <name> <seconds>s for each draft or SKIPPED: <reason>."""
     finally:
         usage.record(cfg, "automemes-legacy", *llm.choice(cfg, "automemes", use), counts, time.monotonic() - started)
     results = list(dict.fromkeys(parse_results(reply))) if cli == "codex" else parse_results(reply)
-    stamp_scores(cfg.get("memes_dir"), video, scored_moments)
+    stamp_scores(folder, video, scored_moments)
     for kind, rest in results:
         print(f"  {kind}: {rest}", flush=True)
     if not results:
@@ -497,7 +501,7 @@ def revise_meme(cfg, source, notes, draft=None, use=None):
     if not source or not notes or not notes.strip():
         raise SystemExit("meme-revise needs a meme draft and revision notes")
     path = (ROOT / source).resolve()
-    if path.parent != cfg["memes_dir"].resolve() or path.suffix != ".md" or not path.is_file():
+    if not path.is_file() or path not in projects.meme_files(cfg):
         raise SystemExit("meme-revise needs an existing meme draft")
     original = path.read_bytes()
     current = original.decode() if draft is None else draft

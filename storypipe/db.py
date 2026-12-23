@@ -9,7 +9,7 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from storypipe import publication
+from storypipe import projects, publication
 
 STATUSES = ["draft", "rendered", "approved", "scheduled", "posted", "rejected", "failed"]
 
@@ -168,7 +168,7 @@ def _file_changes(cfg, con):
             notices.append(f"missing {review_dir / (item_id + '.mp4')} ({status} in SQLite)")
         if file_status != status:
             kind = "leet" if item_id.startswith("leet-") else (
-                "meme" if (Path(cfg["memes_dir"]) / f"{item_id}.md").exists() else "story")
+                "meme" if projects.meme_path(cfg, item_id) is not None else "story")
             states.append((item_id, kind, file_status))
             notices.append(f"{item_id}: SQLite status updated from {status or 'missing'} to {file_status}")
 

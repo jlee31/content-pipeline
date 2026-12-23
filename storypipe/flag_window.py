@@ -4,12 +4,14 @@ import math
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from storypipe import flags, llm, scan
+from storypipe import flags, llm, projects, scan
 from storypipe.config import ROOT, read_json, write_json
 
 
 def cache_path(cfg, video, t):
-    return cfg["work_dir"] / "flag-windows" / Path(video).stem / f"{t}.json"
+    folder = (projects.sheets_dir(cfg, video) / "flag-windows" if projects.of_video(cfg, video)
+              else cfg["work_dir"] / "flag-windows" / Path(video).stem)
+    return folder / f"{t}.json"
 
 
 def save(cfg, video, flag, start, duration):

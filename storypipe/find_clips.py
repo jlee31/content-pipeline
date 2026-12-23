@@ -9,7 +9,7 @@ import math
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from storypipe import flags, llm, scan
+from storypipe import flags, llm, projects, scan
 from storypipe.background import probe_duration
 from storypipe.config import ROOT, read_json, write_json
 
@@ -86,7 +86,7 @@ def merge_matches(matches, gap=20):
 
 
 def result_path(cfg, video):
-    return cfg["work_dir"] / "find" / f"{Path(video).stem}.json"
+    return projects.find_file(cfg, video)
 
 
 def saved(cfg, video, query):
@@ -130,7 +130,7 @@ def _ask(cfg, prompt, use):
 
 
 def _overview(cfg, video, query, batch, use):
-    folder = cfg["work_dir"] / "find" / Path(video).stem
+    folder = result_path(cfg, video).with_suffix("")
     lines = []
     for start, end in batch:
         sheet = _sheet(video, start, end, folder / f"{int(start)}-{int(end)}.jpg", 8)
@@ -155,7 +155,7 @@ Return [] when none of these sheets match. Do not invent events that are not vis
 def _refine(cfg, video, query, match, use):
     if match["end"] - match["start"] <= 15:
         return match
-    folder = cfg["work_dir"] / "find" / Path(video).stem
+    folder = result_path(cfg, video).with_suffix("")
     n = min(32, max(8, int((match["end"] - match["start"]) / 8)))
     sheet = _sheet(video, match["start"], match["end"],
                    folder / f"tight-{int(match['start'])}-{int(match['end'])}.jpg", n)
@@ -176,7 +176,7 @@ Times must fall inside {match['start']:.0f} to {match['end']:.0f}."""
 
 def _store(cfg, video, query, matches, duration):
     video = Path(video)
-    folder = cfg["work_dir"] / "find" / video.stem
+    folder = result_path(cfg, video).with_suffix("")
     folder.mkdir(parents=True, exist_ok=True)
     stored = []
     for m in matches:

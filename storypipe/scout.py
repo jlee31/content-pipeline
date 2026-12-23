@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from storypipe import clip_review, flag_window, flags, llm, meme, scan, stats, trending
+from storypipe import clip_review, flag_window, flags, llm, meme, projects, scan, stats, trending
 from storypipe.background import probe_duration
 from storypipe.config import ROOT, posted
 
@@ -53,22 +53,23 @@ def draft_name(video, peak):
     return f"{stem}-{int(peak)}"
 
 
-def free_path(cfg, name):
-    folder = cfg["memes_dir"]
+def free_path(cfg, name, video=None):
+    folder = projects.memes_dir(cfg, video) if video is not None else cfg["memes_dir"]
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{name}.md"
     i = 2
     taken = posted(cfg) if "posted_file" in cfg else set()
     if "review_dir" in cfg:
         taken.update(p.stem for p in cfg["review_dir"].glob("*") if p.suffix in (".mp4", ".jpg", ".txt"))
-    while path.exists() or path.stem in taken:
+    taken.update(p.stem for p in projects.meme_files(cfg))
+    while path.stem in taken:
         path = folder / f"{name}-{i}.md"
         i += 1
     return path
 
 
 def covered(cfg, video, start, end):
-    for path in cfg["memes_dir"].glob("*.md"):
+    for path in projects.meme_files(cfg):
         try:
             entry = meme.parse(path)
         except (OSError, ValueError, SystemExit):
@@ -108,7 +109,9 @@ def parse_json(text):
 
 
 def sheet(cfg, video, peak, label, lo, hi, n):
-    path = cfg["work_dir"] / "scout" / video.stem / f"{peak}-{label}.jpg"
+    folder = (projects.sheets_dir(cfg, video) / "scout" if projects.of_video(cfg, video)
+              else cfg["work_dir"] / "scout" / video.stem)
+    path = folder / f"{peak}-{label}.jpg"
     scan.contact_sheet(video, lo, hi, path, n=n)
     return path
 
@@ -250,7 +253,7 @@ def finish(cfg, video, keeper, use=None, *, draft=False, sound_files=None, top_e
         beats = [(b["at"], b["text"]) for b in cut.get("beats", [])]
         results = []
         for caption in lines:
-            path = free_path(cfg, draft_name(video, peak))
+            path = free_path(cfg, draft_name(video, peak), video)
             write_meme(path, video, start, end, caption, beats, cut)
             try:
                 duration = end-start if draft else meme.run(cfg, path)

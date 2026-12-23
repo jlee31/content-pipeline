@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import requests
 
-from storypipe import db, publication, tunnel
+from storypipe import db, projects, publication, tunnel
 from storypipe.config import ROOT, mark_posted, read_json, write_json
 
 DEFAULTS = {
@@ -84,10 +84,10 @@ ACCOUNTS = ("stories", "gta", "lc")
 
 
 def yt_account(cfg, item_id):
-    """Which YouTube account an id posts to: leet-* -> lc, a content/gta/memes/<id>.md clip -> gta, else stories."""
+    """Which YouTube account an id posts to: leet-* -> lc, a gameplay clip -> gta, else stories."""
     if item_id.startswith("leet-"):
         return "lc"
-    return "gta" if (cfg["memes_dir"] / f"{item_id}.md").exists() else "stories"
+    return "gta" if projects.meme_path(cfg, item_id) is not None else "stories"
 
 
 def yt_secret():
