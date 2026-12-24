@@ -91,6 +91,7 @@ def main(argv=None):
     p.add_argument("--force", action="store_true", help="scan: rescan files already scanned | youtube-auth: sign in again even if logged in")
     p.add_argument("--yt", action="store_true", help="upload: YouTube only")
     p.add_argument("--keep-review-until-both", action="store_true", help="upload: keep the review files until every platform succeeds")
+    p.add_argument("--stats", action="store_true", help="tiktok-auth: also ask for video stats (the app needs video.list)")
     p.add_argument("--tt", action="store_true", help="upload: TikTok only")
     p.add_argument("--ig", action="store_true", help="upload: Instagram (public, not in the default; must be asked for)")
     p.add_argument("--notes", help="leet or meme-revise: instructions for the agent")
@@ -269,7 +270,7 @@ def main(argv=None):
             return print("schedule: nothing rendered and waiting")
         return print("\n".join(f"  scheduled  {i}  {at}" for i, at in scheduled))
     if args.command == "tiktok-auth":
-        return publish.tiktok_auth(cfg)
+        return publish.tiktok_auth(cfg, stats=args.stats)
     if args.command == "instagram-status":  # for storydesk: {status, message}
         return print(json.dumps(publish.instagram_account_status(cfg)))
     if args.command == "scan":
