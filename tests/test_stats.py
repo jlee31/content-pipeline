@@ -424,3 +424,66 @@ def test_version_2_database_from_the_stats_branch_migrates(tmp_path):
         INSERT INTO retention VALUES ('clip', 'youtube', 'latest', 0.5, 0.8);""")
     db.connect(cfg).close()
     check_migrated(cfg)
+
+
+def scheduled_pulls(cfg, monkeypatch, results=None):
+    """Replace the network pulls; returns the list of platforms pulled. results: platform -> success."""
+    calls = []
+    for name in stats.PLATFORMS:
+        monkeypatch.setattr(stats, f"pull_{name}", lambda c, stamp, times, name=name: (
+            calls.append(name), (results or {}).get(name, True))[1])
+    return calls
+
+
+def test_scheduled_pull_runs_when_a_mark_passes_and_otherwise_daily(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "instagram", {"id": "ig1", "at": "2026-12-20T12:00:00Z"})
+    calls = scheduled_pulls(cfg, monkeypatch)
+
+    def run(day, hour, minute=7):
+        calls.clear()
+        assert stats.pull(cfg, datetime(2026, 12, day, hour, minute, tzinfo=timezone.utc), if_due=True)
+        return list(calls)
+
+    assert run(20, 20) == ["youtube", "instagram", "tiktok"]  # never pulled
+    assert run(20, 21) == []
+    assert run(21, 11) == []  # 23h old, last pull 15h ago
+    assert run(21, 12) == ["instagram"]  # the 24h mark passed; the others are still fresh
+    assert run(21, 13) == []  # still due (the fake stored nothing) but already tried
+    assert run(21, 16) == ["youtube", "tiktok"]  # 20h since their last pull
+
+
+def test_scheduled_pull_retries_failures_with_backoff(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    results = {"tiktok": False}
+    calls = scheduled_pulls(cfg, monkeypatch, results)
+    tried = []
+    for hour in range(16):
+        calls.clear()
+        # the job starts a few seconds earlier each hour, as launchd's can
+        stats.pull(cfg, datetime(2026, 12, 20, hour, 7, 30 - hour, tzinfo=timezone.utc), if_due=True)
+        tried += [hour] if "tiktok" in calls else []
+    assert tried == [0, 1, 3, 7, 15]
+    results["tiktok"] = True
+    stats.pull(cfg, datetime(2026, 12, 20, 16, tzinfo=timezone.utc))
+    assert stats.read_pull_log(cfg)["tiktok"]["failures"] == 0
+
+
+def test_scheduled_pull_stores_the_24h_snapshot_within_the_hour(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "instagram", {"id": "ig1", "at": "2026-12-20T12:00:00Z"})
+    monkeypatch.setattr(publish, "instagram_creds", lambda: ("token", "user"))
+    monkeypatch.setattr(stats, "instagram_insights", lambda media_id, token: {"views": 50, "privacy": "public"})
+    for day, hour in [(20, 13), *[(21, h) for h in range(8, 16)]]:
+        cli_when = datetime(2026, 12, day, hour, 7, tzinfo=timezone.utc)
+        stats.pull(cfg, cli_when, if_due=True)
+    row = stats.report(cfg, cli_when)["rows"][0]
+    assert 24 <= row["snapshots"]["24h"]["age_hours"] < 25
+    assert stats.due(cfg, cli_when) == []
+
+
+def test_cli_passes_if_due(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(stats, "pull", lambda cfg, **kwargs: seen.update(kwargs) or True)
+    cli.main(["stats", "pull", "--if-due"])
+    assert seen == {"platform": None, "if_due": True}

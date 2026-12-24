@@ -29,7 +29,7 @@
   schedule                                   -> give every rendered story a spaced YouTube publishAt slot,
                                                 capped at publish.daily_cap/day; TikTok stays manual
   status                                     -> counts per status + the queue, with file state warnings
-  stats [--json] | stats pull [--platform youtube|instagram|tiktok] | stats due [--json]
+  stats [--json] | stats pull [--platform youtube|instagram|tiktok] [--if-due] | stats due [--json]
   stats enter --item ID --platform instagram|tiktok|youtube --views N ...
   stats import <csv> | stats link [--dry-run] [--platform ...] [--item ID --remote ID]
 
@@ -113,6 +113,7 @@ def main(argv=None):
     p.add_argument("--llm", help="auto/automemes/leet: claude | codex | openrouter | <provider>:<model> (default: config.yaml agents:)")
     p.add_argument("--json", action="store_true", help="stats: print the report as JSON")
     p.add_argument("--dry-run", action="store_true", help="stats link / snapshots backfill: preview only")
+    p.add_argument("--if-due", action="store_true", help="stats pull: only platforms with a new snapshot due or an old pull")
     p.add_argument("--item", help="stats enter/link: pipeline item id")
     p.add_argument("--remote", help="stats link: platform video or media id")
     p.add_argument("--public-at", help="stats enter/link: ISO 8601 time the video became public")
@@ -158,8 +159,8 @@ def main(argv=None):
         platform = args.platforms[0] if args.platforms else None
         if args.source == "pull":
             if args.times:
-                p.error("stats pull [--platform youtube|instagram|tiktok]")
-            if not stats.pull(cfg, platform=platform):
+                p.error("stats pull [--platform youtube|instagram|tiktok] [--if-due]")
+            if not stats.pull(cfg, platform=platform, if_due=args.if_due):
                 raise SystemExit(1)
             return
         if args.source == "due":
