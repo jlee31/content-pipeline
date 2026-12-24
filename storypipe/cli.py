@@ -30,6 +30,7 @@
                                                 capped at publish.daily_cap/day; TikTok stays manual
   status                                     -> counts per status + the queue, with file state warnings
   stats [--json] | stats pull [--platform youtube|instagram|tiktok] [--if-due] | stats due [--json]
+  stats schedule [status|off]                -> pull due stats every hour in the background (macOS)
   stats enter --item ID --platform instagram|tiktok|youtube --views N ...
   stats import <csv> | stats link [--dry-run] [--platform ...] [--item ID --remote ID]
 
@@ -50,7 +51,7 @@ from pathlib import Path
 
 from storypipe import background, captions, card, clean, config, ingest, meme, render, scan, voice
 from storypipe import (agent, db, fetch, grade, handpost, leet, llm, palmier, publish, schedule, snapshots, stats,
-                       winners)
+                       stats_schedule, winners)
 
 STAGES = {
     "script": clean.run,
@@ -152,8 +153,8 @@ def main(argv=None):
     if args.command == "status":
         return print(db.report(cfg))
     if args.command == "stats":
-        if args.source not in (None, "pull", "link", "due", "enter", "import"):
-            p.error("stats [--json] | stats pull | stats due | stats enter | stats import <csv> | stats link")
+        if args.source not in (None, "pull", "link", "due", "enter", "import", "schedule"):
+            p.error("stats [--json] | stats pull | stats schedule | stats due | stats enter | stats import <csv> | stats link")
         if len(args.platforms or []) > 1:
             p.error("stats takes one --platform")
         platform = args.platforms[0] if args.platforms else None
@@ -163,6 +164,10 @@ def main(argv=None):
             if not stats.pull(cfg, platform=platform, if_due=args.if_due):
                 raise SystemExit(1)
             return
+        if args.source == "schedule":
+            if len(args.times) > 1:
+                p.error("stats schedule [status|off]")
+            return stats_schedule.run(args.times[0] if args.times else None)
         if args.source == "due":
             rows = stats.due(cfg)
             if args.json:
@@ -194,7 +199,7 @@ def main(argv=None):
             stats.link(cfg, args.dry_run, platform, args.item, args.remote, args.url, args.public_at)
             return
         if args.times:
-            p.error("stats [--json] | stats pull | stats due | stats enter | stats import <csv> | stats link")
+            p.error("stats [--json] | stats pull | stats schedule | stats due | stats enter | stats import <csv> | stats link")
         report = stats.report(cfg)
         if args.json:
             return print(json.dumps(report))

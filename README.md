@@ -187,6 +187,16 @@ Open **Stats** in Storydesk to sort posts by views and compare public YouTube vi
 
 Each video × platform keeps a latest pull plus write-once snapshots at 24h, 72h and 7d. Age is measured from the actual public time, not the upload clock. Private YouTube videos are stored with `privacy = private` and do not start that clock. TikTok `SELF_ONLY` posts likewise wait until you record `public_at` after flipping them public. PR #41's publish snapshots are not on `main`; until that lands, public time comes from YouTube `publishedAt` when the video is public, Instagram upload receipts, and any `public_at` you record.
 
+To take those snapshots on time while Storydesk is closed, turn on the hourly background pull (macOS):
+
+```sh
+.venv/bin/python -m storypipe stats schedule          # turn on
+.venv/bin/python -m storypipe stats schedule status   # is it on, plus the last log lines
+.venv/bin/python -m storypipe stats schedule off
+```
+
+It checks every hour and contacts a platform only when a post has passed 24h, 72h or 7d, or its last pull is 20 hours old. A failed pull is tried again after 1, 2, 4 hours and so on. If the Mac is asleep, the check runs when it wakes; if it is off or logged out, it runs at the next login. It reads the checkout you ran the command from, so run it from the one Storydesk uses, and run it again if you move the folder. Log: `~/Library/Logs/storypipe-stats.log`.
+
 ```sh
 .venv/bin/python -m storypipe stats pull
 .venv/bin/python -m storypipe stats

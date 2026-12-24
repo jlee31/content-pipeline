@@ -242,6 +242,9 @@ Old flag presets and sound cues still carry over when their range is added to Me
   One-time setup per platform in README. Instagram needs `cloudflared` (`brew install cloudflared`) — it serves
   the mp4 over a temporary Cloudflare tunnel because Instagram pulls the video from a public URL. TikTok's
   `mode: direct` posts to the account at `publish.tiktok.privacy` (unaudited apps only allow `SELF_ONLY`).
+- `stats schedule [status|off]`: launchd job (macOS) that runs `stats pull --if-due` hourly, so 24h/72h/7d snapshots
+  are on time with Storydesk closed. `--if-due` skips platforms with nothing new to record; tries are kept in
+  `work/stats-pull.json`. One job per Mac: installing from another checkout replaces it
 - Tests: `.venv/bin/python -m pytest -q tests`
 
 ## Layout
