@@ -23,7 +23,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import requests
 
-from storypipe import db, projects, publication, tunnel
+from storypipe import db, publication, tunnel
 from storypipe.config import ROOT, mark_posted, read_json, write_json
 
 DEFAULTS = {
@@ -86,10 +86,14 @@ ACCOUNTS = ("stories", "gta", "lc")
 
 
 def yt_account(cfg, item_id):
-    """Which YouTube account an id posts to: leet-* -> lc, a gameplay clip -> gta, else stories."""
+    """Which YouTube account an id posts to: the one its upload recorded, else leet-* -> lc, a gameplay clip -> gta,
+    anything else -> stories."""
+    recorded = publication.read(cfg).get(item_id, {}).get("youtube", {}).get("account")
+    if recorded in ACCOUNTS:
+        return recorded
     if item_id.startswith("leet-"):
         return "lc"
-    return "gta" if projects.meme_path(cfg, item_id) is not None else "stories"
+    return "gta" if db.is_meme(cfg, item_id) else "stories"
 
 
 def yt_secret():
@@ -189,7 +193,8 @@ def youtube_analytics_client(cfg, account):
 def upload_youtube(cfg, item_id, publish_at=None):
     from googleapiclient.http import MediaFileUpload
 
-    yt = youtube_client(cfg, yt_account(cfg, item_id))
+    account = yt_account(cfg, item_id)
+    yt = youtube_client(cfg, account)
     meta, s = metadata(cfg, item_id), settings(cfg)["youtube"]
     status = {"privacyStatus": s["privacy"], "selfDeclaredMadeForKids": False}
     if publish_at:
@@ -210,7 +215,8 @@ def upload_youtube(cfg, item_id, publish_at=None):
             yt.thumbnails().set(videoId=vid, media_body=MediaFileUpload(str(thumb))).execute()
         except Exception as e:  # needs a verified phone on the channel; not worth failing the upload
             print(f"  youtube: thumbnail skipped ({str(e)[:80]})")
-    return {"id": vid, "url": f"https://youtu.be/{vid}", "privacy": status["privacyStatus"], "publish_at": publish_at}
+    return {"id": vid, "url": f"https://youtu.be/{vid}", "privacy": status["privacyStatus"], "publish_at": publish_at,
+            "account": account}
 
 
 # ---- TikTok ----------------------------------------------------------------------------------------------
