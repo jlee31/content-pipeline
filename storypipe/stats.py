@@ -929,7 +929,7 @@ def link_youtube(cfg, dry_run=False):
         titles = caption_titles(cfg, item_id, source.get(item_id, {}).get("title"))
         if titles:
             lookups[publish.yt_account(cfg, item_id)][item_id] = titles
-    matches = {}
+    matches, accounts = {}, {}
     for account, candidates in lookups.items():
         try:
             available = channel_titles(publish.youtube_client(cfg, account, interactive=False))
@@ -946,7 +946,7 @@ def link_youtube(cfg, dry_run=False):
             if len(remotes) == 1:
                 remote = next(iter(remotes))
                 if len(reverse[remote]) == 1:
-                    matches[i] = remote
+                    matches[i], accounts[i] = remote, account
                     used.add(remote)
     if matches and not dry_run:
         with publication.locked(cfg) as log:
@@ -957,7 +957,8 @@ def link_youtube(cfg, dry_run=False):
                     del matches[item_id]
                     continue
                 publication.record(cfg, log, item_id, "youtube",
-                                   {"id": remote, "url": f"https://youtu.be/{remote}", "method": "hand"})
+                                   {"id": remote, "url": f"https://youtu.be/{remote}", "method": "hand",
+                                    "account": accounts[item_id]})
                 db.set_status(cfg, item_id, "posted")
                 taken.add(remote)
     for item_id in sorted(pending):

@@ -139,3 +139,11 @@ def test_clean_startup_works_while_another_job_holds_write_reservation(cfg):
     with sqlite3.connect(cfg["work_dir"] / "pipeline.db") as writer:
         writer.execute("BEGIN IMMEDIATE")
         assert db.import_existing(cfg) == []
+
+
+def test_import_knows_a_clip_by_its_render_folder(cfg):
+    """Its draft is gone; 'story' here would let `schedule` upload the clip to the stories channel."""
+    (cfg["review_dir"] / "clip.mp4").write_bytes(b"x")
+    (cfg["work_dir"] / "memes" / "clip").mkdir(parents=True)
+    db.import_existing(cfg)
+    assert {r["id"]: r["kind"] for r in db.items(cfg)}["clip"] == "meme"
