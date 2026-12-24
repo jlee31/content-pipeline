@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS items (
     error TEXT, created TEXT NOT NULL, updated TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS uploads (
     item_id TEXT NOT NULL, platform TEXT NOT NULL, remote_id TEXT, url TEXT, privacy TEXT, at TEXT,
+    method TEXT, posted_by TEXT, public_at TEXT,
     PRIMARY KEY (item_id, platform));
 CREATE TABLE IF NOT EXISTS stats (
     item_id TEXT NOT NULL, day TEXT NOT NULL, views INTEGER, avg_view_seconds REAL, avg_view_pct REAL,
@@ -28,7 +29,7 @@ CREATE TABLE IF NOT EXISTS runs (
 CREATE TABLE IF NOT EXISTS retention (
     item_id TEXT, day TEXT, ratio REAL, watch REAL, PRIMARY KEY (item_id, day, ratio));
 """
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 STATS_COLUMNS = {
     "comments": "INTEGER", "privacy": "TEXT", "duration_s": "REAL", "pulled_at": "TEXT",
     "published_at": "TEXT", "youtube_title": "TEXT", "engaged_views": "INTEGER",
@@ -52,7 +53,9 @@ def connect(cfg):
                 if con.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
                     for statement in SCHEMA.strip().rstrip(";").split(";"):
                         con.execute(statement)
-                    for table, columns in (("stats", STATS_COLUMNS), ("uploads", {"publish_at": "TEXT"})):
+                    for table, columns in (("stats", STATS_COLUMNS),
+                                          ("uploads", {"publish_at": "TEXT", "method": "TEXT",
+                                                       "posted_by": "TEXT", "public_at": "TEXT"})):
                         existing = {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}
                         for name, kind in columns.items():
                             if name not in existing:
@@ -110,22 +113,30 @@ def items(cfg, status=None):
 
 
 def _store_upload(con, item_id, platform, fields, at):
+    remote_id, url, privacy, publish_at, method, posted_by, public_at = fields
     con.execute("""
-        INSERT INTO uploads (item_id, platform, remote_id, url, privacy, publish_at, at) VALUES (?,?,?,?,?,?,?)
+        INSERT INTO uploads (item_id, platform, remote_id, url, privacy, publish_at, at, method, posted_by, public_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT (item_id, platform) DO UPDATE SET remote_id=excluded.remote_id, url=excluded.url,
-            privacy=excluded.privacy, publish_at=excluded.publish_at, at=excluded.at
-        """, (item_id, platform, *fields, at))
+            privacy=excluded.privacy, publish_at=excluded.publish_at, at=excluded.at,
+            method=excluded.method, posted_by=excluded.posted_by, public_at=excluded.public_at
+        """, (item_id, platform, remote_id, url, privacy, publish_at, at, method, posted_by, public_at))
 
 
 def _upload_fields(result):
     return result.get("id") or result.get("publish_id"), result.get("url"), result.get("privacy"), result.get("publish_at")
 
 
+def _upload_store_fields(result):
+    return (*_upload_fields(result), result.get("method"), result.get("posted_by"),
+            result.get("public_at") or result.get("at"))
+
+
 def record_upload(cfg, item_id, platform, result):
     with closing(connect(cfg)) as con, con:
         stamp = now()
         con.execute("INSERT OR IGNORE INTO items (id, created, updated) VALUES (?, ?, ?)", (item_id, stamp, stamp))
-        _store_upload(con, item_id, platform, _upload_fields(result), result.get("at") or stamp)
+        _store_upload(con, item_id, platform, _upload_store_fields(result), result.get("at") or stamp)
 
 
 def uploads(cfg, item_id=None):
@@ -218,7 +229,8 @@ def import_existing(cfg):
             for item_id, platform, fields, at in uploads:
                 con.execute("INSERT OR IGNORE INTO items (id, created, updated) VALUES (?, ?, ?)",
                             (item_id, stamp, stamp))
-                _store_upload(con, item_id, platform, fields, at)
+                stored = fields if len(fields) == 7 else (*fields, None, None, at)
+                _store_upload(con, item_id, platform, stored, at)
     return notices
 
 
