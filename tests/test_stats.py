@@ -60,10 +60,14 @@ def test_pull_and_report_shorts_snapshots(tmp_path, monkeypatch):
     assert row["content_type"] == "SHORTS" and row["avg_view_pct"] == 75
     assert abs(row["kept_3s"] - 1) < 1e-6 and len(row["retention"]) == 2
     assert (row["hook"], row["words"], row["voice"], row["age_days"]) == ("The hook", 5, "am_michael", 5)
+    assert row["platform"] == "youtube" and row["views_24h"] == 100 and row["views_72h"] == 100
+    assert row["views_7d"] is None
     assert by_id["50"]["privacy"] == "gone"
     assert data["groups"]["kind"][0]["n"] == 1
     with db.connect(cfg) as con:
-        assert con.execute("SELECT COUNT(*) FROM stats").fetchone()[0] == 51
+        assert con.execute("SELECT COUNT(*) FROM stats WHERE snapshot='latest'").fetchone()[0] == 51
+        buckets = {r[0] for r in con.execute("SELECT snapshot FROM stats WHERE item_id='reddit'")}
+        assert buckets == {"latest", "24h", "72h"}
 
 
 def test_link_matches_unique_titles_only_and_dry_run_leaves_no_link(tmp_path, monkeypatch):
@@ -145,7 +149,8 @@ def test_analytics_access_error_and_empty_data_keep_counts_and_null_retention(tm
     fail_retention = True
     assert stats.pull(cfg)
     assert playback == ["video==forbidden,fresh"] * 2
-    forbidden, fresh = stats.report(cfg)["rows"]
+    by_id = {row["item_id"]: row for row in stats.report(cfg)["rows"]}
+    forbidden, fresh = by_id["forbidden"], by_id["fresh"]
     assert forbidden["analytics_status"] == "HTTP 403"
     assert fresh["analytics_status"] == "pending"
     for row in (forbidden, fresh):
@@ -208,3 +213,129 @@ def test_link_rechecks_upload_log_after_matching(tmp_path, monkeypatch):
 
     assert stats.link(cfg) == {}
     assert list(publication.read(cfg)) == ["other"]
+
+
+def test_youtube_pull_failure_prints_real_error(tmp_path, monkeypatch, capsys):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "youtube", {"id": "yt1"})
+
+    def boom(*_a, **_k):
+        raise RuntimeError("quota exceeded for videos.list")
+
+    monkeypatch.setattr(publish, "youtube_client", boom)
+    assert stats.pull(cfg) is False
+    assert "quota exceeded for videos.list" in capsys.readouterr().out
+
+
+def test_instagram_and_tiktok_posts_appear_in_report(tmp_path):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "instagram", {"id": "ig1", "at": "2026-12-20T10:00:00+00:00"})
+    db.record_upload(cfg, "clip", "tiktok", {"publish_id": "v_pub_1", "privacy": "SELF_ONLY",
+                                            "at": "2026-12-20T10:00:00+00:00"})
+    rows = {(row["item_id"], row["platform"]): row for row in stats.report(cfg)["rows"]}
+    assert ("clip", "instagram") in rows and ("clip", "tiktok") in rows
+    assert rows[("clip", "instagram")]["remote_id"] == "ig1"
+    assert rows[("clip", "tiktok")]["remote_id"] == "v_pub_1"
+
+
+def test_missing_instagram_credentials_do_not_invent_numbers(tmp_path, capsys):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "instagram", {"id": "ig1", "at": "2026-12-20T10:00:00+00:00"})
+    stats.pull(cfg, platform="instagram")
+    assert "IG_USER_ID" in capsys.readouterr().out
+    with db.connect(cfg) as con:
+        assert con.execute("SELECT COUNT(*) FROM stats").fetchone()[0] == 0
+
+
+def test_manual_and_csv_entry_write_platform_rows(tmp_path):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "instagram", {"id": "ig1", "at": "2026-12-20T00:00:00+00:00"})
+    db.record_upload(cfg, "clip", "tiktok", {"id": "tt1", "privacy": "public",
+                                            "public_at": "2026-12-20T00:00:00+00:00"})
+    when = datetime(2026, 12, 21, 6, tzinfo=timezone.utc)
+    stats.record_manual(cfg, "clip", "instagram", {"views": 40, "likes": 3, "reach": 30}, when)
+    csv_path = tmp_path / "tiktok.csv"
+    csv_path.write_text("item_id,platform,views,likes,comments,shares,saves,public_at\n"
+                        "clip,tiktok,90,8,2,1,4,2026-12-20T00:00:00+00:00\n")
+    stats.import_csv(cfg, csv_path, when)
+    with db.connect(cfg) as con:
+        rows = {(r["platform"], r["snapshot"]): dict(r) for r in con.execute("SELECT * FROM stats")}
+    assert rows[("instagram", "latest")]["views"] == 40
+    assert rows[("instagram", "latest")]["source"] == "manual"
+    assert rows[("instagram", "24h")]["views"] == 40
+    assert rows[("tiktok", "latest")]["views"] == 90
+    assert rows[("tiktok", "latest")]["source"] == "import"
+    report = {(r["item_id"], r["platform"]): r for r in stats.report(cfg, when)["rows"]}
+    assert report[("clip", "instagram")]["views"] == 40
+    assert report[("clip", "tiktok")]["views"] == 90
+
+
+def test_late_pull_fills_reached_age_buckets_with_actual_age(tmp_path):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "instagram", {"id": "ig1", "at": "2026-12-20T00:00:00+00:00"})
+    first = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)  # 84 hours later
+    stats.record_manual(cfg, "clip", "instagram", {"views": 12}, first)
+    with db.connect(cfg) as con:
+        rows = {r["snapshot"]: dict(r) for r in con.execute("SELECT * FROM stats WHERE platform='instagram'")}
+    assert set(rows) == {"latest", "24h", "72h"}
+    assert abs(rows["24h"]["age_hours"] - 84) < 1e-6
+    assert abs(rows["72h"]["age_hours"] - 84) < 1e-6
+    later = datetime(2026, 12, 27, 1, tzinfo=timezone.utc)  # 169 hours
+    stats.record_manual(cfg, "clip", "instagram", {"views": 20}, later)
+    with db.connect(cfg) as con:
+        rows = {r["snapshot"]: dict(r) for r in con.execute("SELECT * FROM stats WHERE platform='instagram'")}
+    assert rows["24h"]["views"] == 12
+    assert rows["7d"]["views"] == 20
+    assert abs(rows["7d"]["age_hours"] - 169) < 1e-6
+    due = stats.due(cfg, later)
+    assert due == []
+
+
+def test_due_view_lists_missing_buckets(tmp_path):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "instagram", {"id": "ig1", "at": "2026-12-20T00:00:00+00:00"})
+    when = datetime(2026, 12, 21, 12, tzinfo=timezone.utc)  # 36 hours
+    due = stats.due(cfg, when)
+    assert [(row["platform"], row["snapshot"], row["overdue"]) for row in due] == [("instagram", "24h", False)]
+    overdue = stats.due(cfg, datetime(2026, 12, 22, 12, tzinfo=timezone.utc))  # 60 hours
+    assert overdue[0]["snapshot"] == "24h" and overdue[0]["overdue"] is True
+
+
+def test_platform_keys_do_not_overwrite(tmp_path):
+    cfg = setup(tmp_path)
+    when = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    db.record_upload(cfg, "clip", "youtube", {"id": "yt1", "privacy": "public",
+                                             "at": "2026-12-20T00:00:00+00:00"})
+    db.record_upload(cfg, "clip", "instagram", {"id": "ig1", "at": "2026-12-20T00:00:00+00:00"})
+    stats.record_manual(cfg, "clip", "youtube", {"views": 5, "privacy": "public"}, when,
+                        public_at="2026-12-20T00:00:00+00:00")
+    stats.record_manual(cfg, "clip", "instagram", {"views": 50}, when)
+    with db.connect(cfg) as con:
+        views = {(r["platform"], r["snapshot"]): r["views"] for r in con.execute("SELECT * FROM stats")}
+    assert views[("youtube", "latest")] == 5
+    assert views[("instagram", "latest")] == 50
+    assert views[("youtube", "24h")] == 5
+    assert views[("instagram", "24h")] == 50
+
+
+def test_manual_link_records_instagram_remote_id(tmp_path):
+    cfg = setup(tmp_path)
+    assert stats.link(cfg, platform="instagram", item_id="clip", remote_id="ig99",
+                      public_at="2026-12-20T00:00:00+00:00") == {"clip": "ig99"}
+    assert db.uploads(cfg, "clip")[0]["remote_id"] == "ig99"
+    assert publication.read(cfg)["clip"]["instagram"]["public_at"] == "2026-12-20T00:00:00+00:00"
+
+
+def test_private_youtube_has_no_public_age(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "youtube", {"id": "yt1", "at": "2026-12-20T00:00:00+00:00"})
+    yt = SimpleNamespace(videos=lambda: endpoint(lambda **_: {"items": [
+        {"id": "yt1", "status": {"privacyStatus": "private"}, "statistics": {"viewCount": "0"},
+         "snippet": {"publishedAt": "2026-12-20T00:00:00Z"}}]}))
+    monkeypatch.setattr(publish, "youtube_client", lambda *a, **k: yt)
+    monkeypatch.setattr(publish, "youtube_analytics_client", lambda *a: None)
+    when = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    assert stats.pull(cfg, when)
+    row = stats.report(cfg, when)["rows"][0]
+    assert row["privacy"] == "private" and row["public_at"] is None
+    assert stats.due(cfg, when) == []
