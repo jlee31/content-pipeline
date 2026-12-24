@@ -254,8 +254,8 @@ def test_features_prefer_youtube_and_keep_measured_duration(cfg):
     assert "duration_s" not in feats["multi"]
     db.record_upload(cfg, "multi", "youtube", {"id": "yt", "at": "2026-12-01T00:00:00Z"})
     with db.connect(cfg) as con, con:
-        con.execute("INSERT INTO stats (item_id, day, duration_s, privacy, views) VALUES (?,?,?,?,?)",
-                    ("multi", "2026-12-02", 40.0, "public", 10))
+        con.execute("INSERT INTO stats (item_id, platform, snapshot, day, duration_s, privacy, views) VALUES (?,?,?,?,?,?,?)",
+                    ("multi", "youtube", "latest", "2026-12-02", 40.0, "public", 10))
     row = next(r for r in stats.report(cfg)["rows"] if r["item_id"] == "multi")
     assert row["duration_s"] == 40.0
     assert row["caption"] == "youtube caption"
