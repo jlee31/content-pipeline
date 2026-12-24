@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS items (
     error TEXT, created TEXT NOT NULL, updated TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS uploads (
     item_id TEXT NOT NULL, platform TEXT NOT NULL, remote_id TEXT, url TEXT, privacy TEXT, at TEXT,
+    method TEXT, posted_by TEXT, public_at TEXT,
     PRIMARY KEY (item_id, platform));
 CREATE TABLE IF NOT EXISTS stats (
     item_id TEXT NOT NULL, platform TEXT NOT NULL, snapshot TEXT NOT NULL, day TEXT,
@@ -33,7 +34,48 @@ CREATE TABLE IF NOT EXISTS retention (
     item_id TEXT NOT NULL, platform TEXT NOT NULL, snapshot TEXT NOT NULL, ratio REAL, watch REAL,
     PRIMARY KEY (item_id, platform, snapshot, ratio));
 """
-SCHEMA_VERSION = 2
+# Version 2 statements are listed (not split on ';') so trigger bodies keep their semicolons.
+SCHEMA_V2 = [
+    """CREATE TABLE IF NOT EXISTS publish_snapshots (
+        item_id TEXT NOT NULL, platform TEXT NOT NULL, seq INTEGER NOT NULL,
+        kind TEXT, format TEXT, caption_style TEXT, layout TEXT, zoom REAL, speed REAL,
+        audio TEXT, mic TEXT, cc TEXT, beats_json TEXT, sfx_json TEXT, reactions_json TEXT,
+        duration_s REAL, width INTEGER, height INTEGER,
+        source_clip TEXT, source_start REAL, source_end REAL, score INTEGER,
+        title TEXT, caption TEXT, hook TEXT, words INTEGER, voice TEXT, bg TEXT, tts TEXT,
+        part TEXT, is_long INTEGER,
+        generator_mode TEXT, provider TEXT, model TEXT, brief_date TEXT,
+        account TEXT, method TEXT, remote_id TEXT, url TEXT, privacy TEXT, publish_at TEXT,
+        published_caption TEXT, hashtags_json TEXT, posted_by TEXT,
+        captured_at TEXT NOT NULL, backfilled INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (item_id, platform, seq))""",
+    """CREATE TRIGGER IF NOT EXISTS publish_snapshots_no_update
+        BEFORE UPDATE ON publish_snapshots
+        BEGIN SELECT RAISE(ABORT, 'publish_snapshots is immutable'); END""",
+    """CREATE TRIGGER IF NOT EXISTS publish_snapshots_no_delete
+        BEFORE DELETE ON publish_snapshots
+        BEGIN SELECT RAISE(ABORT, 'publish_snapshots is immutable'); END""",
+    """CREATE TABLE IF NOT EXISTS publish_public_times (
+        item_id TEXT NOT NULL, platform TEXT NOT NULL, seq INTEGER NOT NULL,
+        public_at TEXT NOT NULL, recorded_at TEXT NOT NULL,
+        PRIMARY KEY (item_id, platform, seq))""",
+    """CREATE TRIGGER IF NOT EXISTS publish_public_times_no_update
+        BEFORE UPDATE ON publish_public_times
+        BEGIN SELECT RAISE(ABORT, 'publish_public_times is immutable'); END""",
+    """CREATE TRIGGER IF NOT EXISTS publish_public_times_no_delete
+        BEFORE DELETE ON publish_public_times
+        BEGIN SELECT RAISE(ABORT, 'publish_public_times is immutable'); END""",
+    """CREATE VIEW IF NOT EXISTS publish_snapshots_v AS
+        SELECT s.*, p.public_at, p.recorded_at AS public_recorded_at
+        FROM publish_snapshots s
+        LEFT JOIN publish_public_times p
+          ON s.item_id = p.item_id AND s.platform = p.platform AND s.seq = p.seq""",
+    """CREATE TABLE IF NOT EXISTS meme_provenance (
+        item_id TEXT PRIMARY KEY, mode TEXT NOT NULL,
+        provider TEXT, model TEXT, brief_date TEXT, recorded_at TEXT NOT NULL)""",
+]
+# 3: uploads.method, posted_by, public_at. 4: stats and retention keyed by item + platform + snapshot.
+SCHEMA_VERSION = 4
 STATS_COLUMNS = {
     "comments": "INTEGER", "privacy": "TEXT", "duration_s": "REAL", "pulled_at": "TEXT",
     "published_at": "TEXT", "youtube_title": "TEXT", "engaged_views": "INTEGER",
@@ -47,6 +89,7 @@ STATS_V2_COLUMNS = (
     "content_type", "kept_3s", "analytics_status", "reach", "shares", "saves", "age_hours", "public_at",
     "source",
 )
+UPLOAD_COLUMNS = {"publish_at": "TEXT", "method": "TEXT", "posted_by": "TEXT", "public_at": "TEXT"}
 
 
 def now():
@@ -115,11 +158,11 @@ def _rebuild_stats(con):
 def migrate(con):
     for statement in SCHEMA.strip().rstrip(";").split(";"):
         con.execute(statement)
-    _add_columns(con, "uploads", {"publish_at": "TEXT"})
+    _add_columns(con, "uploads", UPLOAD_COLUMNS)
     _rebuild_stats(con)
     _add_columns(con, "stats", STATS_COLUMNS)
-    if has_table(con, "retention") and "platform" not in _table_columns(con, "retention"):
-        _rebuild_stats(con)
+    for statement in SCHEMA_V2:
+        con.execute(statement)
 
 
 def connect(cfg):
@@ -132,13 +175,10 @@ def connect(cfg):
             with con:
                 con.execute("BEGIN IMMEDIATE")
                 if con.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+                    # Every step skips what is already there, so run them all: branches used version 2 for
+                    # different schemas, and a stored 2 doesn't say which one ran.
                     migrate(con)
                     con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        elif has_table(con, "stats") and "platform" not in _table_columns(con, "stats"):
-            with con:
-                con.execute("BEGIN IMMEDIATE")
-                migrate(con)
-                con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     except BaseException:
         con.close()
         raise
@@ -191,22 +231,35 @@ def items(cfg, status=None):
 
 
 def _store_upload(con, item_id, platform, fields, at):
+    remote_id, url, privacy, publish_at, method, posted_by, public_at = fields
     con.execute("""
-        INSERT INTO uploads (item_id, platform, remote_id, url, privacy, publish_at, at) VALUES (?,?,?,?,?,?,?)
+        INSERT INTO uploads (item_id, platform, remote_id, url, privacy, publish_at, at, method, posted_by, public_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT (item_id, platform) DO UPDATE SET remote_id=excluded.remote_id, url=excluded.url,
-            privacy=excluded.privacy, publish_at=excluded.publish_at, at=excluded.at
-        """, (item_id, platform, *fields, at))
+            privacy=excluded.privacy, publish_at=excluded.publish_at, at=excluded.at,
+            method=excluded.method, posted_by=excluded.posted_by, public_at=excluded.public_at
+        """, (item_id, platform, remote_id, url, privacy, publish_at, at, method, posted_by, public_at))
 
 
 def _upload_fields(result):
     return result.get("id") or result.get("publish_id"), result.get("url"), result.get("privacy"), result.get("publish_at")
 
 
+def public_at(platform, result):
+    """When the post became public, or None if unknown. An API upload's `at` is only the upload time: YouTube
+    and TikTok can stay private after it. Instagram has no private option, so there the two are the same."""
+    return result.get("public_at") or (result.get("at") if platform == "instagram" else None)
+
+
+def _upload_store_fields(platform, result):
+    return (*_upload_fields(result), result.get("method"), result.get("posted_by"), public_at(platform, result))
+
+
 def record_upload(cfg, item_id, platform, result):
     with closing(connect(cfg)) as con, con:
         stamp = now()
         con.execute("INSERT OR IGNORE INTO items (id, created, updated) VALUES (?, ?, ?)", (item_id, stamp, stamp))
-        _store_upload(con, item_id, platform, _upload_fields(result), result.get("at") or stamp)
+        _store_upload(con, item_id, platform, _upload_store_fields(platform, result), result.get("at") or stamp)
 
 
 def uploads(cfg, item_id=None):
@@ -273,7 +326,12 @@ def _file_changes(cfg, con):
                 if fields[0] == prior["remote_id"] and not fields[-1]:
                     fields = (*fields[:-1], prior["publish_at"])
             at = result.get("at") or (prior["at"] if prior else None) or now()
-            if prior is None or (*fields, at) != tuple(prior[k] for k in ("remote_id", "url", "privacy", "publish_at", "at")):
+            extra = _upload_store_fields(platform, result)[len(fields):]
+            if prior and fields[0] == prior["remote_id"]:  # same post: keep details the log doesn't have
+                extra = tuple(new or prior[k] for new, k in zip(extra, ("method", "posted_by", "public_at")))
+            fields = (*fields, *extra)
+            if prior is None or (*fields, at) != tuple(prior[k] for k in (
+                    "remote_id", "url", "privacy", "publish_at", "method", "posted_by", "public_at", "at")):
                 uploads.append((item_id, platform, fields, at))
                 notices.append(f"{item_id}: reconciled {platform} upload in SQLite from {log.name}")
     for item_id, platform in sorted(recorded.keys() - seen):
