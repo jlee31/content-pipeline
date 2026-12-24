@@ -1,9 +1,10 @@
 import json
+import sqlite3
 import sys
 
 import pytest
 
-from storypipe import cli, config, db, handpost, publication
+from storypipe import cli, config, db, handpost, publication, snapshots
 
 CFG = config.load()
 
@@ -146,3 +147,73 @@ def test_publication_record_still_writes_api_uploads(tmp_path):
         publication.record(cfg, log, "vid", "youtube", {"id": "api1", "url": "https://youtu.be/api1", "method": "api"})
     (up,) = db.uploads(cfg, "vid")
     assert up["remote_id"] == "api1"
+
+
+def test_hand_post_writes_a_publish_snapshot_with_the_public_time(tmp_path):
+    cfg = review(tmp_path)
+    handpost.record(cfg, "vid", "youtube", url="https://youtu.be/snap123", at="2026-12-24T10:00:00-05:00", by="alex")
+    (row,) = snapshots.list_snapshots(cfg, "vid")
+    assert (row["method"], row["posted_by"], row["remote_id"]) == ("hand", "alex", "snap123")
+    assert row["public_at"] == "2026-12-24T15:00:00+00:00"
+    assert row["backfilled"] == 0
+
+
+def test_hand_post_after_a_private_api_upload_records_when_it_went_public(tmp_path):
+    cfg = review(tmp_path)
+    with publication.locked(cfg) as log:
+        publication.record(cfg, log, "vid", "tiktok", {"publish_id": "p1", "privacy": "SELF_ONLY"})
+    assert db.uploads(cfg, "vid")[0]["public_at"] is None
+    assert snapshots.list_snapshots(cfg, "vid")[0]["public_at"] is None
+    handpost.record(cfg, "vid", "tiktok", url="https://www.tiktok.com/@a/video/7123", at="2026-12-24T15:00:00Z")
+    assert db.uploads(cfg, "vid")[0]["public_at"] == "2026-12-24T15:00:00+00:00"
+    assert snapshots.list_snapshots(cfg, "vid")[-1]["public_at"] == "2026-12-24T15:00:00+00:00"
+
+
+def test_hand_post_rejects_a_time_it_cannot_read(tmp_path):
+    cfg = review(tmp_path)
+    with pytest.raises(SystemExit, match="ISO 8601"):
+        handpost.record(cfg, "vid", "youtube", url="https://youtu.be/abc123", at="yesterday")
+    assert db.uploads(cfg, "vid") == []
+
+
+def test_flagging_freezes_the_creative_before_later_edits(tmp_path):
+    cfg = {**review(tmp_path), "memes_dir": tmp_path / "memes"}
+    cfg["memes_dir"].mkdir()
+    draft = "clip: content/gta/recordings/a.mkv\nstart: 1\nend: 9\ncaption: {}\n---\n"
+    (cfg["memes_dir"] / "vid.md").write_text(draft.format("AS POSTED"))
+    handpost.flag_missing(cfg, ["vid"])
+    (cfg["memes_dir"] / "vid.md").write_text(draft.format("EDITED LATER"))
+    handpost.record(cfg, "vid", "youtube", url="https://youtu.be/abc123")
+    assert snapshots.list_snapshots(cfg, "vid")[0]["caption"] == "AS POSTED"
+
+
+def test_reconcile_keeps_hand_post_details(tmp_path):
+    cfg = review(tmp_path)
+    handpost.record(cfg, "vid", "youtube", url="https://youtu.be/abc123", at="2026-12-24T15:00:00Z", by="alex")
+    with db.connect(cfg) as con:
+        con.execute("UPDATE uploads SET url='stale', method=NULL, posted_by=NULL, public_at=NULL")
+    db.import_existing(cfg)
+    (row,) = db.uploads(cfg, "vid")
+    assert (row["method"], row["posted_by"], row["public_at"]) == ("hand", "alex", "2026-12-24T15:00:00+00:00")
+    assert not any("reconciled" in n for n in db.import_existing(cfg))
+
+
+def test_recording_the_same_post_again_keeps_who_and_when(tmp_path):
+    cfg = review(tmp_path)
+    handpost.record(cfg, "vid", "youtube", url="https://youtu.be/abc123", at="2026-12-24T15:00:00Z", by="alex")
+    with publication.locked(cfg) as log:
+        publication.record(cfg, log, "vid", "youtube", {"id": "abc123", "url": "https://youtu.be/abc123"})
+    (row,) = db.uploads(cfg, "vid")
+    assert (row["posted_by"], row["public_at"]) == ("alex", "2026-12-24T15:00:00+00:00")
+
+
+def test_database_from_main_at_version_2_gets_the_hand_post_columns(tmp_path):
+    cfg = review(tmp_path)
+    with sqlite3.connect(cfg["work_dir"] / "pipeline.db") as con:  # what main created before this branch
+        con.executescript(db.SCHEMA.replace("    method TEXT, posted_by TEXT, public_at TEXT,\n", ""))
+        con.execute("ALTER TABLE uploads ADD COLUMN publish_at TEXT")
+        for statement in db.SCHEMA_V2:
+            con.execute(statement)
+        con.execute("PRAGMA user_version = 2")
+    handpost.record(cfg, "vid", "youtube", url="https://youtu.be/abc123", by="alex")
+    assert db.uploads(cfg, "vid")[0]["posted_by"] == "alex"

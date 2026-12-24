@@ -2,10 +2,11 @@
 import json
 import os
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from storypipe import db, publication
+from storypipe import db, publication, snapshots
 from storypipe.config import mark_posted, write_json
 
 PLATFORMS = ("youtube", "tiktok", "instagram")
@@ -116,12 +117,14 @@ def default_url(platform, remote_id):
 
 
 def _normalize_time(at):
-    if not at:
+    """An ISO time as UTC; one without an offset is local. Rejects anything else, because the snapshot's
+    public time can't be corrected once written."""
+    if not (at or "").strip():
         return db.now()
-    text = at.strip()
-    if text.endswith("Z"):
-        text = text[:-1] + "+00:00"
-    return text
+    try:
+        return datetime.fromisoformat(at.strip()).astimezone(timezone.utc).isoformat(timespec="seconds")
+    except ValueError:
+        raise SystemExit(f"public time must be ISO 8601, e.g. 2026-12-24T18:00:00Z (got '{at}')") from None
 
 
 def record(cfg, item_id, platform, url="", remote_id="", at=None, by=None):
@@ -159,11 +162,14 @@ def record(cfg, item_id, platform, url="", remote_id="", at=None, by=None):
 
 
 def flag_missing(cfg, ids):
+    """Mark ids as posted with details missing. The draft can be edited before the platforms are logged, so
+    save the creative fields now; the snapshot is written from them later."""
     flagged = []
     todo = set(read_todo(cfg))
     for item_id in ids:
         if item_id in todo:
             continue
+        snapshots.freeze_creative(cfg, item_id)
         todo.add(item_id)
         flagged.append(item_id)
     write_todo(cfg, todo)

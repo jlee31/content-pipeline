@@ -33,6 +33,9 @@ def record(cfg, log, item_id, platform, result):
 
     result = {"at": db.now(), **result}
     result["method"] = method = result.get("method") or "api"
+    prior = log.get(item_id, {}).get(platform) or {}
+    if prior.get("id") and prior["id"] == result.get("id"):  # recorded again: keep who posted it and when
+        result = {**{k: prior[k] for k in ("posted_by", "public_at") if prior.get(k)}, **result}
     posted_by = result.get("posted_by")
     already_posted = item_id in posted(cfg)
     had_receipt = any(row["platform"] == platform and row.get("remote_id")
@@ -48,9 +51,10 @@ def record(cfg, log, item_id, platform, result):
                           posted_by=posted_by, backfilled=backfilled)
     elif not existing.get("remote_id") and (result.get("id") or result.get("publish_id")):
         snapshots.fill_upload(cfg, item_id, platform, result, method=method, posted_by=posted_by)
-    if platform == "instagram":
+    public_at = db.public_at(platform, result)
+    if public_at:
         try:
-            snapshots.record_public_time(cfg, item_id, platform, result.get("at") or db.now())
+            snapshots.record_public_time(cfg, item_id, platform, public_at)
         except ValueError:
             pass
     log.setdefault(item_id, {})[platform] = result
