@@ -1,8 +1,9 @@
+import sqlite3
 import sys
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-from storypipe import cli, config, db, publication, publish, stats
+from storypipe import cli, config, db, handpost, publication, publish, snapshots, stats
 
 
 def setup(tmp_path):
@@ -339,3 +340,87 @@ def test_private_youtube_has_no_public_age(tmp_path, monkeypatch):
     row = stats.report(cfg, when)["rows"][0]
     assert row["privacy"] == "private" and row["public_at"] is None
     assert stats.due(cfg, when) == []
+
+
+def test_hand_post_starts_the_stats_clock_and_a_correction_moves_it(tmp_path):
+    cfg = setup(tmp_path)
+    when = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    with publication.locked(cfg) as log:
+        publication.record(cfg, log, "clip", "tiktok", {"publish_id": "v_pub_1", "privacy": "SELF_ONLY"})
+    assert stats.due(cfg, when) == []  # uploaded, but not public yet
+    handpost.record(cfg, "clip", "tiktok", remote_id="7123", at="2026-12-20T12:00:00Z")
+    assert [(d["snapshot"], d["age_hours"]) for d in stats.due(cfg, when)] == [("24h", 36)]
+    handpost.record(cfg, "clip", "tiktok", remote_id="7123", at="2026-12-21T12:00:00Z")
+    assert stats.due(cfg, when) == []
+
+
+def test_youtube_pull_records_public_time_on_the_publish_snapshot(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    with publication.locked(cfg) as log:
+        publication.record(cfg, log, "clip", "youtube", {"id": "yt1", "privacy": "private"})
+    yt = SimpleNamespace(videos=lambda: endpoint(lambda **_: {"items": [
+        {"id": "yt1", "status": {"privacyStatus": "public"}, "statistics": {"viewCount": "7"},
+         "snippet": {"publishedAt": "2026-12-20T00:00:00Z"}}]}))
+    monkeypatch.setattr(publish, "youtube_client", lambda *a, **k: yt)
+    monkeypatch.setattr(publish, "youtube_analytics_client", lambda *a: None)
+    when = datetime(2026, 12, 21, 6, tzinfo=timezone.utc)
+    assert stats.pull(cfg, when, platform="youtube")
+    assert snapshots.latest_snapshot(cfg, "clip", "youtube")
+    assert snapshots.list_snapshots(cfg, "clip")[0]["public_at"] == "2026-12-20T00:00:00Z"
+    assert stats.report(cfg, when)["rows"][0]["views_24h"] == 7
+
+
+def test_link_by_hand_waits_for_every_intended_platform(tmp_path):
+    cfg = {**setup(tmp_path), "publish": {"intended": ["youtube", "instagram"]}}
+    (cfg["review_dir"] / "clip.mp4").write_bytes(b"x")
+    stats.link(cfg, platform="instagram", item_id="clip", remote_id="ig99")
+    assert (cfg["review_dir"] / "clip.mp4").exists() and config.posted(cfg) == set()
+    assert db.uploads(cfg, "clip")[0]["method"] == "hand"
+    stats.link(cfg, platform="youtube", item_id="clip", remote_id="yt9999")
+    assert not (cfg["review_dir"] / "clip.mp4").exists() and config.posted(cfg) == {"clip"}
+
+
+def old_database(cfg, stats_sql, extra=()):
+    path = cfg["work_dir"] / "pipeline.db"
+    path.parent.mkdir(parents=True)
+    with sqlite3.connect(path) as con:
+        con.executescript("""
+            CREATE TABLE items (id TEXT PRIMARY KEY, kind TEXT, status TEXT, error TEXT, created TEXT, updated TEXT);
+            CREATE TABLE uploads (item_id TEXT NOT NULL, platform TEXT NOT NULL, remote_id TEXT, url TEXT,
+                privacy TEXT, at TEXT, publish_at TEXT, PRIMARY KEY (item_id, platform));
+            INSERT INTO uploads VALUES ('clip', 'youtube', 'yt1', 'u', 'public', '2026-12-20T00:00:00Z', NULL);""")
+        con.executescript(stats_sql)
+        for statement in extra:
+            con.execute(statement)
+        con.execute("PRAGMA user_version = 2")
+
+
+def check_migrated(cfg):
+    assert stats.report(cfg)["rows"][0]["views"] == 11
+    handpost.record(cfg, "clip", "tiktok", remote_id="7123", by="alex")
+    assert snapshots.list_snapshots(cfg, "clip")[0]["posted_by"] == "alex"
+    with db.connect(cfg) as con:
+        assert con.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+        assert con.execute("SELECT snapshot FROM retention WHERE snapshot='latest'").fetchall()
+
+
+def test_version_2_database_from_main_migrates(tmp_path):
+    cfg = setup(tmp_path)
+    old_database(cfg, """
+        CREATE TABLE stats (item_id TEXT NOT NULL, day TEXT NOT NULL, views INTEGER, avg_view_seconds REAL,
+            avg_view_pct REAL, likes INTEGER, privacy TEXT, pulled_at TEXT, PRIMARY KEY (item_id, day));
+        CREATE TABLE retention (item_id TEXT, day TEXT, ratio REAL, watch REAL, PRIMARY KEY (item_id, day, ratio));
+        INSERT INTO stats (item_id, day, views) VALUES ('clip', '2026-12-21', 5), ('clip', '2026-12-22', 11);
+        INSERT INTO retention VALUES ('clip', '2026-12-22', 0.5, 0.8);""", db.SCHEMA_V2)
+    db.connect(cfg).close()
+    check_migrated(cfg)
+
+
+def test_version_2_database_from_the_stats_branch_migrates(tmp_path):
+    cfg = setup(tmp_path)
+    schema = [s for s in db.SCHEMA.split(";") if "EXISTS stats" in s or "EXISTS retention" in s]
+    old_database(cfg, ";".join(schema) + """;
+        INSERT INTO stats (item_id, platform, snapshot, views) VALUES ('clip', 'youtube', 'latest', 11);
+        INSERT INTO retention VALUES ('clip', 'youtube', 'latest', 0.5, 0.8);""")
+    db.connect(cfg).close()
+    check_migrated(cfg)
