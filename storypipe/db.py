@@ -178,16 +178,21 @@ def _upload_fields(result):
     return result.get("id") or result.get("publish_id"), result.get("url"), result.get("privacy"), result.get("publish_at")
 
 
-def _upload_store_fields(result):
-    return (*_upload_fields(result), result.get("method"), result.get("posted_by"),
-            result.get("public_at") or result.get("at"))
+def public_at(platform, result):
+    """When the post became public, or None if unknown. An API upload's `at` is only the upload time: YouTube
+    and TikTok can stay private after it. Instagram has no private option, so there the two are the same."""
+    return result.get("public_at") or (result.get("at") if platform == "instagram" else None)
+
+
+def _upload_store_fields(platform, result):
+    return (*_upload_fields(result), result.get("method"), result.get("posted_by"), public_at(platform, result))
 
 
 def record_upload(cfg, item_id, platform, result):
     with closing(connect(cfg)) as con, con:
         stamp = now()
         con.execute("INSERT OR IGNORE INTO items (id, created, updated) VALUES (?, ?, ?)", (item_id, stamp, stamp))
-        _store_upload(con, item_id, platform, _upload_store_fields(result), result.get("at") or stamp)
+        _store_upload(con, item_id, platform, _upload_store_fields(platform, result), result.get("at") or stamp)
 
 
 def uploads(cfg, item_id=None):
@@ -254,7 +259,12 @@ def _file_changes(cfg, con):
                 if fields[0] == prior["remote_id"] and not fields[-1]:
                     fields = (*fields[:-1], prior["publish_at"])
             at = result.get("at") or (prior["at"] if prior else None) or now()
-            if prior is None or (*fields, at) != tuple(prior[k] for k in ("remote_id", "url", "privacy", "publish_at", "at")):
+            extra = _upload_store_fields(platform, result)[len(fields):]
+            if prior and fields[0] == prior["remote_id"]:  # same post: keep details the log doesn't have
+                extra = tuple(new or prior[k] for new, k in zip(extra, ("method", "posted_by", "public_at")))
+            fields = (*fields, *extra)
+            if prior is None or (*fields, at) != tuple(prior[k] for k in (
+                    "remote_id", "url", "privacy", "publish_at", "method", "posted_by", "public_at", "at")):
                 uploads.append((item_id, platform, fields, at))
                 notices.append(f"{item_id}: reconciled {platform} upload in SQLite from {log.name}")
     for item_id, platform in sorted(recorded.keys() - seen):
@@ -280,8 +290,7 @@ def import_existing(cfg):
             for item_id, platform, fields, at in uploads:
                 con.execute("INSERT OR IGNORE INTO items (id, created, updated) VALUES (?, ?, ?)",
                             (item_id, stamp, stamp))
-                stored = fields if len(fields) == 7 else (*fields, None, None, at)
-                _store_upload(con, item_id, platform, stored, at)
+                _store_upload(con, item_id, platform, fields, at)
     return notices
 
 
