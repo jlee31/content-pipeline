@@ -551,7 +551,10 @@ def capture_for_posted(cfg, item_ids, *, platforms=None, by=None, at=None, metho
             chosen = method or infer_method(cfg, item_id, platform, result, default="hand")
             if by:
                 chosen = "hand"
-            row = capture(cfg, item_id, platform, method=chosen, result=result, posted_by=by, at=at)
+            # Already in posted.txt before this call: creative now is not publish-time truth.
+            late = item_id in posted(cfg) and read_freeze(cfg, item_id) is None
+            row = capture(cfg, item_id, platform, method=chosen, result=result, posted_by=by, at=at,
+                          backfilled=late)
             if row:
                 written.append(row)
                 if at and (result.get("privacy") in (None, "public") or chosen == "hand"):

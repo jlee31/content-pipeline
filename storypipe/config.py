@@ -60,7 +60,8 @@ def mark_posted(cfg, ids, *, platforms=None, by=None, at=None):
             archive = archived_caption(cfg, i)
             archive.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(caption, archive)
-    for i in ids:
+    # Freeze only ids being marked now. A later posted re-run must not save an edited draft.
+    for i in new:
         snapshots.freeze_creative(cfg, i)
     snapshots.capture_for_posted(cfg, ids, platforms=platforms, by=by, at=at)
     with cfg["posted_file"].open("a") as f:

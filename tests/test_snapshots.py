@@ -287,6 +287,19 @@ def test_posted_then_edit_then_link_keeps_frozen_caption(cfg):
     assert row["backfilled"] == 0
 
 
+def test_late_posted_rerun_does_not_freeze_edited_draft(cfg):
+    write_meme(cfg, "already-posted", caption="PUBLISH TIME")
+    cfg["posted_file"].write_text("already-posted\n")
+    write_meme(cfg, "already-posted", caption="EDITED LATER")
+    (cfg["review_dir"] / "already-posted.mp4").write_bytes(b"x")
+    (cfg["review_dir"] / "already-posted.txt").write_text("EDITED LATER\n\n#gta6\n")
+    config.mark_posted(cfg, ["already-posted"], platforms=["youtube"], by="alex")
+    assert snapshots.read_freeze(cfg, "already-posted") is None
+    rows = snapshots.list_snapshots(cfg, "already-posted")
+    assert rows and rows[0]["backfilled"] == 1
+    assert rows[0]["caption"] == "EDITED LATER"
+
+
 def test_recover_without_freeze_is_backfilled(cfg):
     write_meme(cfg, "old-api", caption="edited after upload")
     db.record_upload(cfg, "old-api", "youtube",
