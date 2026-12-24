@@ -60,6 +60,8 @@ def mark_posted(cfg, ids, *, platforms=None, by=None, at=None):
             archive = archived_caption(cfg, i)
             archive.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(caption, archive)
+    for i in ids:
+        snapshots.freeze_creative(cfg, i)
     snapshots.capture_for_posted(cfg, ids, platforms=platforms, by=by, at=at)
     with cfg["posted_file"].open("a") as f:
         f.writelines(f"{i}\n" for i in new)
