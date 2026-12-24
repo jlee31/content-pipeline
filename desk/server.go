@@ -404,7 +404,7 @@ var errBusy = fmt.Errorf("a batch / auto run is already going")
 // recording has a scan / automemes / cuts job running.
 var quietActs = map[string]bool{"edit": true, "meme-edit": true, "leet-folder": true, "reveal": true, "flags": true, "llm": true,
 	"meme-make": true, "meme-save": true, "meme-preview": true, "meme-caption-preview": true, "cc-preview": true, "open-capcut": true,
-	"rank-label": true, "youtube-status": true, "instagram-status": true}
+	"rank-label": true, "youtube-status": true, "instagram-status": true, "stats-enter": true, "stats-import": true}
 
 // llmSwitch is the app-wide LLM choice (work/llm.txt, storypipe/llm.py); "" = config.yaml decides (Claude).
 func (s *server) llmSwitch() string {
@@ -522,9 +522,13 @@ func (s *server) act(a action) (string, error) {
 		return s.statsReport()
 	case "stats-pull":
 		if !s.startStatsPull(false) {
-			return "", fmt.Errorf("already pulling YouTube stats")
+			return "", fmt.Errorf("already pulling stats")
 		}
-		return "pulling YouTube stats", nil
+		return "pulling stats", nil
+	case "stats-enter":
+		return s.statsEnter(a.Text)
+	case "stats-import":
+		return s.statsImport(a.Text)
 	}
 
 	// one job per card: a double click (or a click before the next poll greys the button) must not

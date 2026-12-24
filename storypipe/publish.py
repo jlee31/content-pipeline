@@ -314,16 +314,24 @@ def upload_tiktok(cfg, item_id):
     if put.status_code not in (200, 201):
         raise SystemExit(f"TikTok upload failed: HTTP {put.status_code} {put.text[:200]}")
     status = "UNKNOWN"
+    video_ids = []
     for _ in range(12):
         r = requests.post(f"{TT_API}/post/publish/status/fetch/", json={"publish_id": data["publish_id"]},
                           headers=headers, timeout=30).json()
-        status = r.get("data", {}).get("status", status)
+        payload = r.get("data", {})
+        status = payload.get("status", status)
+        video_ids = payload.get("publicaly_available_post_id") or payload.get("publicly_available_post_id") or video_ids
         if status in ("PUBLISH_COMPLETE", "SEND_TO_USER_INBOX", "FAILED"):
             break
         time.sleep(5)
     if status == "FAILED":
         raise SystemExit(f"TikTok publish failed: {r.get('data', {}).get('fail_reason')}")
-    return {"publish_id": data["publish_id"], "status": status, "mode": s["mode"]}
+    result = {"publish_id": data["publish_id"], "status": status, "mode": s["mode"],
+              "privacy": s["privacy"] if s["mode"] == "direct" else None}
+    if video_ids:
+        result["id"] = str(video_ids[0])
+        result["url"] = f"https://www.tiktok.com/@/video/{video_ids[0]}"
+    return result
 
 
 # ---- Instagram -------------------------------------------------------------------------------------------

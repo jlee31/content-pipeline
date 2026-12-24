@@ -181,19 +181,29 @@ YouTube publish time. Settings in `config.yaml` → `publish:`.
 
 In **Clips → Review → Blind comparison**, choose one recording, mark the moments you wanted to find, then select up to three Storydesk renders and import up to three OpusClip exports from the same footage. Use exports without visible branding. Score each shuffled cut, check the marked moments it contains, and time any editing. Reopen the comparison to resume after a saved vote. Results reveal the sources and compare postable clips per recording, total editing minutes per postable clip, and unique marked moments missed. Comparisons stay on this device. You can repeat the review for additional recordings.
 
-## YouTube Stats
+## Platform stats
 
-Open **Stats** in Storydesk to sort videos by views, engaged views, or watch metrics, and compare public videos by format, voice, speed, word count, or length. Select a video with retention data to see its curve. The tab pulls on opening when the last pull is at least 20 hours old. **Pull now** refreshes it on demand.
+Open **Stats** in Storydesk to sort posts by views and compare public YouTube videos by format, voice, speed, word count, or length. Instagram and TikTok posts appear in the same table. Select a YouTube video with retention data to see its curve. The tab pulls on opening when the last pull is at least 20 hours old. **Pull now** refreshes YouTube, then tries Instagram and TikTok.
+
+Each video × platform keeps a latest pull plus write-once snapshots at 24h, 72h and 7d. Age is measured from the actual public time, not the upload clock. Private YouTube videos are stored with `privacy = private` and do not start that clock. TikTok `SELF_ONLY` posts likewise wait until you record `public_at` after flipping them public. PR #41's publish snapshots are not on `main`; until that lands, public time comes from YouTube `publishedAt` when the video is public, Instagram upload receipts, and any `public_at` you record.
 
 ```sh
 .venv/bin/python -m storypipe stats pull
 .venv/bin/python -m storypipe stats
+.venv/bin/python -m storypipe stats due
 .venv/bin/python -m storypipe stats link --dry-run
+.venv/bin/python -m storypipe stats enter --item CLIP --platform instagram --views 120 --likes 8 --public-at 2026-12-20T18:00:00Z
+.venv/bin/python -m storypipe stats import stats.csv
+.venv/bin/python -m storypipe stats link --platform tiktok --item CLIP --remote 7123 --public-at 2026-12-20T18:00:00Z
 ```
 
-Run `stats link` after reviewing the proposed matches. It prefers the saved post caption and matches only unique titles. Older posts with no saved caption fall back to the source title. Older parts with identical titles may still need manual identification.
+CSV columns: `item_id,platform,views,likes,comments,shares,saves,reach,avg_view_seconds,avg_view_pct,public_at,privacy`.
 
-The Data API provides views, likes, comments, visibility and duration on existing logins. To add watch metrics, enable the **YouTube Analytics API** in the Google Cloud project and sign in again for each channel from **YouTube Accounts**. Fresh public videos can have empty retention reports while YouTube processes the data. Shorts views include starts and replays. **Engaged** is YouTube's engaged-views metric. **3s watch ratio** estimates audience watch ratio at three seconds and can exceed 100% with replays.
+Run `stats link` after reviewing the proposed matches. YouTube matching prefers the saved post caption and unique titles. Instagram matching uses captions when `IG_USER_ID` / `IG_ACCESS_TOKEN` can list media. TikTok hand posts need `--item` and `--remote` with the video id from the app, because this app's Content Posting token does not include `video.list`.
+
+YouTube Data API failures print the real error. Instagram insights need `instagram_manage_insights` (or the Instagram Login equivalent) on the token; this publishing setup only stores content-publish credentials. TikTok video stats need a public video id and `video.list`. If those APIs are unavailable, log the numbers from each app's insights screen in Storydesk or import a CSV. Missing credentials never invent counts.
+
+The Data API provides views, likes, comments, visibility and duration on existing YouTube logins. To add watch metrics, enable the **YouTube Analytics API** in the Google Cloud project and sign in again for each channel from **YouTube Accounts**. Fresh public videos can have empty retention reports while YouTube processes the data. Shorts views include starts and replays. **Engaged** is YouTube's engaged-views metric. **3s watch ratio** estimates audience watch ratio at three seconds and can exceed 100% with replays.
 
 ### YouTube, TikTok and Instagram setup
 
