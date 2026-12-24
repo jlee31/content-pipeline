@@ -254,23 +254,26 @@ func (s *server) reviseRenderSteps(j *Job, r Row, instruction string) bool {
 }
 
 type storyJSON struct {
-	Key      string   `json:"key"`
-	Stem     string   `json:"stem"`
-	Script   string   `json:"script"`
-	ID       string   `json:"id"`
-	Status   string   `json:"status"`
-	Words    int      `json:"words"`
-	Estimate int      `json:"estimate"`
-	Rendered float64  `json:"rendered"`
-	Lo       int      `json:"lo"`
-	Hi       int      `json:"hi"`
-	Worst    int      `json:"worst"`
-	Checks   []Check  `json:"checks"`
-	Hook     string   `json:"hook"`
-	Body     []string `json:"body"`
-	Thumb    string   `json:"thumb,omitempty"`
-	Video    string   `json:"video,omitempty"`
-	Modified int64    `json:"modified"`
+	Key              string   `json:"key"`
+	Stem             string   `json:"stem"`
+	Script           string   `json:"script"`
+	ID               string   `json:"id"`
+	Status           string   `json:"status"`
+	Words            int      `json:"words"`
+	Estimate         int      `json:"estimate"`
+	Rendered         float64  `json:"rendered"`
+	Lo               int      `json:"lo"`
+	Hi               int      `json:"hi"`
+	Worst            int      `json:"worst"`
+	Checks           []Check  `json:"checks"`
+	Hook             string   `json:"hook"`
+	Body             []string `json:"body"`
+	Thumb            string   `json:"thumb,omitempty"`
+	Video            string   `json:"video,omitempty"`
+	Modified         int64    `json:"modified"`
+	Recorded         []string `json:"recorded,omitempty"`
+	MissingPlatforms []string `json:"missing_platforms,omitempty"`
+	DetailsMissing   bool     `json:"details_missing,omitempty"`
 }
 
 type leetJSON struct {
@@ -312,6 +315,7 @@ func (s *server) rel(p string) string {
 }
 
 func (s *server) board() map[string]any {
+	tracking := readPostTracking(s.root)
 	stories := []storyJSON{}
 	for _, r := range scan(s.root) {
 		out := storyJSON{Key: r.Key(), Stem: r.Stem, Script: r.Script, ID: r.ID, Status: r.Status, Words: r.Words,
@@ -337,6 +341,7 @@ func (s *server) board() map[string]any {
 				out.Thumb = reviewDir + "/" + r.ID + ".jpg"
 			}
 		}
+		applyStoryTracking(&out, tracking)
 		stories = append(stories, out)
 	}
 	leets := []leetJSON{}
@@ -370,9 +375,12 @@ func (s *server) board() map[string]any {
 	if memes == nil {
 		memes = []Meme{}
 	}
+	for i := range memes {
+		applyMemeTracking(&memes[i], tracking)
+	}
 	return map[string]any{"root": s.root, "pid": os.Getpid(), "stories": stories, "leets": leets, "jobs": jobs,
 		"memes": memes, "footage": scanFootage(s.root, memes), "trending": scanTrending(s.root), "reactions": scanReactions(s.root), "llm": s.llmSwitch(),
-		"now": time.Now()}
+		"tracking": tracking, "now": time.Now()}
 }
 
 type action struct {
@@ -382,6 +390,10 @@ type action struct {
 	Text     string `json:"text"`      // revise instruction / leet question
 	Notes    string `json:"notes"`     // leet notes
 	MinScore *int   `json:"min_score"` // automemes: draft saved moments at or above this score; nil uses config.yaml
+	URL      string `json:"url"`
+	RemoteID string `json:"remote_id"`
+	At       string `json:"at"`
+	By       string `json:"by"`
 }
 
 var leetNumRe = regexp.MustCompile(`(?i)^\s*(leetcode\s*)?#?\d+\s*[.:)-]?\s*`)
@@ -680,7 +692,7 @@ func (s *server) act(a action) (string, error) {
 			return "", err
 		}
 		return upload(row.ID, a.Key)
-	case "posted":
+	case "posted", "hand-post":
 		if err := needRow(); err != nil {
 			return "", err
 		}
@@ -690,11 +702,10 @@ func (s *server) act(a action) (string, error) {
 		if err := plainID(row.ID); err != nil {
 			return "", err
 		}
-		s.storypipe("posted "+row.ID, a.Key, "posted", "posted", row.ID)
-		return "marked " + row.ID + " posted", nil
+		return s.logPosted(row.ID, a.Key, a)
 	case "posted-all":
 		s.storypipe("posted all", "", "posted", "posted", "all")
-		return "marking every video in review as posted", nil
+		return "flagging every video in review as posted with details missing", nil
 	case "edit":
 		if err := needRow(); err != nil {
 			return "", err
@@ -854,6 +865,13 @@ func (s *server) act(a action) (string, error) {
 		}
 		if err := os.WriteFile(path, []byte(memeMarkdown(f, in.T, in.End, caption, preset, in.Size, sfx)), 0o644); err != nil {
 			return "", err
+		}
+		// First-write provenance so publish snapshots know this draft was hand-made in Storydesk.
+		// The draft is already on disk; a provenance failure must not report meme-make as failed.
+		prov := exec.Command(filepath.Join(s.root, ".venv/bin/python"), "-m", "storypipe", "provenance", id, "hand")
+		prov.Dir = s.root
+		if out, err := prov.CombinedOutput(); err != nil {
+			return "made " + id + " in Memes (provenance not recorded: " + strings.TrimSpace(string(out)) + ")", nil
 		}
 		return "made " + id + " in Memes", nil
 	case "meme-caption-preview":
@@ -1103,7 +1121,7 @@ func (s *server) act(a action) (string, error) {
 			return "", err
 		}
 		return upload(meme.ID, meme.ID)
-	case "meme-posted":
+	case "meme-posted", "meme-hand-post":
 		if err := needMeme(); err != nil {
 			return "", err
 		}
@@ -1113,8 +1131,7 @@ func (s *server) act(a action) (string, error) {
 		if err := plainID(meme.ID); err != nil {
 			return "", err
 		}
-		s.storypipe("posted "+meme.ID, meme.ID, "posted", "posted", meme.ID)
-		return "marked " + meme.ID + " posted", nil
+		return s.logPosted(meme.ID, meme.ID, a)
 	case "meme-posted-all":
 		var ids []string
 		for _, m := range scanMemes(s.root) {
@@ -1130,7 +1147,7 @@ func (s *server) act(a action) (string, error) {
 		}
 		args := append([]string{"posted"}, ids...)
 		s.storypipe("posted all clips", strings.Join(ids, ","), "posted", args...)
-		return fmt.Sprintf("marking %d memes posted and clearing their review files", len(ids)), nil
+		return fmt.Sprintf("flagging %d memes as posted with details missing; review files stay until platforms are logged", len(ids)), nil
 	case "meme-save":
 		if err := needMeme(); err != nil {
 			return "", err
@@ -1204,6 +1221,34 @@ func (s *server) act(a action) (string, error) {
 		return "", fmt.Errorf("bad path")
 	}
 	return "", fmt.Errorf("unknown action %q", a.Do)
+}
+
+func (s *server) logPosted(id, key string, a action) (string, error) {
+	if a.Platform != "" || a.URL != "" || a.RemoteID != "" {
+		if a.Platform == "" {
+			return "", fmt.Errorf("hand-post needs a platform")
+		}
+		if strings.TrimSpace(a.URL) == "" && strings.TrimSpace(a.RemoteID) == "" {
+			return "", fmt.Errorf("hand-post needs a URL or remote id")
+		}
+		args := []string{"posted", id, "--platform", a.Platform}
+		if strings.TrimSpace(a.URL) != "" {
+			args = append(args, "--url", strings.TrimSpace(a.URL))
+		}
+		if strings.TrimSpace(a.RemoteID) != "" {
+			args = append(args, "--remote-id", strings.TrimSpace(a.RemoteID))
+		}
+		if strings.TrimSpace(a.At) != "" {
+			args = append(args, "--at", strings.TrimSpace(a.At))
+		}
+		if strings.TrimSpace(a.By) != "" {
+			args = append(args, "--by", strings.TrimSpace(a.By))
+		}
+		s.storypipe("hand-post "+id+" "+a.Platform, key, "posted", args...)
+		return "logging hand post for " + id + " on " + a.Platform, nil
+	}
+	s.storypipe("posted "+id, key, "posted", "posted", id)
+	return "flagged " + id + " as posted with details missing", nil
 }
 
 // leetSlug mirrors storypipe.leet.slugify closely enough to tie a running job to its card.

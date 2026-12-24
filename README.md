@@ -170,7 +170,10 @@ Reddit blocks anonymous listing requests, so `fetch` needs a free app-only token
 ## Uploading to YouTube, TikTok and Instagram (`upload`)
 
 `.venv/bin/python -m storypipe upload <id ...>` (or `upload all`, or `u` in storydesk) posts `output/review/<id>.mp4`
-with the caption from `output/review/<id>.txt`, records the result in `work/published.json`, and marks the id posted.
+with the caption from `output/review/<id>.txt`, records the result in `work/published.json`, and marks the id posted
+once every `publish.intended` platform is recorded. A hand post is logged with
+`posted <id> --platform youtube|tiktok|instagram --url URL` (or `--remote-id`), optional `--at` and `--by`.
+`posted <id>` without those flags marks details missing and keeps the review files. `posted-check` reports store mismatches.
 No platform flag posts to all three; `--yt` / `--tt` / `--ig` pick a subset; `--at 2026-11-20T18:00:00Z` schedules the
 YouTube publish time. Settings in `config.yaml` → `publish:`.
 
