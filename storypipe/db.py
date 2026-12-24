@@ -21,23 +21,105 @@ CREATE TABLE IF NOT EXISTS uploads (
     item_id TEXT NOT NULL, platform TEXT NOT NULL, remote_id TEXT, url TEXT, privacy TEXT, at TEXT,
     PRIMARY KEY (item_id, platform));
 CREATE TABLE IF NOT EXISTS stats (
-    item_id TEXT NOT NULL, day TEXT NOT NULL, views INTEGER, avg_view_seconds REAL, avg_view_pct REAL,
-    likes INTEGER, PRIMARY KEY (item_id, day));
+    item_id TEXT NOT NULL, platform TEXT NOT NULL, snapshot TEXT NOT NULL, day TEXT,
+    views INTEGER, avg_view_seconds REAL, avg_view_pct REAL, likes INTEGER, comments INTEGER,
+    privacy TEXT, duration_s REAL, pulled_at TEXT, published_at TEXT, youtube_title TEXT,
+    engaged_views INTEGER, content_type TEXT, kept_3s REAL, analytics_status TEXT,
+    reach INTEGER, shares INTEGER, saves INTEGER, age_hours REAL, public_at TEXT, source TEXT,
+    PRIMARY KEY (item_id, platform, snapshot));
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT, started TEXT NOT NULL, seconds REAL, summary TEXT);
 CREATE TABLE IF NOT EXISTS retention (
-    item_id TEXT, day TEXT, ratio REAL, watch REAL, PRIMARY KEY (item_id, day, ratio));
+    item_id TEXT NOT NULL, platform TEXT NOT NULL, snapshot TEXT NOT NULL, ratio REAL, watch REAL,
+    PRIMARY KEY (item_id, platform, snapshot, ratio));
 """
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 STATS_COLUMNS = {
     "comments": "INTEGER", "privacy": "TEXT", "duration_s": "REAL", "pulled_at": "TEXT",
     "published_at": "TEXT", "youtube_title": "TEXT", "engaged_views": "INTEGER",
     "content_type": "TEXT", "kept_3s": "REAL", "analytics_status": "TEXT",
+    "platform": "TEXT", "snapshot": "TEXT", "reach": "INTEGER", "shares": "INTEGER",
+    "saves": "INTEGER", "age_hours": "REAL", "public_at": "TEXT", "source": "TEXT", "day": "TEXT",
 }
+STATS_V2_COLUMNS = (
+    "item_id", "platform", "snapshot", "day", "views", "avg_view_seconds", "avg_view_pct", "likes",
+    "comments", "privacy", "duration_s", "pulled_at", "published_at", "youtube_title", "engaged_views",
+    "content_type", "kept_3s", "analytics_status", "reach", "shares", "saves", "age_hours", "public_at",
+    "source",
+)
 
 
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _table_columns(con, table):
+    return {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}
+
+
+def _add_columns(con, table, columns):
+    existing = _table_columns(con, table)
+    for name, kind in columns.items():
+        if name not in existing:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+
+
+def _rebuild_stats(con):
+    """Move calendar-day YouTube snapshots onto item + platform + snapshot."""
+    columns = _table_columns(con, "stats")
+    if not columns or ("platform" in columns and "snapshot" in columns):
+        return
+    con.execute("ALTER TABLE stats RENAME TO stats_v1")
+    for statement in SCHEMA.strip().rstrip(";").split(";"):
+        if "TABLE IF NOT EXISTS stats" in statement or "TABLE IF NOT EXISTS retention" in statement:
+            con.execute(statement)
+    old = [dict(row) for row in con.execute("SELECT * FROM stats_v1")]
+    latest = {}
+    for row in old:
+        snapshot = row.get("day") or "latest"
+        values = {name: row.get(name) for name in STATS_V2_COLUMNS}
+        values.update(platform="youtube", snapshot=snapshot, day=row.get("day"),
+                      source=row.get("source") or "api")
+        con.execute(
+            f"INSERT OR REPLACE INTO stats ({', '.join(STATS_V2_COLUMNS)}) VALUES ({', '.join('?' for _ in STATS_V2_COLUMNS)})",
+            tuple(values[name] for name in STATS_V2_COLUMNS))
+        prior = latest.get(row["item_id"])
+        if prior is None or (row.get("day") or "") >= (prior.get("day") or ""):
+            latest[row["item_id"]] = row
+    for item_id, row in latest.items():
+        values = {name: row.get(name) for name in STATS_V2_COLUMNS}
+        values.update(platform="youtube", snapshot="latest", day=row.get("day"),
+                      source=row.get("source") or "api")
+        con.execute(
+            f"INSERT OR REPLACE INTO stats ({', '.join(STATS_V2_COLUMNS)}) VALUES ({', '.join('?' for _ in STATS_V2_COLUMNS)})",
+            tuple(values[name] for name in STATS_V2_COLUMNS))
+    if has_table(con, "retention"):
+        retention_cols = _table_columns(con, "retention")
+        if "platform" not in retention_cols:
+            con.execute("ALTER TABLE retention RENAME TO retention_v1")
+            con.execute("""CREATE TABLE retention (
+                item_id TEXT NOT NULL, platform TEXT NOT NULL, snapshot TEXT NOT NULL, ratio REAL, watch REAL,
+                PRIMARY KEY (item_id, platform, snapshot, ratio))""")
+            for row in con.execute("SELECT * FROM retention_v1"):
+                snapshot = row["day"] if "day" in row.keys() else "latest"
+                con.execute("INSERT OR REPLACE INTO retention VALUES (?, 'youtube', ?, ?, ?)",
+                            (row["item_id"], snapshot, row["ratio"], row["watch"]))
+                latest_day = latest.get(row["item_id"], {}).get("day")
+                if latest_day and snapshot == latest_day:
+                    con.execute("INSERT OR REPLACE INTO retention VALUES (?, 'youtube', 'latest', ?, ?)",
+                                (row["item_id"], row["ratio"], row["watch"]))
+            con.execute("DROP TABLE retention_v1")
+    con.execute("DROP TABLE stats_v1")
+
+
+def migrate(con):
+    for statement in SCHEMA.strip().rstrip(";").split(";"):
+        con.execute(statement)
+    _add_columns(con, "uploads", {"publish_at": "TEXT"})
+    _rebuild_stats(con)
+    _add_columns(con, "stats", STATS_COLUMNS)
+    if has_table(con, "retention") and "platform" not in _table_columns(con, "retention"):
+        _rebuild_stats(con)
 
 
 def connect(cfg):
@@ -50,14 +132,13 @@ def connect(cfg):
             with con:
                 con.execute("BEGIN IMMEDIATE")
                 if con.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
-                    for statement in SCHEMA.strip().rstrip(";").split(";"):
-                        con.execute(statement)
-                    for table, columns in (("stats", STATS_COLUMNS), ("uploads", {"publish_at": "TEXT"})):
-                        existing = {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}
-                        for name, kind in columns.items():
-                            if name not in existing:
-                                con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+                    migrate(con)
                     con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        elif has_table(con, "stats") and "platform" not in _table_columns(con, "stats"):
+            with con:
+                con.execute("BEGIN IMMEDIATE")
+                migrate(con)
+                con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     except BaseException:
         con.close()
         raise
