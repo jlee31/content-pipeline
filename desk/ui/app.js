@@ -1013,7 +1013,8 @@ function trackingLine(item) {
 }
 
 function handPostForm(item) {
-  const now = new Date().toISOString().slice(0, 16);
+  const d = new Date();  // datetime-local holds local time, so shift before formatting
+  const now = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const line = trackingLine(item);
   return `<div class="block hand-post">
     <div class="sec">LOG HAND POST</div>
