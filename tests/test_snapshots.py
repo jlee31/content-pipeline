@@ -36,9 +36,9 @@ def cfg(tmp_path):
     return setup(tmp_path)
 
 
-def test_schema_version_2_and_immutability_triggers(cfg):
+def test_schema_version_and_immutability_triggers(cfg):
     with db.connect(cfg) as con:
-        assert con.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert con.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
         for name in ("publish_snapshots", "publish_public_times", "meme_provenance"):
             assert db.has_table(con, name)
         view = con.execute(
@@ -188,7 +188,7 @@ def test_export_csv_and_cli(cfg, monkeypatch, tmp_path, capsys):
     (cfg["review_dir"] / "hand-post.txt").write_text("Hand title\n\n#gta6\n")
     write_meme(cfg, "hand-post", caption="Hand title")
     monkeypatch.setattr("sys.argv", [
-        "storypipe", "posted", "hand-post", "--platform", "youtube", "--by", "alex",
+        "storypipe", "posted", "hand-post", "--platform", "yt", "--url", "https://youtu.be/handpost1", "--by", "alex",
         "--at", "2026-12-22T04:00:00+00:00"])
     cli.main()
     row = snapshots.list_snapshots(cfg, "hand-post")[0]
@@ -216,7 +216,7 @@ def test_migrate_existing_v1_db(tmp_path):
         con.executescript(db.SCHEMA)
         con.execute("PRAGMA user_version = 1")
     with db.connect(cfg) as con:
-        assert con.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert con.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
         assert db.has_table(con, "publish_snapshots")
         # triggers fire
         con.execute("""
