@@ -403,18 +403,23 @@ def test_explain_redacts_access_token():
 # ---- #23.5: cleanup doesn't require Instagram when it's not configured -------------------------------------
 
 def test_keep_review_marks_posted_without_instagram_when_unconfigured(tmp_path, monkeypatch):
-    """#23.5: posting YouTube + TikTok via the per-platform buttons must mark posted even if IG_* is unset."""
+    """Review files stay until every intended platform is recorded, including Instagram."""
     monkeypatch.delenv("IG_USER_ID", raising=False)
     monkeypatch.delenv("IG_ACCESS_TOKEN", raising=False)
     cfg = review(tmp_path, "vid", "Title\n")
     cfg["work_dir"].mkdir()
     monkeypatch.setattr(publish, "upload_youtube", lambda c, i, at=None: {"id": "y1"})
     monkeypatch.setattr(publish, "upload_tiktok", lambda c, i: {"publish_id": "t1"})
+    monkeypatch.setattr(publish, "upload_instagram", lambda c, i, g=None: {"id": "i1"})
 
     publish.run(cfg, ["vid"], tt=False, ig=False, keep_review_until_both=True)  # YouTube button
     assert (cfg["review_dir"] / "vid.mp4").exists()  # still waiting on TikTok
     assert not cfg["posted_file"].exists()
 
     publish.run(cfg, ["vid"], yt=False, ig=False, keep_review_until_both=True)  # TikTok button
-    assert "vid" in cfg["posted_file"].read_text()   # posted without Instagram
+    assert (cfg["review_dir"] / "vid.mp4").exists()  # Instagram is still intended
+    assert not cfg["posted_file"].exists()
+
+    publish.run(cfg, ["vid"], yt=False, tt=False, keep_review_until_both=True)  # Instagram button
+    assert "vid" in cfg["posted_file"].read_text()
     assert not (cfg["review_dir"] / "vid.mp4").exists()
