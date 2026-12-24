@@ -247,8 +247,11 @@ def _upload_fields(result):
 
 def public_at(platform, result):
     """When the post became public, or None if unknown. An API upload's `at` is only the upload time: YouTube
-    and TikTok can stay private after it. Instagram has no private option, so there the two are the same."""
-    return result.get("public_at") or (result.get("at") if platform == "instagram" else None)
+    and TikTok can stay private after it. It is the public time on Instagram, which has no private option,
+    and for a TikTok posted as public."""
+    immediate = platform == "instagram" or (
+        platform == "tiktok" and result.get("privacy") in ("public", "PUBLIC_TO_EVERYONE"))
+    return result.get("public_at") or (result.get("at") if immediate else None)
 
 
 def _upload_store_fields(platform, result):

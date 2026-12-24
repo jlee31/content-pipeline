@@ -116,7 +116,7 @@ def default_url(platform, remote_id):
     return ""
 
 
-def _normalize_time(at):
+def utc_time(at):
     """An ISO time as UTC; one without an offset is local. Rejects anything else, because the snapshot's
     public time can't be corrected once written."""
     if not (at or "").strip():
@@ -142,7 +142,7 @@ def record(cfg, item_id, platform, url="", remote_id="", at=None, by=None):
     if platform == "youtube" and remote_id and not YOUTUBE_ID.match(remote_id):
         raise SystemExit(f"youtube remote id looks invalid: {remote_id}")
     who = (by or os.getenv("STORYPIPE_POSTED_BY") or os.getenv("USER") or "unknown").strip()
-    public_at = _normalize_time(at)
+    public_at = utc_time(at)
     payload = {
         "id": remote_id,
         "url": url,

@@ -119,26 +119,21 @@ def snapshot_public_times(cfg):
         if con is None:
             return times
         if db.has_table(con, "publish_public_times"):
-            for row in con.execute("SELECT item_id, platform, public_at FROM publish_public_times"):
-                if row["public_at"]:
-                    times[(row["item_id"], row["platform"])] = row["public_at"]
-        elif db.has_table(con, "publish_snapshots"):
-            columns = {info["name"] for info in con.execute("PRAGMA table_info(publish_snapshots)")}
-            if {"item_id", "platform", "public_at"} <= columns:
-                for row in con.execute("SELECT item_id, platform, public_at FROM publish_snapshots"):
-                    if row["public_at"]:
-                        times[(row["item_id"], row["platform"])] = row["public_at"]
+            for row in con.execute("SELECT item_id, platform, public_at FROM publish_public_times ORDER BY seq"):
+                times[(row["item_id"], row["platform"])] = row["public_at"]  # the latest post wins
     return times
 
 
 def public_time(cfg, post, privacy=None, published_at=None, snapshot_times=None):
-    """Actual public time when known. Upload time is not used for private YouTube/TikTok posts."""
+    """Actual public time when known. Upload time is not used for private YouTube/TikTok posts.
+
+    The upload record comes first: a hand-post time can be corrected there, but not on the snapshot."""
     item_id, platform = post["item_id"], post["platform"]
     snapshot_times = snapshot_public_times(cfg) if snapshot_times is None else snapshot_times
-    if stamp := snapshot_times.get((item_id, platform)):
-        return stamp
     if post.get("public_at"):
         return post["public_at"]
+    if stamp := snapshot_times.get((item_id, platform)):
+        return stamp
     privacy = privacy or post.get("privacy")
     if platform == "youtube":
         if privacy == "public":
@@ -627,9 +622,8 @@ def due(cfg, when=None):
     for item_id, platform in sorted(keys):
         post = posts.get((item_id, platform), {"item_id": item_id, "platform": platform})
         pulled = latest.get((item_id, platform), {})
-        public_at = (pulled.get("public_at") or
-                     public_time(cfg, post, pulled.get("privacy") or post.get("privacy"),
-                                 pulled.get("published_at"), snapshot_times))
+        public_at = (public_time(cfg, post, pulled.get("privacy") or post.get("privacy"),
+                                 pulled.get("published_at"), snapshot_times) or pulled.get("public_at"))
         age = hours_between(public_at, stamp)
         for bucket, hours in AGE_BUCKETS:
             if bucket in taken[(item_id, platform)]:
@@ -694,6 +688,7 @@ def record_manual(cfg, item_id, platform, metrics, when=None, public_at=None, so
     posts = platform_posts(cfg)
     post = posts.get((item_id, platform), {"item_id": item_id, "platform": platform, "at": None})
     if public_at:
+        public_at = handpost.utc_time(public_at)
         post = {**post, "public_at": public_at}
         with publication.locked(cfg) as log:
             current = dict(log.get(item_id, {}).get(platform, {}))
@@ -702,6 +697,7 @@ def record_manual(cfg, item_id, platform, metrics, when=None, public_at=None, so
                 current["id"] = post["remote_id"]
             if post.get("at") and not current.get("at"):
                 current["at"] = post["at"]
+            current["method"] = snapshots.infer_method(cfg, item_id, platform, current)
             publication.record(cfg, log, item_id, platform, current)
     snapshot_times = snapshot_public_times(cfg)
     resolved = public_time(cfg, {**post, "item_id": item_id, "platform": platform},
@@ -793,19 +789,20 @@ def link_manual(cfg, item_id, platform, remote_id, url=None, public_at=None, dry
         raise ValueError(f"unknown platform '{platform}'")
     if not item_id or not remote_id:
         raise ValueError("stats link needs --item and --remote")
-    result = {"id": remote_id}
+    result = {"id": remote_id, "method": "hand"}
     if url:
         result["url"] = url
     elif platform == "youtube":
         result["url"] = f"https://youtu.be/{remote_id}"
     if public_at:
-        result["public_at"] = public_at
+        result["public_at"] = handpost.utc_time(public_at)
     if dry_run:
         print(f"{item_id} {platform}: would link {remote_id}")
         return {item_id: remote_id}
     with publication.locked(cfg) as log:
         publication.record(cfg, log, item_id, platform, result)
-        db.set_status(cfg, item_id, "posted")
+    handpost.maybe_finish(cfg, item_id)  # posted only once every intended platform is recorded
+    handpost.sync_tracking(cfg)
     print(f"{item_id} {platform}: linked {remote_id}")
     return {item_id: remote_id}
 
@@ -856,7 +853,7 @@ def link_instagram(cfg, dry_run=False):
                 if remote in taken:
                     del matches[item_id]
                     continue
-                publication.record(cfg, log, item_id, "instagram", {"id": remote})
+                publication.record(cfg, log, item_id, "instagram", {"id": remote, "method": "hand"})
                 db.set_status(cfg, item_id, "posted")
                 taken.add(remote)
     for item_id in sorted(pending):
