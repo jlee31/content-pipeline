@@ -209,9 +209,9 @@ It checks every hour and contacts a platform only when a post has passed 24h, 72
 
 CSV columns: `item_id,platform,views,likes,comments,shares,saves,reach,avg_view_seconds,avg_view_pct,public_at,privacy`.
 
-Run `stats link` after reviewing the proposed matches. YouTube matching prefers the saved post caption and unique titles. Instagram matching uses captions when `IG_USER_ID` / `IG_ACCESS_TOKEN` can list media. TikTok hand posts need `--item` and `--remote` with the video id from the app, because this app's Content Posting token does not include `video.list`.
+Run `stats link` after reviewing the proposed matches. YouTube matching prefers the saved post caption and unique titles. Instagram matching uses captions when `IG_USER_ID` / `IG_ACCESS_TOKEN` can list media. TikTok hand posts need `--item` and `--remote` with the video id from the app.
 
-YouTube Data API failures print the real error. Instagram insights need `instagram_manage_insights` (or the Instagram Login equivalent) on the token; this publishing setup only stores content-publish credentials. TikTok video stats need a public video id and `video.list`. If those APIs are unavailable, log the numbers from each app's insights screen in Storydesk or import a CSV. Missing credentials never invent counts.
+YouTube Data API failures print the real error. Instagram insights need `instagram_manage_insights` on the token (step 5 of the Instagram setup below). TikTok video stats need a public video and `video.list` (step 4 of the TikTok setup). If those APIs are unavailable, log the numbers from each app's insights screen in Storydesk or import a CSV. Missing credentials never invent counts.
 
 The Data API provides views, likes, comments, visibility and duration on existing YouTube logins. To add watch metrics, enable the **YouTube Analytics API** in the Google Cloud project and sign in again for each channel from **YouTube Accounts**. Fresh public videos can have empty retention reports while YouTube processes the data. Shorts views include starts and replays. **Engaged** is YouTube's engaged-views metric. **3s watch ratio** estimates audience watch ratio at three seconds and can exceed 100% with replays.
 
@@ -240,6 +240,12 @@ schedule). Quota is 10,000 units/day; an upload costs ~1,600, so about 6 a day.
    ```
 3. `.venv/bin/python -m storypipe tiktok-auth` → log in, approve, paste the URL you land on. Token cached in
    `work/tiktok_token.json` (refreshes itself).
+4. Optional, for automatic stats: add the `video.list` scope to the same app (app page → **Scopes** → **Add
+   Scopes**). In a [sandbox](https://developers.tiktok.com/docs/en/add-a-sandbox), click **Apply changes** and check
+   that your account is under **Target users**; no app review is needed. A live app needs a revision and TikTok's
+   review, and the [guidelines](https://developers.tiktok.com/docs/en/app-review-guidelines) turn down apps for
+   personal use. Then run `.venv/bin/python -m storypipe tiktok-auth --stats` and approve every permission. If TikTok
+   shows an error instead, close the page: the saved login is unchanged and posting keeps working.
 
 The default `mode: direct` posts the video straight to the account at `tiktok.privacy`. **Unaudited apps can
 only use `SELF_ONLY`** — the video lands on the account as private and you flip it public in the app; set
@@ -267,6 +273,10 @@ short-lived Cloudflare tunnel while publishing: `brew install cloudflared`.
    IG_USER_ID=...
    IG_ACCESS_TOKEN=...
    ```
+5. Optional, for automatic stats: the default configuration leaves out `instagram_manage_insights`. Open the
+   configuration's preview, choose **Edit permissions**, add it, and save. Then repeat step 4 and replace
+   `IG_ACCESS_TOKEN`, because a token only has the permissions it was created with. An account with a role on the
+   app needs no app review.
 
 That's it — no auth command and no token refresh (the token doesn't expire). `upload --ig` publishes via the
 Facebook Graph API with those two values. Check the connection any time with

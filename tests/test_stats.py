@@ -487,3 +487,40 @@ def test_cli_passes_if_due(monkeypatch):
     monkeypatch.setattr(stats, "pull", lambda cfg, **kwargs: seen.update(kwargs) or True)
     cli.main(["stats", "pull", "--if-due"])
     assert seen == {"platform": None, "if_due": True}
+
+
+def tiktok_token(cfg, monkeypatch, scope):
+    monkeypatch.setattr(publish, "tiktok_token", lambda c: "token")
+    cfg["work_dir"].mkdir(exist_ok=True)
+    config.write_json(cfg["work_dir"] / "tiktok_token.json", {"access_token": "token", "scope": scope})
+
+
+def test_tiktok_pull_without_the_stats_permission_says_what_to_run(tmp_path, monkeypatch, capsys):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "tiktok", {"id": "7123", "at": "2026-12-20T12:00:00Z"})
+    tiktok_token(cfg, monkeypatch, "user.info.basic,video.upload,video.publish")
+    monkeypatch.setattr(stats.requests, "post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no call")))
+    assert stats.pull(cfg, platform="tiktok") is False
+    assert "tiktok-auth --stats" in capsys.readouterr().out
+
+
+def test_tiktok_pull_leaves_out_ids_that_would_fail_the_batch(tmp_path, monkeypatch, capsys):
+    cfg = setup(tmp_path)
+    for item_id, remote in (("good", "7123"), ("short", "ZMabc12")):
+        handpost.record(cfg, item_id, "tiktok", remote_id=remote, at="2026-12-20T12:00:00Z")
+    tiktok_token(cfg, monkeypatch, "user.info.basic,video.list,video.upload,video.publish")
+    asked = []
+
+    def post(url, json, headers, timeout):
+        asked.append(json["filters"]["video_ids"])
+        return SimpleNamespace(json=lambda: {"error": {"code": "ok"}, "data": {"videos": [
+            {"id": "7123", "view_count": 900, "like_count": 5, "comment_count": 1, "share_count": 2,
+             "create_time": 1797768000}]}})
+
+    monkeypatch.setattr(stats.requests, "post", post)
+    when = datetime(2026, 12, 21, 13, tzinfo=timezone.utc)
+    stats.pull(cfg, when, platform="tiktok")
+    assert asked == [["7123"]]
+    assert "'ZMabc12' is not a video id" in capsys.readouterr().out
+    rows = {row["item_id"]: row for row in stats.report(cfg, when)["rows"]}
+    assert rows["good"]["views_24h"] == 900 and rows["short"].get("views") is None

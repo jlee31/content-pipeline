@@ -435,6 +435,10 @@ def pull_tiktok(cfg, stamp, snapshot_times):
     except (Exception, SystemExit) as exc:
         print(f"tiktok: insights unavailable ({api_error(exc)})", flush=True)
         return False
+    granted = publish.token_scopes(read_json(cfg["work_dir"] / "tiktok_token.json"))
+    if granted and publish.TT_STATS_SCOPE not in granted:
+        print("tiktok: this login can't read video stats; run `tiktok-auth --stats` (see README)", flush=True)
+        return False
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json; charset=UTF-8"}
     resolved = {}
     failed = False
@@ -448,6 +452,10 @@ def pull_tiktok(cfg, stamp, snapshot_times):
         if not video_id:
             failed = True
             print(f"tiktok {item_id}: no public video id yet (publish_id is not a video id)", flush=True)
+            continue
+        if not video_id.isdigit():  # a short share link's code; one bad id can fail the whole batch
+            failed = True
+            print(f"tiktok {item_id}: '{video_id}' is not a video id; log the post again with its full link", flush=True)
             continue
         resolved[item_id] = (post, video_id)
     stored = 0
