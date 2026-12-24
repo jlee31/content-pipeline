@@ -1,9 +1,13 @@
-"""Daily YouTube snapshots and video-level watch reports for the Storydesk Stats tab."""
+"""Platform snapshots, fixed-age stats, and hand-posted links for the Storydesk Stats tab."""
+import csv
+import io
 import re
 from collections import defaultdict
 from contextlib import closing
 from datetime import datetime, timezone
 from statistics import mean
+
+import requests
 
 from storypipe import db, ingest, meme, publication, publish, voice
 from storypipe.clean import human
@@ -11,10 +15,26 @@ from storypipe.config import archived_caption, posted
 
 METRICS = ("views", "avg_view_seconds", "avg_view_pct", "engaged_views", "kept_3s")
 PLAYBACK_METRICS = "engagedViews,averageViewDuration,averageViewPercentage"
+PLATFORMS = ("youtube", "instagram", "tiktok")
+AGE_BUCKETS = (("24h", 24), ("72h", 72), ("7d", 168))
+STAT_FIELDS = (
+    "views", "avg_view_seconds", "avg_view_pct", "likes", "comments", "privacy", "duration_s",
+    "pulled_at", "published_at", "youtube_title", "engaged_views", "content_type", "kept_3s",
+    "analytics_status", "reach", "shares", "saves", "age_hours", "public_at", "source", "day",
+)
+IG_INSIGHT_METRICS = "views,reach,likes,comments,shares,saved,ig_reels_avg_watch_time,total_interactions"
 
 
 def number(value):
-    return int(value) if value is not None else None
+    if value is None or value == "":
+        return None
+    return int(float(value))
+
+
+def real(value):
+    if value is None or value == "":
+        return None
+    return float(value)
 
 
 def duration(value):
@@ -24,16 +44,23 @@ def duration(value):
     return None
 
 
-def upload_accounts(cfg):
-    uploads = {u["item_id"]: u for u in db.uploads(cfg) if u["platform"] == "youtube" and u["remote_id"]}
-    for item_id, entries in publication.read(cfg).items():
-        youtube = entries.get("youtube", {})
-        if youtube.get("id"):
-            uploads[item_id] = dict(item_id=item_id, remote_id=youtube["id"], at=youtube.get("at"))
-    grouped = defaultdict(dict)
-    for item_id, upload in uploads.items():
-        grouped[publish.yt_account(cfg, item_id)][item_id] = upload
-    return grouped
+def parse_time(value):
+    if not value:
+        return None
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return stamp.astimezone(timezone.utc)
+
+
+def hours_between(start, end):
+    start, end = parse_time(start), parse_time(end)
+    if not start or not end:
+        return None
+    return max(0.0, (end - start).total_seconds() / 3600)
 
 
 def api_error(error):
@@ -41,10 +68,145 @@ def api_error(error):
         return str(error)
     status = getattr(getattr(error, "resp", None), "status", None)
     if not status:
-        return type(error).__name__
+        return f"{type(error).__name__}: {error}" if str(error) else type(error).__name__
     details = getattr(error, "error_details", [])
     reason = next((d.get("reason") for d in details if isinstance(d, dict) and d.get("reason")), None)
     return f"HTTP {status}" + (f" ({reason})" if reason else "")
+
+
+def upload_accounts(cfg):
+    uploads = {u["item_id"]: u for u in db.uploads(cfg) if u["platform"] == "youtube" and u["remote_id"]}
+    for item_id, entries in publication.read(cfg).items():
+        youtube = entries.get("youtube", {})
+        if youtube.get("id"):
+            uploads[item_id] = dict(item_id=item_id, remote_id=youtube["id"], at=youtube.get("at"),
+                                    privacy=youtube.get("privacy"), publish_at=youtube.get("publish_at"),
+                                    public_at=youtube.get("public_at"), url=youtube.get("url"))
+    grouped = defaultdict(dict)
+    for item_id, upload in uploads.items():
+        grouped[publish.yt_account(cfg, item_id)][item_id] = upload
+    return grouped
+
+
+def platform_posts(cfg):
+    """Every known post on YouTube, Instagram and TikTok, including hand-linked receipts."""
+    posts = {}
+    for upload in db.uploads(cfg):
+        if upload["platform"] in PLATFORMS:
+            posts[(upload["item_id"], upload["platform"])] = dict(upload)
+    for item_id, entries in publication.read(cfg).items():
+        for platform, result in entries.items():
+            if platform not in PLATFORMS:
+                continue
+            remote = result.get("id") or result.get("publish_id")
+            current = posts.get((item_id, platform), {})
+            posts[(item_id, platform)] = {
+                "item_id": item_id, "platform": platform,
+                "remote_id": remote or current.get("remote_id"),
+                "url": result.get("url") or current.get("url"),
+                "privacy": result.get("privacy") or current.get("privacy"),
+                "publish_at": result.get("publish_at") or current.get("publish_at"),
+                "public_at": result.get("public_at") or current.get("public_at"),
+                "at": result.get("at") or current.get("at"),
+                "publish_id": result.get("publish_id") or current.get("publish_id"),
+            }
+    return posts
+
+
+def snapshot_public_times(cfg):
+    times = {}
+    with db.reader(cfg) as con:
+        if con is None:
+            return times
+        if db.has_table(con, "publish_public_times"):
+            for row in con.execute("SELECT item_id, platform, public_at FROM publish_public_times"):
+                if row["public_at"]:
+                    times[(row["item_id"], row["platform"])] = row["public_at"]
+        elif db.has_table(con, "publish_snapshots"):
+            columns = {info["name"] for info in con.execute("PRAGMA table_info(publish_snapshots)")}
+            if {"item_id", "platform", "public_at"} <= columns:
+                for row in con.execute("SELECT item_id, platform, public_at FROM publish_snapshots"):
+                    if row["public_at"]:
+                        times[(row["item_id"], row["platform"])] = row["public_at"]
+    return times
+
+
+def public_time(cfg, post, privacy=None, published_at=None, snapshot_times=None):
+    """Actual public time when known. Upload time is not used for private YouTube/TikTok posts."""
+    item_id, platform = post["item_id"], post["platform"]
+    snapshot_times = snapshot_public_times(cfg) if snapshot_times is None else snapshot_times
+    if stamp := snapshot_times.get((item_id, platform)):
+        return stamp
+    if post.get("public_at"):
+        return post["public_at"]
+    privacy = privacy or post.get("privacy")
+    if platform == "youtube":
+        if privacy == "public":
+            return published_at or post.get("published_at") or post.get("publish_at") or post.get("at")
+        return None
+    if platform == "instagram":
+        return post.get("at")
+    if platform == "tiktok":
+        if privacy in ("public", "PUBLIC_TO_EVERYONE"):
+            return published_at or post.get("at")
+        return None
+    return None
+
+
+def due_buckets(age_hours, existing):
+    if age_hours is None:
+        return []
+    return [name for name, hours in AGE_BUCKETS if age_hours >= hours and name not in existing]
+
+
+def existing_snapshots(con, item_id, platform):
+    if not db.has_table(con, "stats"):
+        return set()
+    columns = {row["name"] for row in con.execute("PRAGMA table_info(stats)")}
+    if "snapshot" not in columns:
+        return set()
+    return {row["snapshot"] for row in con.execute(
+        "SELECT snapshot FROM stats WHERE item_id=? AND platform=?", (item_id, platform))}
+
+
+def write_stat(con, row, overwrite=True):
+    payload = {key: row.get(key) for key in ("item_id", "platform", "snapshot", *STAT_FIELDS)}
+    keys = ", ".join(payload)
+    values = ", ".join("?" for _ in payload)
+    if overwrite:
+        updates = ", ".join(f"{key}=excluded.{key}" for key in payload if key not in ("item_id", "platform", "snapshot"))
+        sql = f"INSERT INTO stats ({keys}) VALUES ({values}) ON CONFLICT (item_id, platform, snapshot) DO UPDATE SET {updates}"
+    else:
+        sql = f"INSERT OR IGNORE INTO stats ({keys}) VALUES ({values})"
+    con.execute(sql, tuple(payload.values()))
+
+
+def write_retention(con, item_id, platform, snapshot, curve, overwrite=True):
+    if overwrite:
+        con.execute("DELETE FROM retention WHERE item_id=? AND platform=? AND snapshot=?",
+                    (item_id, platform, snapshot))
+    elif con.execute("SELECT 1 FROM retention WHERE item_id=? AND platform=? AND snapshot=?",
+                     (item_id, platform, snapshot)).fetchone():
+        return
+    con.executemany("INSERT OR IGNORE INTO retention VALUES (?, ?, ?, ?, ?)",
+                    [(item_id, platform, snapshot, ratio, watch) for ratio, watch in curve])
+
+
+def store_snapshot(con, item_id, platform, metrics, stamp, public_at, curve=None, source="api"):
+    """Write the latest pull and the first observation of each reached age bucket."""
+    age = hours_between(public_at, stamp)
+    row = {**metrics, "item_id": item_id, "platform": platform, "pulled_at": stamp,
+           "public_at": public_at, "age_hours": age, "source": source, "day": stamp[:10]}
+    existing = existing_snapshots(con, item_id, platform)
+    with con:
+        write_stat(con, {**row, "snapshot": "latest"}, overwrite=True)
+        if curve is not None:
+            write_retention(con, item_id, platform, "latest", curve, overwrite=True)
+        for bucket in due_buckets(age, existing):
+            write_stat(con, {**row, "snapshot": bucket}, overwrite=False)
+            if curve is not None:
+                write_retention(con, item_id, platform, bucket, curve, overwrite=False)
+    return due_buckets(age, existing)
 
 
 def report_rows(analytics, remote_ids, day, dimension, metrics, **kwargs):
@@ -88,20 +250,20 @@ def playback_reports(analytics, remote, day):
     return playback, errors
 
 
-def snapshot(con, item_id, remote, stamp, analytics, remote_id, playback, playback_error):
-    day = stamp[:10]
+def youtube_metrics(remote, analytics, remote_id, playback, playback_error, day):
     status = remote.get("status", {})
     privacy = status.get("privacyStatus") if remote else "gone"
     counts = remote.get("statistics", {})
     snippet = remote.get("snippet", {})
     seconds = duration(remote.get("contentDetails", {}).get("duration"))
     row = {
-        "item_id": item_id, "day": day, "views": number(counts.get("viewCount")),
+        "views": number(counts.get("viewCount")),
         "likes": number(counts.get("likeCount")), "comments": number(counts.get("commentCount")),
-        "privacy": privacy, "duration_s": seconds, "pulled_at": stamp,
+        "privacy": privacy, "duration_s": seconds,
         "published_at": snippet.get("publishedAt"), "youtube_title": snippet.get("title"),
         "analytics_status": "unavailable" if privacy == "public" else None,
         "avg_view_seconds": None, "avg_view_pct": None, "engaged_views": None, "content_type": None, "kept_3s": None,
+        "reach": None, "shares": None, "saves": None,
     }
     curve = []
     if analytics and privacy == "public":
@@ -119,20 +281,11 @@ def snapshot(con, item_id, remote, stamp, analytics, remote_id, playback, playba
         except Exception as exc:
             reason = api_error(exc)
             row["analytics_status"] = reason
-            print(f"  {item_id}: analytics unavailable ({reason})", flush=True)
-    keys = ", ".join(row)
-    values = ", ".join("?" for _ in row)
-    updates = ", ".join(f"{key}=excluded.{key}" for key in row if key not in ("item_id", "day"))
-    with con:
-        con.execute(f"INSERT INTO stats ({keys}) VALUES ({values}) ON CONFLICT (item_id, day) DO UPDATE SET {updates}",
-                    tuple(row.values()))
-        con.execute("DELETE FROM retention WHERE item_id=? AND day=?", (item_id, day))
-        con.executemany("INSERT INTO retention VALUES (?, ?, ?, ?)",
-                        [(item_id, day, ratio, watch) for ratio, watch in curve])
+            print(f"  {remote_id}: analytics unavailable ({reason})", flush=True)
+    return row, curve
 
 
-def pull(cfg, when=None):
-    stamp = (when or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")
+def pull_youtube(cfg, stamp, snapshot_times):
     total = 0
     failed = False
     with closing(db.connect(cfg)) as con:
@@ -166,11 +319,186 @@ def pull(cfg, when=None):
             for item_id, upload in uploads.items():
                 remote_id = upload["remote_id"]
                 if remote_id in completed:
-                    snapshot(con, item_id, remote.get(remote_id, {}), stamp, analytics, remote_id,
-                             playback.get(remote_id, []), errors.get(remote_id))
+                    metrics, curve = youtube_metrics(remote.get(remote_id, {}), analytics, remote_id,
+                                                     playback.get(remote_id, []), errors.get(remote_id), stamp[:10])
+                    post = {**upload, "item_id": item_id, "platform": "youtube"}
+                    public_at = public_time(cfg, post, metrics.get("privacy"), metrics.get("published_at"), snapshot_times)
+                    store_snapshot(con, item_id, "youtube", metrics, stamp, public_at, curve, "api")
                     total += 1
     print(f"Stored {total} YouTube snapshots.", flush=True)
     return not failed
+
+
+def _ig_get(path, token, **params):
+    response = requests.get(f"{publish.IG_API}/{path}", params=params, headers=publish._ig_headers(token), timeout=30)
+    try:
+        body = response.json()
+    except ValueError:
+        raise RuntimeError(f"Instagram HTTP {response.status_code}")
+    if "error" in body:
+        error = body["error"]
+        message = error.get("message", error) if isinstance(error, dict) else error
+        raise RuntimeError(f"Instagram: {message}")
+    return body
+
+
+def instagram_insights(media_id, token):
+    body = _ig_get(f"{media_id}/insights", token, metric=IG_INSIGHT_METRICS)
+    values = {}
+    for entry in body.get("data", []):
+        raw = (entry.get("values") or [{}])[0].get("value")
+        values[entry.get("name")] = raw
+    media = _ig_get(media_id, token, fields="like_count,comments_count,timestamp,permalink")
+    watch_ms = values.get("ig_reels_avg_watch_time")
+    return {
+        "views": number(values.get("views")),
+        "reach": number(values.get("reach")),
+        "likes": number(values.get("likes") if values.get("likes") is not None else media.get("like_count")),
+        "comments": number(values.get("comments") if values.get("comments") is not None else media.get("comments_count")),
+        "shares": number(values.get("shares")),
+        "saves": number(values.get("saved")),
+        "avg_view_seconds": None if watch_ms is None else float(watch_ms) / 1000,
+        "avg_view_pct": None, "engaged_views": None, "kept_3s": None, "duration_s": None,
+        "privacy": "public", "published_at": media.get("timestamp"), "youtube_title": None,
+        "content_type": "REELS", "analytics_status": "available",
+    }
+
+
+def pull_instagram(cfg, stamp, snapshot_times):
+    posts = {key: post for key, post in platform_posts(cfg).items() if key[1] == "instagram"}
+    if not posts:
+        print("instagram: no linked posts", flush=True)
+        return True
+    try:
+        token, _user = publish.instagram_creds()
+    except (Exception, SystemExit) as exc:
+        print(f"instagram: insights unavailable ({api_error(exc)})", flush=True)
+        return False
+    stored = 0
+    failed = False
+    with closing(db.connect(cfg)) as con:
+        for (item_id, platform), post in posts.items():
+            media_id = post.get("remote_id")
+            if not media_id:
+                print(f"instagram {item_id}: no media id; link the post or enter stats by hand", flush=True)
+                failed = True
+                continue
+            try:
+                metrics = instagram_insights(media_id, token)
+            except Exception as exc:
+                failed = True
+                print(f"instagram {item_id}: insights unavailable ({api_error(exc)})", flush=True)
+                continue
+            public_at = public_time(cfg, post, "public", metrics.get("published_at"), snapshot_times)
+            store_snapshot(con, item_id, platform, metrics, stamp, public_at, None, "api")
+            stored += 1
+    print(f"Stored {stored} Instagram snapshots.", flush=True)
+    return not failed
+
+
+def tiktok_video_id(post, headers):
+    remote = post.get("remote_id") or ""
+    publish_id = post.get("publish_id") or (remote if remote.startswith("v_") else None)
+    if remote and not remote.startswith("v_"):
+        return remote
+    if not publish_id:
+        return None
+    response = requests.post(f"{publish.TT_API}/post/publish/status/fetch/", json={"publish_id": publish_id},
+                             headers=headers, timeout=30)
+    body = response.json()
+    if body.get("error", {}).get("code", "ok") != "ok":
+        raise RuntimeError(f"TikTok status: {body.get('error')}")
+    data = body.get("data") or {}
+    ids = data.get("publicaly_available_post_id") or data.get("publicly_available_post_id") or []
+    return str(ids[0]) if ids else None
+
+
+def tiktok_video_stats(video_ids, headers):
+    response = requests.post(
+        f"{publish.TT_API}/video/query/?fields=id,create_time,like_count,comment_count,share_count,view_count",
+        json={"filters": {"video_ids": video_ids}}, headers=headers, timeout=30)
+    body = response.json()
+    if body.get("error", {}).get("code", "ok") != "ok":
+        raise RuntimeError(f"TikTok video query: {body.get('error')}")
+    return {video["id"]: video for video in body.get("data", {}).get("videos", [])}
+
+
+def pull_tiktok(cfg, stamp, snapshot_times):
+    posts = {key: post for key, post in platform_posts(cfg).items() if key[1] == "tiktok"}
+    if not posts:
+        print("tiktok: no linked posts", flush=True)
+        return True
+    try:
+        token = publish.tiktok_token(cfg)
+    except (Exception, SystemExit) as exc:
+        print(f"tiktok: insights unavailable ({api_error(exc)})", flush=True)
+        return False
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json; charset=UTF-8"}
+    resolved = {}
+    failed = False
+    for (item_id, _platform), post in posts.items():
+        try:
+            video_id = tiktok_video_id(post, headers)
+        except Exception as exc:
+            failed = True
+            print(f"tiktok {item_id}: could not resolve video id ({api_error(exc)})", flush=True)
+            continue
+        if not video_id:
+            failed = True
+            print(f"tiktok {item_id}: no public video id yet (publish_id is not a video id)", flush=True)
+            continue
+        resolved[item_id] = (post, video_id)
+    stored = 0
+    videos = {}
+    ids = [video_id for _post, video_id in resolved.values()]
+    for start in range(0, len(ids), 20):
+        batch = ids[start:start + 20]
+        try:
+            videos.update(tiktok_video_stats(batch, headers))
+        except Exception as exc:
+            failed = True
+            print(f"tiktok: video query unavailable ({api_error(exc)})", flush=True)
+    with closing(db.connect(cfg)) as con:
+        for item_id, (post, video_id) in resolved.items():
+            video = videos.get(video_id)
+            if not video:
+                failed = True
+                print(f"tiktok {item_id}: video {video_id} was not returned", flush=True)
+                continue
+            created = video.get("create_time")
+            published_at = datetime.fromtimestamp(created, timezone.utc).isoformat(timespec="seconds") if created else None
+            metrics = {
+                "views": number(video.get("view_count")), "likes": number(video.get("like_count")),
+                "comments": number(video.get("comment_count")), "shares": number(video.get("share_count")),
+                "saves": None, "reach": None, "avg_view_seconds": None, "avg_view_pct": None,
+                "engaged_views": None, "kept_3s": None, "duration_s": None, "privacy": post.get("privacy") or "public",
+                "published_at": published_at, "youtube_title": None, "content_type": None,
+                "analytics_status": "available",
+            }
+            public_at = public_time(cfg, {**post, "item_id": item_id, "platform": "tiktok"},
+                                    metrics["privacy"], published_at, snapshot_times)
+            store_snapshot(con, item_id, "tiktok", metrics, stamp, public_at, None, "api")
+            stored += 1
+    print(f"Stored {stored} TikTok snapshots.", flush=True)
+    return not failed
+
+
+def pull(cfg, when=None, platform=None):
+    stamp = (when or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")
+    snapshot_times = snapshot_public_times(cfg)
+    wanted = [platform] if platform else list(PLATFORMS)
+    ok = True
+    if "youtube" in wanted:
+        ok = pull_youtube(cfg, stamp, snapshot_times) and ok
+    if "instagram" in wanted:
+        ig_ok = pull_instagram(cfg, stamp, snapshot_times)
+        if platform == "instagram":
+            ok = ig_ok and ok
+    if "tiktok" in wanted:
+        tt_ok = pull_tiktok(cfg, stamp, snapshot_times)
+        if platform == "tiktok":
+            ok = tt_ok and ok
+    return ok
 
 
 def features(cfg):
@@ -206,6 +534,8 @@ def groups(rows):
     for row in rows:
         if row.get("privacy") != "public":
             continue
+        if row.get("platform") not in (None, "youtube"):
+            continue
         values = {d: row.get(d) for d in dims}
         if n := values["words"]:
             values["words"] = "≤250" if n <= 250 else "251–300" if n <= 300 else "301+"
@@ -224,37 +554,185 @@ def groups(rows):
     }
 
 
+def _legacy_stats(con):
+    columns = {row["name"] for row in con.execute("PRAGMA table_info(stats)")}
+    return "platform" not in columns or "snapshot" not in columns
+
+
+def load_stat_rows(con):
+    latest, buckets, curves = {}, defaultdict(dict), defaultdict(list)
+    if con is None or not db.has_table(con, "stats"):
+        return latest, buckets, curves
+    if _legacy_stats(con):
+        latest = { (r["item_id"], "youtube"): dict(r) | {"platform": "youtube", "snapshot": "latest"}
+                   for r in con.execute("""
+                       SELECT s.* FROM stats s WHERE s.day=(SELECT MAX(t.day) FROM stats t WHERE t.item_id=s.item_id)""") }
+        if db.has_table(con, "retention"):
+            for point in con.execute("""
+                SELECT r.* FROM retention r
+                WHERE r.day=(SELECT MAX(t.day) FROM stats t WHERE t.item_id=r.item_id)
+                ORDER BY r.item_id, r.ratio"""):
+                curves[(point["item_id"], "youtube")].append([point["ratio"], point["watch"]])
+        return latest, buckets, curves
+    for row in con.execute("SELECT * FROM stats"):
+        key = (row["item_id"], row["platform"])
+        data = dict(row)
+        if row["snapshot"] == "latest":
+            latest[key] = data
+        elif row["snapshot"] in {name for name, _hours in AGE_BUCKETS}:
+            buckets[key][row["snapshot"]] = data
+        elif key not in latest or (data.get("pulled_at") or "") >= (latest[key].get("pulled_at") or ""):
+            latest[key] = data
+    if db.has_table(con, "retention"):
+        columns = {row["name"] for row in con.execute("PRAGMA table_info(retention)")}
+        if "platform" in columns:
+            for point in con.execute("""
+                SELECT r.* FROM retention r WHERE r.snapshot='latest'
+                ORDER BY r.item_id, r.platform, r.ratio"""):
+                curves[(point["item_id"], point["platform"])].append([point["ratio"], point["watch"]])
+        else:
+            for point in con.execute("SELECT r.* FROM retention r ORDER BY r.item_id, r.ratio"):
+                curves[(point["item_id"], "youtube")].append([point["ratio"], point["watch"]])
+    return latest, buckets, curves
+
+
+def due(cfg, when=None):
+    stamp = (when or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    snapshot_times = snapshot_public_times(cfg)
+    posts = platform_posts(cfg)
+    taken = defaultdict(set)
+    latest = {}
+    with db.reader(cfg) as con:
+        if con is not None and db.has_table(con, "stats") and not _legacy_stats(con):
+            for row in con.execute("SELECT item_id, platform, snapshot, privacy, published_at, public_at FROM stats"):
+                taken[(row["item_id"], row["platform"])].add(row["snapshot"])
+                if row["snapshot"] == "latest":
+                    latest[(row["item_id"], row["platform"])] = dict(row)
+        elif con is not None and db.has_table(con, "stats"):
+            for row in con.execute("SELECT item_id FROM stats"):
+                taken[(row["item_id"], "youtube")].add("latest")
+    rows = []
+    keys = set(posts) | set(latest)
+    for item_id, platform in sorted(keys):
+        post = posts.get((item_id, platform), {"item_id": item_id, "platform": platform})
+        pulled = latest.get((item_id, platform), {})
+        public_at = (pulled.get("public_at") or
+                     public_time(cfg, post, pulled.get("privacy") or post.get("privacy"),
+                                 pulled.get("published_at"), snapshot_times))
+        age = hours_between(public_at, stamp)
+        for bucket, hours in AGE_BUCKETS:
+            if bucket in taken[(item_id, platform)]:
+                continue
+            if age is None or age < hours:
+                continue
+            overdue = age >= hours + 24
+            rows.append({
+                "item_id": item_id, "platform": platform, "snapshot": bucket, "public_at": public_at,
+                "age_hours": age, "due_after_hours": hours, "overdue": overdue,
+                "remote_id": post.get("remote_id"),
+            })
+    return rows
+
+
 def report(cfg, when=None):
-    today = (when or datetime.now(timezone.utc)).astimezone(timezone.utc).date()
+    now = when or datetime.now(timezone.utc)
+    today = now.astimezone(timezone.utc).date()
     source = features(cfg)
     result = []
-    latest = {}
-    curves = defaultdict(list)
+    snapshot_times = snapshot_public_times(cfg)
     with db.reader(cfg) as con:
-        if con is not None and db.has_table(con, "stats"):
+        if con is not None:
             con.execute("BEGIN")
-            latest = {r["item_id"]: dict(r) for r in con.execute("""
-                SELECT s.* FROM stats s WHERE s.day=(SELECT MAX(t.day) FROM stats t WHERE t.item_id=s.item_id)""")}
-            if db.has_table(con, "retention"):
-                for point in con.execute("""
-                    SELECT r.* FROM retention r
-                    WHERE r.day=(SELECT MAX(t.day) FROM stats t WHERE t.item_id=r.item_id)
-                    ORDER BY r.item_id, r.ratio"""):
-                    curves[point["item_id"]].append([point["ratio"], point["watch"]])
-    for account, uploads in upload_accounts(cfg).items():
-        for item_id, upload in uploads.items():
-            row = {"item_id": item_id, **latest.get(item_id, {})}
-            row.update(source.get(item_id, {"kind": "leet" if account == "lc" else "unknown"}))
-            when_public = row.get("published_at") or upload["at"]
-            try:
-                age = max(0, (today - datetime.fromisoformat(when_public).astimezone(timezone.utc).date()).days)
-            except (TypeError, ValueError):
-                age = None
-            row.update(account=account, remote_id=upload["remote_id"], age_days=age, retention=curves[item_id])
-            result.append(row)
-    result.sort(key=lambda i: i["item_id"])
-    return {"rows": result, "groups": groups(result),
+        latest, buckets, curves = load_stat_rows(con)
+    posts = platform_posts(cfg)
+    keys = set(posts) | set(latest) | set(buckets)
+    for item_id, platform in keys:
+        post = posts.get((item_id, platform), {"item_id": item_id, "platform": platform})
+        pulled = latest.get((item_id, platform), {})
+        row = {"item_id": item_id, "platform": platform, **pulled}
+        kind_default = "leet" if platform == "youtube" and publish.yt_account(cfg, item_id) == "lc" else "unknown"
+        row.update(source.get(item_id, {"kind": kind_default}))
+        public_at = public_time(cfg, post, row.get("privacy") or post.get("privacy"),
+                                row.get("published_at"), snapshot_times)
+        age = hours_between(public_at, now)
+        try:
+            age_days = None if not public_at else max(0, (today - parse_time(public_at).date()).days)
+        except (TypeError, ValueError, AttributeError):
+            age_days = None
+        snaps = buckets.get((item_id, platform), {})
+        row.update(
+            account=publish.yt_account(cfg, item_id) if platform == "youtube" else platform,
+            remote_id=post.get("remote_id"), age_days=age_days, age_hours=age, public_at=public_at,
+            retention=curves[(item_id, platform)],
+            snapshots={name: snaps.get(name) for name, _hours in AGE_BUCKETS},
+            views_24h=(snaps.get("24h") or {}).get("views"),
+            views_72h=(snaps.get("72h") or {}).get("views"),
+            views_7d=(snaps.get("7d") or {}).get("views"),
+        )
+        result.append(row)
+    result.sort(key=lambda i: (i["item_id"], i["platform"]))
+    due_rows = due(cfg, now)
+    return {"rows": result, "groups": groups(result), "due": due_rows,
             "last_pulled": max((r["pulled_at"] for r in result if r.get("pulled_at")), default=None)}
+
+
+def record_manual(cfg, item_id, platform, metrics, when=None, public_at=None, source="manual"):
+    if platform not in PLATFORMS:
+        raise ValueError(f"unknown platform '{platform}'")
+    stamp = (when or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")
+    posts = platform_posts(cfg)
+    post = posts.get((item_id, platform), {"item_id": item_id, "platform": platform, "at": None})
+    if public_at:
+        post = {**post, "public_at": public_at}
+        with publication.locked(cfg) as log:
+            current = dict(log.get(item_id, {}).get(platform, {}))
+            current["public_at"] = public_at
+            if post.get("remote_id") and not current.get("id"):
+                current["id"] = post["remote_id"]
+            if post.get("at") and not current.get("at"):
+                current["at"] = post["at"]
+            publication.record(cfg, log, item_id, platform, current)
+    snapshot_times = snapshot_public_times(cfg)
+    resolved = public_time(cfg, {**post, "item_id": item_id, "platform": platform},
+                           metrics.get("privacy"), metrics.get("published_at"), snapshot_times)
+    payload = {
+        "views": number(metrics.get("views")), "likes": number(metrics.get("likes")),
+        "comments": number(metrics.get("comments")), "shares": number(metrics.get("shares")),
+        "saves": number(metrics.get("saves")), "reach": number(metrics.get("reach")),
+        "avg_view_seconds": real(metrics.get("avg_view_seconds")),
+        "avg_view_pct": real(metrics.get("avg_view_pct")),
+        "engaged_views": number(metrics.get("engaged_views")),
+        "kept_3s": real(metrics.get("kept_3s")),
+        "privacy": metrics.get("privacy") or ("public" if platform == "instagram" else post.get("privacy")),
+        "duration_s": real(metrics.get("duration_s")),
+        "published_at": metrics.get("published_at") or resolved,
+        "youtube_title": metrics.get("youtube_title"),
+        "content_type": metrics.get("content_type"),
+        "analytics_status": source,
+    }
+    with closing(db.connect(cfg)) as con:
+        filled = store_snapshot(con, item_id, platform, payload, stamp, resolved, None, source)
+    print(f"{item_id} {platform}: stored {source} stats"
+          + (f" ({', '.join(filled)} snapshot)" if filled else ""), flush=True)
+    return filled
+
+
+def import_csv(cfg, path, when=None):
+    text = path.read_text() if hasattr(path, "read_text") else str(path)
+    if hasattr(path, "read_text"):
+        handle = io.StringIO(text)
+    else:
+        handle = io.StringIO(text)
+    reader = csv.DictReader(handle)
+    if not reader.fieldnames or "item_id" not in reader.fieldnames or "platform" not in reader.fieldnames:
+        raise ValueError("CSV needs item_id and platform columns")
+    count = 0
+    for row in reader:
+        record_manual(cfg, row["item_id"].strip(), row["platform"].strip(), row, when,
+                      public_at=row.get("public_at") or None, source="import")
+        count += 1
+    print(f"Imported {count} stats rows.", flush=True)
+    return count
 
 
 def normalized_title(value):
@@ -294,7 +772,90 @@ def caption_titles(cfg, item_id, fallback):
     return {normalized_title(t) for t in (title, title[:100], publish.youtube_title(cfg, item_id, title))}
 
 
-def link(cfg, dry_run=False):
+def linked_ids(cfg, platform):
+    return {post["remote_id"] for (item_id, plat), post in platform_posts(cfg).items()
+            if plat == platform and post.get("remote_id")}
+
+
+def link_manual(cfg, item_id, platform, remote_id, url=None, public_at=None, dry_run=False):
+    if platform not in PLATFORMS:
+        raise ValueError(f"unknown platform '{platform}'")
+    if not item_id or not remote_id:
+        raise ValueError("stats link needs --item and --remote")
+    result = {"id": remote_id}
+    if url:
+        result["url"] = url
+    elif platform == "youtube":
+        result["url"] = f"https://youtu.be/{remote_id}"
+    if public_at:
+        result["public_at"] = public_at
+    if dry_run:
+        print(f"{item_id} {platform}: would link {remote_id}")
+        return {item_id: remote_id}
+    with publication.locked(cfg) as log:
+        publication.record(cfg, log, item_id, platform, result)
+        db.set_status(cfg, item_id, "posted")
+    print(f"{item_id} {platform}: linked {remote_id}")
+    return {item_id: remote_id}
+
+
+def link_instagram(cfg, dry_run=False):
+    try:
+        token, user_id = publish.instagram_creds()
+    except (Exception, SystemExit) as exc:
+        print(f"instagram: could not list media ({api_error(exc)}); pass --item and --remote to link by hand", flush=True)
+        return {}
+    titles = defaultdict(set)
+    body = _ig_get(f"{user_id}/media", token, fields="id,caption,permalink,timestamp", limit=50)
+    while True:
+        for media in body.get("data", []):
+            caption = (media.get("caption") or "").split("\n", 1)[0]
+            title = normalized_title(caption)
+            if title:
+                titles[title].add(media["id"])
+        next_url = (body.get("paging") or {}).get("next")
+        if not next_url:
+            break
+        body = requests.get(next_url, headers=publish._ig_headers(token), timeout=30).json()
+        if "error" in body:
+            print(f"instagram: could not list media ({body['error']})", flush=True)
+            break
+    used = linked_ids(cfg, "instagram")
+    posted_ids = posted(cfg)
+    pending = posted_ids - {item_id for item_id, platform in platform_posts(cfg) if platform == "instagram"}
+    source = features(cfg)
+    matches = {}
+    reverse = defaultdict(set)
+    possible = {}
+    for item_id in pending:
+        wanted = caption_titles(cfg, item_id, source.get(item_id, {}).get("title"))
+        remotes = set().union(*(titles.get(t, set()) for t in wanted)) - used if wanted else set()
+        possible[item_id] = remotes
+        for remote in remotes:
+            reverse[remote].add(item_id)
+    for item_id, remotes in possible.items():
+        if len(remotes) == 1:
+            remote = next(iter(remotes))
+            if len(reverse[remote]) == 1:
+                matches[item_id] = remote
+    if matches and not dry_run:
+        with publication.locked(cfg) as log:
+            taken = linked_ids(cfg, "instagram")
+            for item_id, remote in list(matches.items()):
+                if remote in taken:
+                    del matches[item_id]
+                    continue
+                publication.record(cfg, log, item_id, "instagram", {"id": remote})
+                db.set_status(cfg, item_id, "posted")
+                taken.add(remote)
+    for item_id in sorted(pending):
+        remote = matches.get(item_id)
+        print(f"{item_id} instagram: {'would link' if dry_run else 'match'} {remote}" if remote
+              else f"{item_id} instagram: no unique match")
+    return matches
+
+
+def link_youtube(cfg, dry_run=False):
     uploads = {i: u["remote_id"] for account in upload_accounts(cfg).values() for i, u in account.items()}
     used = set(uploads.values())
     posted_ids = posted(cfg)
@@ -338,4 +899,21 @@ def link(cfg, dry_run=False):
     for item_id in sorted(pending):
         remote = matches.get(item_id)
         print(f"{item_id}: {'would link' if dry_run else 'match'} {remote}" if remote else f"{item_id}: no unique match")
+    return matches
+
+
+def link(cfg, dry_run=False, platform=None, item_id=None, remote_id=None, url=None, public_at=None):
+    if item_id or remote_id:
+        return link_manual(cfg, item_id, platform or "youtube", remote_id, url, public_at, dry_run)
+    if platform in (None, "youtube"):
+        matches = link_youtube(cfg, dry_run)
+        if platform == "youtube":
+            return matches
+    else:
+        matches = {}
+    if platform in (None, "instagram"):
+        matches = {**matches, **{f"{k}:instagram": v for k, v in link_instagram(cfg, dry_run).items()}}
+    if platform in (None, "tiktok"):
+        print("tiktok: automatic title matching needs a public video list; "
+              "pass --item and --remote with the video id from the TikTok app", flush=True)
     return matches

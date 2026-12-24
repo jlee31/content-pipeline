@@ -293,6 +293,7 @@ def examples(cfg, n=5):
     except (sqlite3.Error, KeyError):
         return []
     rows = [r for r in report_rows if r.get("kind") == "meme" and r.get("privacy") == "public"
+            and r.get("platform") in (None, "youtube")
             and r.get("caption") and (r.get("views") is not None or r.get("kept_3s") is not None)]
     if len(rows) < 5:
         return []

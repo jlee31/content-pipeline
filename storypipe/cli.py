@@ -23,7 +23,10 @@
   schedule                                   -> give every rendered story a spaced YouTube publishAt slot,
                                                 capped at publish.daily_cap/day; TikTok stays manual
   status                                     -> counts per status + the queue, with file state warnings
-  stats [--json] | stats pull | stats link [--dry-run] -> YouTube snapshots, retention and hand-posted links
+  stats [--json] | stats pull [--platform youtube|instagram|tiktok] | stats due [--json]
+  stats enter --item ID --platform instagram|tiktok|youtube --views N ...
+  stats import <csv> | stats link [--dry-run] [--platform ...] [--item ID --remote ID]
+
   winners                                    -> rank recent GTA-clip Shorts against each account's median;
                                                 write assets/trending/briefs/<date>.md
   leet "<question>" [--notes "..."]          -> narrated LeetCode animation in animations/<slug>/ (headless agent)
@@ -89,6 +92,20 @@ def main(argv=None):
     p.add_argument("--llm", help="auto/automemes/leet: claude | codex | openrouter | <provider>:<model> (default: config.yaml agents:)")
     p.add_argument("--json", action="store_true", help="stats: print the report as JSON")
     p.add_argument("--dry-run", action="store_true", help="stats link: preview matches")
+    p.add_argument("--platform", choices=["youtube", "instagram", "tiktok"], help="stats: one platform")
+    p.add_argument("--item", help="stats enter/link: pipeline item id")
+    p.add_argument("--remote", help="stats link: platform video or media id")
+    p.add_argument("--url", help="stats link: public URL")
+    p.add_argument("--public-at", help="stats enter/link: ISO 8601 time the video became public")
+    p.add_argument("--views", type=float, help="stats enter: views")
+    p.add_argument("--likes", type=float, help="stats enter: likes")
+    p.add_argument("--comments", type=float, help="stats enter: comments")
+    p.add_argument("--shares", type=float, help="stats enter: shares")
+    p.add_argument("--saves", type=float, help="stats enter: saves")
+    p.add_argument("--reach", type=float, help="stats enter: reach")
+    p.add_argument("--avg-view-seconds", type=float, help="stats enter: average watch seconds")
+    p.add_argument("--avg-view-pct", type=float, help="stats enter: average percent viewed")
+    p.add_argument("--privacy", help="stats enter: public or private")
     p.add_argument("--days", type=float, default=7, help="usage: lookback in days")
     args = p.parse_args(argv)
     cfg = config.load()
@@ -114,24 +131,57 @@ def main(argv=None):
     if args.command == "status":
         return print(db.report(cfg))
     if args.command == "stats":
-        if args.source not in (None, "pull", "link") or args.times:
-            p.error("stats [--json] | stats pull | stats link [--dry-run]")
+        if args.source not in (None, "pull", "link", "due", "enter", "import"):
+            p.error("stats [--json] | stats pull | stats due | stats enter | stats import <csv> | stats link")
         if args.source == "pull":
-            if not stats.pull(cfg):
+            if args.times:
+                p.error("stats pull [--platform youtube|instagram|tiktok]")
+            if not stats.pull(cfg, platform=args.platform):
                 raise SystemExit(1)
             return
-        if args.source == "link":
-            stats.link(cfg, args.dry_run)
+        if args.source == "due":
+            rows = stats.due(cfg)
+            if args.json:
+                return print(json.dumps(rows))
+            if not rows:
+                print("No snapshots are due.")
+                return
+            print(f"{'ID':<42} {'PLATFORM':<10} {'SNAP':<5} {'AGE H':>7} {'STATE'}")
+            for row in rows:
+                state = "overdue" if row["overdue"] else "due"
+                age = "—" if row["age_hours"] is None else f"{row['age_hours']:.1f}"
+                print(f"{row['item_id']:<42} {row['platform']:<10} {row['snapshot']:<5} {age:>7} {state}")
             return
+        if args.source == "enter":
+            if not args.item or not args.platform:
+                p.error("stats enter --item ID --platform youtube|instagram|tiktok [--views N ...]")
+            stats.record_manual(cfg, args.item, args.platform, {
+                "views": args.views, "likes": args.likes, "comments": args.comments, "shares": args.shares,
+                "saves": args.saves, "reach": args.reach, "avg_view_seconds": args.avg_view_seconds,
+                "avg_view_pct": args.avg_view_pct, "privacy": args.privacy,
+            }, public_at=args.public_at)
+            return
+        if args.source == "import":
+            if len(args.times) != 1:
+                p.error("stats import <csv>")
+            stats.import_csv(cfg, Path(args.times[0]))
+            return
+        if args.source == "link":
+            stats.link(cfg, args.dry_run, args.platform, args.item, args.remote, args.url, args.public_at)
+            return
+        if args.times:
+            p.error("stats [--json] | stats pull | stats due | stats enter | stats import <csv> | stats link")
         report = stats.report(cfg)
         if args.json:
             return print(json.dumps(report))
-        print(f"{'ID':<42} {'PRIVACY':<9} {'AGE':>4} {'LEN':>5} {'VIEWS':>8} {'ENGAGED':>8} {'AVG %':>6} {'LIKES':>6} {'COMMENTS':>8}")
+        print(f"{'ID':<32} {'PLAT':<9} {'PRIVACY':<9} {'AGE':>4} {'VIEWS':>8} {'24H':>7} {'72H':>7} {'7D':>7} {'LIKES':>6}")
         for row in report["rows"]:
-            values = [row.get(key) for key in ("age_days", "duration_s", "views", "engaged_views", "avg_view_pct", "likes", "comments")]
+            values = [row.get(key) for key in ("age_days", "views", "views_24h", "views_72h", "views_7d", "likes")]
             values = ["—" if v is None else f"{v:g}" for v in values]
-            print(f"{row['item_id']:<42} {row.get('privacy') or '—':<9} " + " ".join(
-                f"{value:>{width}}" for value, width in zip(values, (4, 5, 8, 8, 6, 6, 8))))
+            print(f"{row['item_id']:<32} {row.get('platform') or '—':<9} {row.get('privacy') or '—':<9} " + " ".join(
+                f"{value:>{width}}" for value, width in zip(values, (4, 8, 7, 7, 7, 6))))
+        if report["due"]:
+            print(f"{len(report['due'])} snapshots due. Run `stats due` for the list.")
         return
     if args.command == "batch":
         return batch(cfg)
