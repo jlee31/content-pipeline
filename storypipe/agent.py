@@ -483,8 +483,14 @@ Report RESULT: <name> <seconds>s for each draft or SKIPPED: <reason>."""
         usage.record(cfg, "automemes-legacy", *llm.choice(cfg, "automemes", use), counts, time.monotonic() - started)
     results = list(dict.fromkeys(parse_results(reply))) if cli == "codex" else parse_results(reply)
     stamp_scores(cfg.get("memes_dir"), video, scored_moments)
+    provider, model = llm.choice(cfg, "automemes", use)
+    from storypipe import snapshots
     for kind, rest in results:
         print(f"  {kind}: {rest}", flush=True)
+        if kind == "RESULT":
+            name = rest.split()[0] if rest.strip() else ""
+            if name:
+                snapshots.set_provenance(cfg, Path(name).stem, "legacy", provider=provider, model=model)
     if not results:
         print(f"automemes: no RESULT lines, see {shown}")
     return results

@@ -45,8 +45,14 @@ def archived_caption(cfg, item_id):
     return Path(cfg["work_dir"]) / "posted-captions" / f"{item_id}.txt"
 
 
-def mark_posted(cfg, ids):
-    """Add ids to posted.txt and delete their output/review/ files. Returns the ids marked."""
+def mark_posted(cfg, ids, *, platforms=None, by=None, at=None):
+    """Add ids to posted.txt and delete their output/review/ files. Returns the ids marked.
+
+    Snapshots are captured first so creative metadata survives review-file deletion.
+    Optional platforms/by/at cover hand-posts that never went through publish.run.
+    """
+    from storypipe import db, snapshots  # late import: db has no dependency on config
+
     new = [i for i in ids if i not in posted(cfg)]
     for i in ids:
         caption = cfg["review_dir"] / f"{i}.txt"
@@ -54,12 +60,15 @@ def mark_posted(cfg, ids):
             archive = archived_caption(cfg, i)
             archive.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(caption, archive)
+    # Freeze only ids being marked now. A later posted re-run must not save an edited draft.
+    for i in new:
+        snapshots.freeze_creative(cfg, i)
+    snapshots.capture_for_posted(cfg, ids, platforms=platforms, by=by, at=at)
     with cfg["posted_file"].open("a") as f:
         f.writelines(f"{i}\n" for i in new)
     for i in ids:
         for ext in (".mp4", ".jpg", ".txt"):
             (cfg["review_dir"] / f"{i}{ext}").unlink(missing_ok=True)
-    from storypipe import db  # late import: db has no dependency on config
     for i in ids:
         db.set_status(cfg, i, "posted")
     return new
