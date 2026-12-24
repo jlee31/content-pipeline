@@ -1,9 +1,10 @@
 """Platform snapshots, fixed-age stats, and hand-posted links for the Storydesk Stats tab."""
 import csv
+import fcntl
 import io
 import re
 from collections import defaultdict
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from statistics import mean
 
@@ -11,12 +12,13 @@ import requests
 
 from storypipe import db, handpost, ingest, meme, publication, publish, snapshots, voice
 from storypipe.clean import human
-from storypipe.config import archived_caption, posted
+from storypipe.config import archived_caption, posted, read_json, write_json
 
 METRICS = ("views", "avg_view_seconds", "avg_view_pct", "engaged_views", "kept_3s")
 PLAYBACK_METRICS = "engagedViews,averageViewDuration,averageViewPercentage"
 PLATFORMS = ("youtube", "instagram", "tiktok")
 AGE_BUCKETS = (("24h", 24), ("72h", 72), ("7d", 168))
+REFRESH_HOURS = 20  # same as statsRefreshInterval in desk/stats.go
 STAT_FIELDS = (
     "views", "avg_view_seconds", "avg_view_pct", "likes", "comments", "privacy", "duration_s",
     "pulled_at", "published_at", "youtube_title", "engaged_views", "content_type", "kept_3s",
@@ -433,6 +435,10 @@ def pull_tiktok(cfg, stamp, snapshot_times):
     except (Exception, SystemExit) as exc:
         print(f"tiktok: insights unavailable ({api_error(exc)})", flush=True)
         return False
+    granted = publish.token_scopes(read_json(cfg["work_dir"] / "tiktok_token.json"))
+    if granted and publish.TT_STATS_SCOPE not in granted:
+        print("tiktok: this login can't read video stats; run `tiktok-auth --stats` (see README)", flush=True)
+        return False
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json; charset=UTF-8"}
     resolved = {}
     failed = False
@@ -446,6 +452,10 @@ def pull_tiktok(cfg, stamp, snapshot_times):
         if not video_id:
             failed = True
             print(f"tiktok {item_id}: no public video id yet (publish_id is not a video id)", flush=True)
+            continue
+        if not video_id.isdigit():  # a short share link's code; one bad id can fail the whole batch
+            failed = True
+            print(f"tiktok {item_id}: '{video_id}' is not a video id; log the post again with its full link", flush=True)
             continue
         resolved[item_id] = (post, video_id)
     stored = 0
@@ -483,21 +493,66 @@ def pull_tiktok(cfg, stamp, snapshot_times):
     return not failed
 
 
-def pull(cfg, when=None, platform=None):
-    stamp = (when or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")
-    snapshot_times = snapshot_public_times(cfg)
-    wanted = [platform] if platform else list(PLATFORMS)
+def pull_log_path(cfg):
+    return cfg["work_dir"] / "stats-pull.json"
+
+
+def read_pull_log(cfg):
+    try:
+        return read_json(pull_log_path(cfg))
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+@contextmanager
+def pull_lock(cfg):
+    """One pull at a time: the scheduled one and Storydesk's can start together."""
+    cfg["work_dir"].mkdir(parents=True, exist_ok=True)
+    with pull_log_path(cfg).with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def platforms_to_pull(cfg, when):
+    """Platforms worth a scheduled pull now: a 24h/72h/7d mark passed since the last try, the last try is
+    REFRESH_HOURS old, or it failed. Failures wait 1h, 2h, 4h... so a missing permission isn't hit every hour."""
+    log = read_pull_log(cfg)
+    due_rows = due(cfg, when)
+    wanted = []
+    for platform in PLATFORMS:
+        last = log.get(platform) or {}
+        waited = hours_between(last.get("at"), when.isoformat())
+        failures = last.get("failures", 0)
+        retry = min(2 ** (failures - 1), REFRESH_HOURS) if failures else REFRESH_HOURS
+        # a mark is new when it passed after the last try, i.e. more recently than `waited` hours ago
+        if (waited is None or waited >= retry - 0.1  # hourly runs drift by a few seconds
+                or any(row["platform"] == platform and row["age_hours"] - row["due_after_hours"] < waited
+                       for row in due_rows)):
+            wanted.append(platform)
+    return wanted
+
+
+def pull(cfg, when=None, platform=None, if_due=False):
+    when = (when or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    stamp = when.isoformat(timespec="seconds")
+    pullers = {"youtube": pull_youtube, "instagram": pull_instagram, "tiktok": pull_tiktok}
     ok = True
-    if "youtube" in wanted:
-        ok = pull_youtube(cfg, stamp, snapshot_times) and ok
-    if "instagram" in wanted:
-        ig_ok = pull_instagram(cfg, stamp, snapshot_times)
-        if platform == "instagram":
-            ok = ig_ok and ok
-    if "tiktok" in wanted:
-        tt_ok = pull_tiktok(cfg, stamp, snapshot_times)
-        if platform == "tiktok":
-            ok = tt_ok and ok
+    with pull_lock(cfg):
+        wanted = [platform] if platform else list(PLATFORMS)
+        if if_due:
+            ready = platforms_to_pull(cfg, when)
+            wanted = [name for name in wanted if name in ready]
+            if not wanted:
+                return True
+            print(f"{stamp} pulling {', '.join(wanted)}", flush=True)
+        snapshot_times = snapshot_public_times(cfg)
+        for name in wanted:
+            pulled = pullers[name](cfg, stamp, snapshot_times)
+            log = read_pull_log(cfg)
+            failures = 0 if pulled else (log.get(name) or {}).get("failures", 0) + 1
+            write_json(pull_log_path(cfg), {**log, name: {"at": stamp, "failures": failures}})
+            if name == "youtube" or platform:
+                ok = pulled and ok
     return ok
 
 

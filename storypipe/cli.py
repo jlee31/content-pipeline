@@ -29,7 +29,8 @@
   schedule                                   -> give every rendered story a spaced YouTube publishAt slot,
                                                 capped at publish.daily_cap/day; TikTok stays manual
   status                                     -> counts per status + the queue, with file state warnings
-  stats [--json] | stats pull [--platform youtube|instagram|tiktok] | stats due [--json]
+  stats [--json] | stats pull [--platform youtube|instagram|tiktok] [--if-due] | stats due [--json]
+  stats schedule [status|off]                -> pull due stats every hour in the background (macOS)
   stats enter --item ID --platform instagram|tiktok|youtube --views N ...
   stats import <csv> | stats link [--dry-run] [--platform ...] [--item ID --remote ID]
 
@@ -50,7 +51,7 @@ from pathlib import Path
 
 from storypipe import background, captions, card, clean, config, ingest, meme, render, scan, voice
 from storypipe import (agent, db, fetch, grade, handpost, leet, llm, palmier, publish, schedule, snapshots, stats,
-                       winners)
+                       stats_schedule, winners)
 
 STAGES = {
     "script": clean.run,
@@ -90,6 +91,7 @@ def main(argv=None):
     p.add_argument("--force", action="store_true", help="scan: rescan files already scanned | youtube-auth: sign in again even if logged in")
     p.add_argument("--yt", action="store_true", help="upload: YouTube only")
     p.add_argument("--keep-review-until-both", action="store_true", help="upload: keep the review files until every platform succeeds")
+    p.add_argument("--stats", action="store_true", help="tiktok-auth: also ask for video stats (the app needs video.list)")
     p.add_argument("--tt", action="store_true", help="upload: TikTok only")
     p.add_argument("--ig", action="store_true", help="upload: Instagram (public, not in the default; must be asked for)")
     p.add_argument("--notes", help="leet or meme-revise: instructions for the agent")
@@ -113,6 +115,7 @@ def main(argv=None):
     p.add_argument("--llm", help="auto/automemes/leet: claude | codex | openrouter | <provider>:<model> (default: config.yaml agents:)")
     p.add_argument("--json", action="store_true", help="stats: print the report as JSON")
     p.add_argument("--dry-run", action="store_true", help="stats link / snapshots backfill: preview only")
+    p.add_argument("--if-due", action="store_true", help="stats pull: only platforms with a new snapshot due or an old pull")
     p.add_argument("--item", help="stats enter/link: pipeline item id")
     p.add_argument("--remote", help="stats link: platform video or media id")
     p.add_argument("--public-at", help="stats enter/link: ISO 8601 time the video became public")
@@ -151,17 +154,21 @@ def main(argv=None):
     if args.command == "status":
         return print(db.report(cfg))
     if args.command == "stats":
-        if args.source not in (None, "pull", "link", "due", "enter", "import"):
-            p.error("stats [--json] | stats pull | stats due | stats enter | stats import <csv> | stats link")
+        if args.source not in (None, "pull", "link", "due", "enter", "import", "schedule"):
+            p.error("stats [--json] | stats pull | stats schedule | stats due | stats enter | stats import <csv> | stats link")
         if len(args.platforms or []) > 1:
             p.error("stats takes one --platform")
         platform = args.platforms[0] if args.platforms else None
         if args.source == "pull":
             if args.times:
-                p.error("stats pull [--platform youtube|instagram|tiktok]")
-            if not stats.pull(cfg, platform=platform):
+                p.error("stats pull [--platform youtube|instagram|tiktok] [--if-due]")
+            if not stats.pull(cfg, platform=platform, if_due=args.if_due):
                 raise SystemExit(1)
             return
+        if args.source == "schedule":
+            if len(args.times) > 1:
+                p.error("stats schedule [status|off]")
+            return stats_schedule.run(args.times[0] if args.times else None)
         if args.source == "due":
             rows = stats.due(cfg)
             if args.json:
@@ -193,7 +200,7 @@ def main(argv=None):
             stats.link(cfg, args.dry_run, platform, args.item, args.remote, args.url, args.public_at)
             return
         if args.times:
-            p.error("stats [--json] | stats pull | stats due | stats enter | stats import <csv> | stats link")
+            p.error("stats [--json] | stats pull | stats schedule | stats due | stats enter | stats import <csv> | stats link")
         report = stats.report(cfg)
         if args.json:
             return print(json.dumps(report))
@@ -263,7 +270,7 @@ def main(argv=None):
             return print("schedule: nothing rendered and waiting")
         return print("\n".join(f"  scheduled  {i}  {at}" for i, at in scheduled))
     if args.command == "tiktok-auth":
-        return publish.tiktok_auth(cfg)
+        return publish.tiktok_auth(cfg, stats=args.stats)
     if args.command == "instagram-status":  # for storydesk: {status, message}
         return print(json.dumps(publish.instagram_account_status(cfg)))
     if args.command == "scan":
