@@ -19,8 +19,10 @@
   drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> output/cuts/<stem>/drives/
   palmier <file> <start> <end> [--look punchy|natural|warm|crisp|none] [--name x]
                                              -> grade + sharpen that stretch in Palmier Pro (must be open), 4K export to output/cuts/palmier/
-  posted <id ...> | posted all               -> mark uploaded: delete from output/review/, never re-render
-                                                [--platform yt|tt|ig] [--by who] [--at ISO8601]
+  posted <id ...> | posted all               -> flag as posted with details missing; keep review files
+  posted <id> --platform yt|tt|ig --url URL [--remote-id ID] [--at ISO] [--by NAME]
+                                             -> log a hand post; review files leave only after every intended platform
+  posted-check                               -> report mismatches among uploads, published.json, and posted.txt
   snapshots backfill [--dry-run]             -> one-time publish snapshots for already-posted items
   snapshots export [--csv PATH]              -> export publish_snapshots_v (default work/publish_snapshots.csv)
   provenance <id> <legacy|scout|hand>        -> record how a meme draft was created (first write wins)
@@ -44,7 +46,8 @@ import time
 from pathlib import Path
 
 from storypipe import background, captions, card, clean, config, ingest, meme, render, scan, voice
-from storypipe import agent, db, fetch, grade, leet, llm, palmier, publish, schedule, snapshots, stats, winners
+from storypipe import (agent, db, fetch, grade, handpost, leet, llm, palmier, publish, schedule, snapshots, stats,
+                       winners)
 
 STAGES = {
     "script": clean.run,
@@ -65,11 +68,18 @@ def resolve(cfg, source, text):
     return source
 
 
+def platform_name(raw):
+    name = {"yt": "youtube", "tt": "tiktok", "ig": "instagram"}.get(raw.strip().lower(), raw.strip().lower())
+    if name not in handpost.PLATFORMS:
+        raise argparse.ArgumentTypeError(f"unknown platform '{raw}' (youtube|tiktok|instagram)")
+    return name
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["add", "make", "batch", *STAGES, "scan", "find", "peek", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
-                                       "snapshots", "provenance",
+                                       "posted-check", "snapshots", "provenance",
                                        "fetch", "auto", "automemes", "finish-memes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "winners", "usage", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
@@ -83,8 +93,10 @@ def main(argv=None):
     p.add_argument("--draft", help="meme-revise: current draft text, including unsaved edits")
     p.add_argument("--stage", action="store_true", help="leet: just stage an existing render for upload")
     p.add_argument("--at", help="upload/posted: ISO 8601 UTC time (YouTube publishAt, or hand-post public time)")
-    p.add_argument("--platform", action="append", dest="platforms",
-                   help="posted: platform for the hand-post snapshot (youtube|tiktok|instagram); repeatable")
+    p.add_argument("--platform", action="append", dest="platforms", type=platform_name,
+                   help="posted: platform for a hand-post log (youtube|tiktok|instagram, or yt|tt|ig)")
+    p.add_argument("--url", help="posted: public URL of a hand post")
+    p.add_argument("--remote-id", dest="remote_id", help="posted: remote video id when the URL is not handy")
     p.add_argument("--by", help="posted: who hand-posted the video")
     p.add_argument("--csv", help="snapshots export: output CSV path (default work/publish_snapshots.csv)")
     p.add_argument("--mode", choices=["legacy", "scout"], help="automemes: override the editing mode")
@@ -111,7 +123,7 @@ def main(argv=None):
     # Storydesk calls these helpers for configuration, previews and account checks.
     if args.command not in ("llm", "llm-env", "flag-window", "meme-caption-preview",
                             "youtube-auth", "youtube-status", "tiktok-auth",
-                            "instagram-status", "schedule", "stats", "winners",
+                            "instagram-status", "schedule", "stats", "winners", "posted-check",
                             "snapshots", "provenance"):
         db.check_files(cfg)
     if args.command == "flag-window":
@@ -222,6 +234,8 @@ def main(argv=None):
         return grade.run(cfg, args.source, args.look.split(",") if args.look else None, args.seconds)
     if args.command == "drives":
         return scan.drives(cfg, args.source, *(int(x) for x in args.times[:2]))
+    if args.command == "posted-check":
+        return print(handpost.format_check(handpost.check(cfg)))
     if args.command == "snapshots":
         if args.source == "backfill":
             result = snapshots.backfill(cfg, dry_run=args.dry_run)
@@ -256,23 +270,18 @@ def main(argv=None):
             ids = sorted(f.stem for f in cfg["review_dir"].glob("*.mp4"))
         if not ids:
             p.error("posted <id ...> | posted all")
-        platforms = None
-        if args.platforms:
-            aliases = {"yt": "youtube", "tt": "tiktok", "ig": "instagram"}
-            platforms = []
-            for raw in args.platforms:
-                name = aliases.get(raw, raw)
-                if name not in snapshots.PLATFORMS:
-                    p.error(f"unknown platform '{raw}' (youtube|tiktok|instagram)")
-                platforms.append(name)
-        new = config.mark_posted(cfg, ids, platforms=platforms, by=args.by, at=args.at)
-        if not platforms:
-            missing = [i for i in ids if not snapshots.known_publish_platforms(cfg, i)
-                       and not snapshots.has_snapshot(cfg, i)]
-            if missing:
-                print("posted: no platform known for " + ", ".join(missing)
-                      + "; pass --platform to freeze a publish snapshot", file=sys.stderr)
-        return print(f"posted: {len(new)} marked, output/review/ cleared for {', '.join(ids)}")
+        if args.platforms or args.url or args.remote_id:
+            if len(ids) != 1:
+                p.error("hand-post logs one id at a time: posted <id> --platform ... --url ...")
+            if len(args.platforms or []) != 1:
+                p.error("hand-post needs exactly one --platform youtube|tiktok|instagram (each platform has its own URL)")
+            result = handpost.record(cfg, ids[0], args.platforms[0], url=args.url or "",
+                                     remote_id=args.remote_id or "", at=args.at, by=args.by)
+            missing = handpost.missing_platforms(cfg, ids[0])
+            extra = f"; still missing {', '.join(missing)}" if missing else "; review files cleared"
+            return print(f"posted: {ids[0]} {args.platforms[0]} {result.get('id')} {result.get('url')}{extra}")
+        flagged = handpost.flag_missing(cfg, ids)
+        return print(f"posted: {len(flagged)} marked details missing, review files kept for {', '.join(ids)}")
     if args.command == "palmier":
         if not args.source or len(args.times) != 2:
             p.error("palmier <file> <start> <end> [--look punchy] [--name x]")

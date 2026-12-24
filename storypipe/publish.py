@@ -508,15 +508,19 @@ def run(cfg, ids, yt=True, tt=True, ig=True, publish_at=None, *, keep_review_unt
                         continue
                     print(f"{item_id}: uploading to {name}...", flush=True)
                     try:
-                        result = publication.record(cfg, log, item_id, name, fn())
+                        result = publication.record(cfg, log, item_id, name, {**fn(), "method": "api"})
                         complete.add(name)
                         summary.append(f"  ok       {item_id} -> {name} {result.get('url') or result.get('status')}")
                     except (Exception, SystemExit) as e:
                         ok = False
                         summary.append(f"  FAIL     {item_id} -> {name}: {explain(e)}")
-                if ok and required.issubset(complete):
+                from storypipe import handpost
+                intended = set(handpost.intended_platforms(cfg))
+                if ok and required.issubset(complete) and intended.issubset(complete):
                     mark_posted(cfg, [item_id])
                     summary.append(f"  posted   {item_id}")
+                elif ok:
+                    handpost.sync_tracking(cfg)
     finally:
         ig_tunnel.close()
     print("\nupload done:\n" + "\n".join(summary))

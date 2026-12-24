@@ -320,6 +320,11 @@ button:disabled { cursor: default; opacity: 0.45; }
 @media (max-width: 800px) { .panel-body { grid-template-columns: 1fr; } }
 .sec { font: 600 10px/1 var(--ui); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 0 0 9px; }
 .block { margin-bottom: 20px; }
+.hand-post .hint { font: 500 12px/1.45 var(--ui); color: var(--muted); margin: 0 0 10px; }
+.hand-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.hand-grid label { display: flex; flex-direction: column; gap: 4px; font: 600 10px/1 var(--ui); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.hand-grid input, .hand-grid select { width: 100%; background: var(--b0); border: 1px solid var(--border-strong); border-radius: var(--r); color: var(--fg); font: 500 13px/1.5 var(--ui); padding: 8px 10px; }
+@media (max-width: 800px) { .hand-grid { grid-template-columns: 1fr; } }
 video { width: 100%; background: #000; border-radius: var(--r); display: block; }
 video.tall { max-height: 58vh; width: auto; max-width: 100%; margin: 0 auto; }
 .checks { list-style: none; margin: 0; padding: 0; font: 400 11.5px/1.75 var(--mono); }

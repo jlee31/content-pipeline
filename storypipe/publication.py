@@ -32,12 +32,15 @@ def record(cfg, log, item_id, platform, result):
     from storypipe.config import posted
 
     result = {"at": db.now(), **result}
+    result["method"] = method = result.get("method") or "api"
+    prior = log.get(item_id, {}).get(platform) or {}
+    if prior.get("id") and prior["id"] == result.get("id"):  # recorded again: keep who posted it and when
+        result = {**{k: prior[k] for k in ("posted_by", "public_at") if prior.get(k)}, **result}
+    posted_by = result.get("posted_by")
     already_posted = item_id in posted(cfg)
     had_receipt = any(row["platform"] == platform and row.get("remote_id")
                       for row in db.uploads(cfg, item_id))
     db.record_upload(cfg, item_id, platform, result)
-    method = result.pop("method", None) or "api"
-    posted_by = result.pop("posted_by", None)
     # Snapshot before review files can be cleared by mark_posted.
     existing = snapshots.latest_snapshot(cfg, item_id, platform)
     if existing is None:
@@ -48,15 +51,13 @@ def record(cfg, log, item_id, platform, result):
                           posted_by=posted_by, backfilled=backfilled)
     elif not existing.get("remote_id") and (result.get("id") or result.get("publish_id")):
         snapshots.fill_upload(cfg, item_id, platform, result, method=method, posted_by=posted_by)
-    if platform == "instagram":
+    public_at = db.public_at(platform, result)
+    if public_at:
         try:
-            snapshots.record_public_time(cfg, item_id, platform, result.get("at") or db.now())
+            snapshots.record_public_time(cfg, item_id, platform, public_at)
         except ValueError:
             pass
-    stored = {**result, "method": method}
-    if posted_by:
-        stored["posted_by"] = posted_by
-    log.setdefault(item_id, {})[platform] = stored
+    log.setdefault(item_id, {})[platform] = result
     dest = path(cfg)
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=dest.parent, delete=False) as temp:
         try:

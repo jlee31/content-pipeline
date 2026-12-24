@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS items (
     error TEXT, created TEXT NOT NULL, updated TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS uploads (
     item_id TEXT NOT NULL, platform TEXT NOT NULL, remote_id TEXT, url TEXT, privacy TEXT, at TEXT,
+    method TEXT, posted_by TEXT, public_at TEXT,
     PRIMARY KEY (item_id, platform));
 CREATE TABLE IF NOT EXISTS stats (
     item_id TEXT NOT NULL, day TEXT NOT NULL, views INTEGER, avg_view_seconds REAL, avg_view_pct REAL,
@@ -68,12 +69,13 @@ SCHEMA_V2 = [
         item_id TEXT PRIMARY KEY, mode TEXT NOT NULL,
         provider TEXT, model TEXT, brief_date TEXT, recorded_at TEXT NOT NULL)""",
 ]
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3  # 3: uploads.method, posted_by, public_at
 STATS_COLUMNS = {
     "comments": "INTEGER", "privacy": "TEXT", "duration_s": "REAL", "pulled_at": "TEXT",
     "published_at": "TEXT", "youtube_title": "TEXT", "engaged_views": "INTEGER",
     "content_type": "TEXT", "kept_3s": "REAL", "analytics_status": "TEXT",
 }
+UPLOAD_COLUMNS = {"publish_at": "TEXT", "method": "TEXT", "posted_by": "TEXT", "public_at": "TEXT"}
 
 
 def now():
@@ -83,7 +85,7 @@ def now():
 def _apply_base_schema(con):
     for statement in SCHEMA.strip().rstrip(";").split(";"):
         con.execute(statement)
-    for table, columns in (("stats", STATS_COLUMNS), ("uploads", {"publish_at": "TEXT"})):
+    for table, columns in (("stats", STATS_COLUMNS), ("uploads", UPLOAD_COLUMNS)):
         existing = {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}
         for name, kind in columns.items():
             if name not in existing:
@@ -104,16 +106,11 @@ def connect(cfg):
         if con.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
             with con:
                 con.execute("BEGIN IMMEDIATE")
-                version = con.execute("PRAGMA user_version").fetchone()[0]
-                if version < SCHEMA_VERSION:
-                    if version < 1:
-                        _apply_base_schema(con)
-                        version = 1
-                    else:
-                        # v1 DBs still need any late column adds from the base migration.
-                        _apply_base_schema(con)
-                    if version < 2:
-                        _apply_v2(con)
+                if con.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+                    # Every statement is IF NOT EXISTS or a missing-column add, so run them all: two branches
+                    # used version 2 for different schemas, and a stored 2 doesn't say which one ran.
+                    _apply_base_schema(con)
+                    _apply_v2(con)
                     con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     except BaseException:
         con.close()
@@ -167,22 +164,35 @@ def items(cfg, status=None):
 
 
 def _store_upload(con, item_id, platform, fields, at):
+    remote_id, url, privacy, publish_at, method, posted_by, public_at = fields
     con.execute("""
-        INSERT INTO uploads (item_id, platform, remote_id, url, privacy, publish_at, at) VALUES (?,?,?,?,?,?,?)
+        INSERT INTO uploads (item_id, platform, remote_id, url, privacy, publish_at, at, method, posted_by, public_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT (item_id, platform) DO UPDATE SET remote_id=excluded.remote_id, url=excluded.url,
-            privacy=excluded.privacy, publish_at=excluded.publish_at, at=excluded.at
-        """, (item_id, platform, *fields, at))
+            privacy=excluded.privacy, publish_at=excluded.publish_at, at=excluded.at,
+            method=excluded.method, posted_by=excluded.posted_by, public_at=excluded.public_at
+        """, (item_id, platform, remote_id, url, privacy, publish_at, at, method, posted_by, public_at))
 
 
 def _upload_fields(result):
     return result.get("id") or result.get("publish_id"), result.get("url"), result.get("privacy"), result.get("publish_at")
 
 
+def public_at(platform, result):
+    """When the post became public, or None if unknown. An API upload's `at` is only the upload time: YouTube
+    and TikTok can stay private after it. Instagram has no private option, so there the two are the same."""
+    return result.get("public_at") or (result.get("at") if platform == "instagram" else None)
+
+
+def _upload_store_fields(platform, result):
+    return (*_upload_fields(result), result.get("method"), result.get("posted_by"), public_at(platform, result))
+
+
 def record_upload(cfg, item_id, platform, result):
     with closing(connect(cfg)) as con, con:
         stamp = now()
         con.execute("INSERT OR IGNORE INTO items (id, created, updated) VALUES (?, ?, ?)", (item_id, stamp, stamp))
-        _store_upload(con, item_id, platform, _upload_fields(result), result.get("at") or stamp)
+        _store_upload(con, item_id, platform, _upload_store_fields(platform, result), result.get("at") or stamp)
 
 
 def uploads(cfg, item_id=None):
@@ -249,7 +259,12 @@ def _file_changes(cfg, con):
                 if fields[0] == prior["remote_id"] and not fields[-1]:
                     fields = (*fields[:-1], prior["publish_at"])
             at = result.get("at") or (prior["at"] if prior else None) or now()
-            if prior is None or (*fields, at) != tuple(prior[k] for k in ("remote_id", "url", "privacy", "publish_at", "at")):
+            extra = _upload_store_fields(platform, result)[len(fields):]
+            if prior and fields[0] == prior["remote_id"]:  # same post: keep details the log doesn't have
+                extra = tuple(new or prior[k] for new, k in zip(extra, ("method", "posted_by", "public_at")))
+            fields = (*fields, *extra)
+            if prior is None or (*fields, at) != tuple(prior[k] for k in (
+                    "remote_id", "url", "privacy", "publish_at", "method", "posted_by", "public_at", "at")):
                 uploads.append((item_id, platform, fields, at))
                 notices.append(f"{item_id}: reconciled {platform} upload in SQLite from {log.name}")
     for item_id, platform in sorted(recorded.keys() - seen):

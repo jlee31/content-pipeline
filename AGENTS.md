@@ -225,8 +225,11 @@ Old flag presets and sound cues still carry over when their range is added to Me
   on every caption-less draft (or only that recording's). It does not render. Run `memes` after to move them to review.
 - `cuts [file|folder]`: raw 16:9 clip (30s initially, source quality) of every scanned moment -> `output/cuts/<stem>/`,
   for the user to edit in Palmier Pro
-- `posted <id ...>` | `posted all`: user uploaded these: deletes their `output/review/` files and adds the ids to
-  `posted.txt` so `batch`/`memes` never re-render them. Tell the user to use this instead of deleting review files.
+- `posted <id ...>` | `posted all`: flag these as posted with details missing. Review files stay, and the ids are
+  not added to `posted.txt` yet. Log each hand post with
+  `posted <id> --platform youtube|tiktok|instagram --url URL` (or `--remote-id`), optional `--at` and `--by`.
+  Review files leave and the id is added to `posted.txt` only after every `publish.intended` platform is recorded.
+  `posted-check` reports mismatches among SQLite uploads, `work/published.json`, and `posted.txt`.
 - `schedule`: gives every `rendered` story (fetch-scored stories already filtered by `auto.min_score`) a
   spaced YouTube `publishAt` slot, capped at `publish.daily_cap`/day (default 10, window `publish.window`).
   Safe to re-run; never exceeds the cap or double-books a slot. Only YouTube has API scheduling; TikTok and
