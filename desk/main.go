@@ -347,7 +347,7 @@ func (m model) key(k string) (tea.Model, tea.Cmd) {
 		}
 		if m.confirm != r.Key() {
 			m.confirm = r.Key()
-			m.say(fmt.Sprintf("press p again to mark %s posted (deletes its review files)", r.ID))
+			m.say(fmt.Sprintf("press p again to flag %s as posted with details missing (review files stay)", r.ID))
 			break
 		}
 		m.confirm = ""
