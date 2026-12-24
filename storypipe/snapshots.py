@@ -123,8 +123,54 @@ def _item_kind(cfg, item_id):
     return None
 
 
-def gather_creative(cfg, item_id):
-    """Build creative fields from the live source file, or a minimal stub if it's gone."""
+def freeze_path(cfg, item_id):
+    return Path(cfg["work_dir"]) / "publish-freeze" / f"{item_id}.json"
+
+
+def read_freeze(cfg, item_id):
+    path = freeze_path(cfg, item_id)
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def freeze_creative(cfg, item_id):
+    """Save publish-time creative and caption before review files or meme drafts can change.
+
+    Used when `posted` cannot yet write a platform snapshot (Storydesk MARK POSTED with no
+    known platform). Later `stats link` / capture reads this freeze instead of live files.
+    """
+    existing = read_freeze(cfg, item_id)
+    if existing:
+        return freeze_path(cfg, item_id)
+    creative = gather_creative(cfg, item_id, live=True)
+    caption_text = None
+    for path in (cfg["review_dir"] / f"{item_id}.txt", archived_caption(cfg, item_id)):
+        if path.is_file():
+            try:
+                caption_text = path.read_text()
+            except OSError:
+                continue
+            if caption_text:
+                break
+    dest = freeze_path(cfg, item_id)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(json.dumps({"creative": creative, "caption_text": caption_text},
+                               ensure_ascii=False, indent=2))
+    return dest
+
+
+def gather_creative(cfg, item_id, *, live=False):
+    """Build creative fields from the live source file, a posted freeze, or a stub if it's gone."""
+    if not live:
+        frozen = read_freeze(cfg, item_id)
+        creative = (frozen or {}).get("creative")
+        if isinstance(creative, dict) and creative.get("kind"):
+            return creative
     memes_dir = cfg.get("memes_dir")
     if memes_dir:
         meme_path = Path(memes_dir) / f"{item_id}.md"
@@ -184,17 +230,24 @@ def _published_caption_fields(cfg, item_id, platform, result):
     caption = result.get("caption") or result.get("published_caption")
     tags = result.get("tags") or result.get("hashtags")
     if caption is None:
-        review = cfg["review_dir"] / f"{item_id}.txt"
-        archive = archived_caption(cfg, item_id)
-        for path in (review, archive):
-            if not path.is_file():
-                continue
+        frozen = read_freeze(cfg, item_id) or {}
+        if frozen.get("caption_text"):
             try:
-                caption, tags = _caption_from_text(path.read_text(), platform)
-            except (OSError, ValueError):
-                continue
-            if caption:
-                break
+                caption, tags = _caption_from_text(frozen["caption_text"], platform)
+            except ValueError:
+                caption = None
+        if caption is None:
+            review = cfg["review_dir"] / f"{item_id}.txt"
+            archive = archived_caption(cfg, item_id)
+            for path in (review, archive):
+                if not path.is_file():
+                    continue
+                try:
+                    caption, tags = _caption_from_text(path.read_text(), platform)
+                except (OSError, ValueError):
+                    continue
+                if caption:
+                    break
     if isinstance(tags, str):
         tags = [t.lstrip("#") for t in tags.split() if t]
     return caption, (list(tags) if tags else [])

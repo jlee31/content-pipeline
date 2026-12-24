@@ -266,6 +266,36 @@ def test_posted_without_platform_does_not_invent_youtube(cfg):
     (cfg["review_dir"] / "unknown-plat.mp4").write_bytes(b"x")
     config.mark_posted(cfg, ["unknown-plat"])
     assert snapshots.list_snapshots(cfg, "unknown-plat") == []
+    frozen = snapshots.read_freeze(cfg, "unknown-plat")
+    assert frozen["creative"]["caption"] == "when the jet lands"
+
+
+def test_posted_then_edit_then_link_keeps_frozen_caption(cfg):
+    write_meme(cfg, "freeze-me", caption="PUBLISH TIME")
+    (cfg["review_dir"] / "freeze-me.mp4").write_bytes(b"x")
+    (cfg["review_dir"] / "freeze-me.txt").write_text("PUBLISH TIME\n\n#gta6\n")
+    config.mark_posted(cfg, ["freeze-me"])  # Storydesk MARK POSTED: no --platform
+    assert snapshots.list_snapshots(cfg, "freeze-me") == []
+    write_meme(cfg, "freeze-me", caption="EDITED LATER")
+    with publication.locked(cfg) as log:
+        publication.record(cfg, log, "freeze-me", "youtube",
+                           {"id": "ytfreeze", "url": "https://youtu.be/ytfreeze", "method": "hand"})
+    row = snapshots.list_snapshots(cfg, "freeze-me")[0]
+    assert row["caption"] == "PUBLISH TIME"
+    assert row["published_caption"].startswith("PUBLISH TIME")
+    assert row["method"] == "hand" and row["remote_id"] == "ytfreeze"
+    assert row["backfilled"] == 0
+
+
+def test_recover_without_freeze_is_backfilled(cfg):
+    write_meme(cfg, "old-api", caption="edited after upload")
+    db.record_upload(cfg, "old-api", "youtube",
+                     {"id": "ytold", "url": "https://youtu.be/ytold", "privacy": "private"})
+    with publication.locked(cfg) as log:
+        publication.record(cfg, log, "old-api", "youtube", {
+            "id": "ytold", "url": "https://youtu.be/ytold", "privacy": "private"})
+    row = snapshots.list_snapshots(cfg, "old-api")[0]
+    assert row["backfilled"] == 1 and row["remote_id"] == "ytold"
 
 
 def test_deleted_meme_keeps_gta_account(cfg):
