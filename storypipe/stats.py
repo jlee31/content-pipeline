@@ -166,15 +166,27 @@ def pull(cfg, when=None):
             for item_id, upload in uploads.items():
                 remote_id = upload["remote_id"]
                 if remote_id in completed:
-                    snapshot(con, item_id, remote.get(remote_id, {}), stamp, analytics, remote_id,
+                    video = remote.get(remote_id, {})
+                    snapshot(con, item_id, video, stamp, analytics, remote_id,
                              playback.get(remote_id, []), errors.get(remote_id))
+                    status = video.get("status", {})
+                    published_at = (video.get("snippet") or {}).get("publishedAt")
+                    if status.get("privacyStatus") == "public" and published_at:
+                        from storypipe import snapshots as publish_snapshots
+                        try:
+                            publish_snapshots.record_public_time(cfg, item_id, "youtube", published_at)
+                        except ValueError:
+                            pass
                     total += 1
     print(f"Stored {total} YouTube snapshots.", flush=True)
     return not failed
 
 
 def features(cfg):
-    rows = {}
+    """Creative features per item. Prefer immutable publish snapshots; fall back to live files."""
+    from storypipe import snapshots
+
+    rows = snapshots.snapshot_features(cfg)
     tts = cfg["tts"]
     for path in sorted(cfg["scripts_dir"].glob("*")):
         if not path.is_file() or path.suffix.lower() not in {".md", ".txt"}:
@@ -183,19 +195,24 @@ def features(cfg):
             story = ingest.from_text(path)
         except (OSError, ValueError):
             continue
+        if story["id"] in rows:
+            continue
         words = len(((story["hook"] or story["title"]) + " " + story["body"]).split())
         rows[story["id"]] = dict(kind="story", title=story["title"], hook=story["hook"], words=words,
                                  voice=voice.resolve_voice(cfg, story["voice"]), speed=story["speed"] or tts["playback"],
                                  bg=story["bg"] or "default", tts=story["tts"] or tts["backend"],
-                                 part=story["part"], long=bool(story["length"]))
+                                 part=story["part"], long=bool(story["length"]),
+                                 feature_source="live")
     for path in cfg["memes_dir"].glob("*.md"):
         try:
             info = meme.parse(path)
         except (OSError, ValueError, SystemExit):
             continue
+        if info["id"] in rows:
+            continue
         score = info.get("score")
         band = None if score is None else ("70+" if score >= 70 else "55–69" if score >= 55 else "under 55")
-        rows[info["id"]] = {"kind": "meme", "score": score, "score_band": band,
+        rows[info["id"]] = {"kind": "meme", "score": score, "score_band": band, "feature_source": "live",
                             **{k: info[k] for k in ("title", "caption", "layout", "speed", "audio", "cc")}}
     return rows
 
@@ -332,7 +349,8 @@ def link(cfg, dry_run=False):
                 if item_id in current or remote in taken:
                     del matches[item_id]
                     continue
-                publication.record(cfg, log, item_id, "youtube", {"id": remote, "url": f"https://youtu.be/{remote}"})
+                publication.record(cfg, log, item_id, "youtube",
+                                   {"id": remote, "url": f"https://youtu.be/{remote}", "method": "hand"})
                 db.set_status(cfg, item_id, "posted")
                 taken.add(remote)
     for item_id in sorted(pending):
