@@ -574,6 +574,31 @@ esac
 	}
 }
 
+func TestStatsEnterRunsPython(t *testing.T) {
+	root := t.TempDir()
+	bin := filepath.Join(root, ".venv", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	py := `#!/bin/sh
+[ "$3" = stats ] && [ "$4" = enter ] || exit 1
+echo "$@" > entered
+echo stored
+`
+	if err := os.WriteFile(filepath.Join(bin, "python"), []byte(py), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{root: root}
+	msg, err := s.act(action{Do: "stats-enter", Text: `{"item_id":"clip","platform":"instagram","views":12}`})
+	if err != nil || msg != "stored" {
+		t.Fatalf("stats enter = %q, %v", msg, err)
+	}
+	got, err := os.ReadFile(filepath.Join(root, "entered"))
+	if err != nil || !strings.Contains(string(got), "--item clip") || !strings.Contains(string(got), "--platform instagram") {
+		t.Fatalf("python args = %q, %v", got, err)
+	}
+}
+
 func TestStatsShowsPythonError(t *testing.T) {
 	root := t.TempDir()
 	bin := filepath.Join(root, ".venv", "bin")
