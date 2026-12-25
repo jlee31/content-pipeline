@@ -102,3 +102,17 @@ def test_music_only_meme_with_sfx_renders(tmp_path, draft, clip_config):
     out = tmp_path / "result.mp4"
     subprocess.run(meme.build_cmd(clip_config, parsed, tmp_path, out, game_audio=False), check=True, timeout=60)
     assert abs(meme.media_duration(out) - 4) < 0.1
+
+
+@pytest.mark.parametrize("ext", ["jpeg", "jpg", "png", "gif"])
+def test_reaction_image_render_finishes(ext, tmp_path, draft, render_clip, monkeypatch):
+    # ffmpeg 9 never ends `-stream_loop -1 -t N -i photo.jpeg`; a JPEG reaction hung every render.
+    from PIL import Image
+    image = tmp_path / f"face.{ext}"
+    Image.effect_noise((480, 334), 64).convert("RGB").save(image)  # tiny JPEGs never showed the hang
+    monkeypatch.setattr(meme, "ROOT", tmp_path)
+    (tmp_path / "content/gta/memes/reactions").mkdir(parents=True)
+    image.rename(tmp_path / "content/gta/memes/reactions" / image.name)
+    parsed = draft(body=f"2 | reaction: {image.name}\n", end=4)
+    assert parsed["reactions"], parsed
+    assert abs(render_clip(parsed) - 4) < 0.2

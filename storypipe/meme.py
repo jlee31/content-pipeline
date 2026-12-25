@@ -584,7 +584,9 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         length = b - a
         fade = min(0.15, length / 3)
         box = round(W * 0.38 / 2) * 2
-        inputs += ["-stream_loop", "-1", "-t", f"{length:.3f}", "-i", str(path)]
+        # Stills loop as image2 frames: ffmpeg 9 never ends `-stream_loop -1 -t` on a full-size JPEG.
+        still = path.suffix.lower() in (".jpg", ".jpeg")
+        inputs += [*(["-loop", "1"] if still else ["-stream_loop", "-1"]), "-t", f"{length:.3f}", "-i", str(path)]
         graph.append(
             f"[{next_in}:v]fps={v['fps']},scale={box}:-2:flags=lanczos,format=yuva420p,"
             f"fade=t=in:d={fade:.3f}:alpha=1,fade=t=out:st={max(0, length - fade):.3f}:d={fade:.3f}:alpha=1,"
