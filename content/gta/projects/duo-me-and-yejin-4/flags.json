@@ -1,0 +1,197 @@
+[
+  {
+    "t": 40,
+    "end": 70,
+    "note": "AI 30: Night drive banter ('But we're making good money now', 'I didn't want to, so I ... told her you didn't want kids')"
+  },
+  {
+    "t": 140,
+    "end": 165,
+    "note": "AI 42: Garage at the marina: 'Come on. You stole it, you get to drive it, Lu' as they get in the car"
+  },
+  {
+    "t": 325,
+    "end": 345,
+    "note": "AI 62: Masking up for the job: Lucia in red bandana at the wheel, Jason pulls his bandana up and takes the rifle ('Here, you take this')"
+  },
+  {
+    "t": 343,
+    "end": 450,
+    "note": "AI 74: Full getaway shootout: Lucia drives masked, Jason leans out with a rifle holding off cops; 6:40 'It won't start!' 'I'm pinned down'; 7:20 shooting up a cruiser"
+  },
+  {
+    "t": 600,
+    "end": 690,
+    "note": "AI 55: Escape in the shot-up black sedan, red wanted haze, Jason riding on the outside of the car, 'Guess we're going now'"
+  },
+  {
+    "t": 745,
+    "end": 790,
+    "note": "AI 45: Ditch the wrecked getaway car under a garage and swap into the brown van ('We ditch it here')"
+  },
+  {
+    "t": 805,
+    "end": 835,
+    "note": "AI 40: Van banter on the drive ('shut the fuck up for a second', 'alright cool cool')"
+  },
+  {
+    "t": 1040,
+    "end": 1130,
+    "note": "AI 80: Gym walk-in timelapse material: park van 17:20, walk in 17:37, Lucia browses tank tops at front desk, Jason menu, eats protein bar 18:07, water fountain 18:14, vending machine 18:21, Spin Zone 18:28, finally on bikes 18:50 [issue #39 item a] [series: gym]"
+  },
+  {
+    "t": 1128,
+    "end": 1215,
+    "note": "AI 78: Spin class together: Jason and Lucia on side-by-side bikes, score climbs 0 -> 96/100 [issue #39 item c] [series: gym]"
+  },
+  {
+    "t": 1215,
+    "end": 1650,
+    "note": "AI 70: Jason's full workout circuit: lat pulldown 20:40, leg extensions 21:47, dumbbell shoulder press 23:12, vending 23:34, overhead press 24:38, curls 25:21, bench press 26:04, dips 26:47-27:10 [issue #39 item c] [series: gym]"
+  },
+  {
+    "t": 1650,
+    "end": 1760,
+    "note": "AI 50: Leaving the gym: drinks at vending 27:51, map menu, walks past treadmills, gets in car 29:17 (end of gym timelapse) [issue #39 item a] [series: gym]"
+  },
+  {
+    "t": 1880,
+    "end": 1895,
+    "note": "AI 35: Jason at the boatyard: 'Hey, let's split up for a minute' before the solo branches"
+  },
+  {
+    "t": 2250,
+    "end": 2262,
+    "note": "AI 58: Lucia leaps off the scooter at the metro turnstiles and leaves it, shoves past a guy on the stairs ('get off me') [issue #39 item e]"
+  },
+  {
+    "t": 2280,
+    "end": 2345,
+    "note": "AI 66: Lucia confronts the pineapple-shirt Guardia brother on the metro, takes him down and pins him ('you better be convincing')"
+  },
+  {
+    "t": 2385,
+    "end": 2402,
+    "note": "AI 60: Jason gunfight at the boatyard ('Stop moving'), takes the guy's pistol and bike"
+  },
+  {
+    "t": 2455,
+    "end": 2495,
+    "note": "AI 52: Jason rides the dirt bike across the rail bridge tracks and down to the river ('Fuck, fuck!')"
+  },
+  {
+    "t": 2500,
+    "end": 2560,
+    "note": "AI 60: Boat chase on the river under bridges, ramming the gang boat ('Fuck you, asshole! Come on!'), boarding it"
+  },
+  {
+    "t": 2600,
+    "end": 2640,
+    "note": "AI 62: Lucia leans out the metro window over the river and drops onto Jason's boat; reunite on board [issue #39 item f (possible)]"
+  },
+  {
+    "t": 2660,
+    "end": 2810,
+    "note": "AI 72: Boat shootout: Lucia with a rifle on the back of the boat firing at pursuing gang boats while Jason drives; 'Yo, they're backing off', 'Go for the raised bridge, I got an idea'"
+  },
+  {
+    "t": 2715,
+    "end": 2745,
+    "note": "AI 68: Tightest piece of the boat shootout: Lucia firing into the sunset spray at the chasing boat"
+  },
+  {
+    "t": 2935,
+    "end": 2985,
+    "note": "AI 48: Lucia picks out a car in a dim parking lot (Karin Allander), Jason watches; 'Yo, don't fucking move, lady! Be chill' at 49:38 (possible carjack/stickup, mostly dark) [series: stickups]"
+  },
+  {
+    "t": 3125,
+    "end": 3135,
+    "note": "AI 25: Fireworks burst over the road during an evening drive"
+  },
+  {
+    "t": 3190,
+    "end": 3240,
+    "note": "AI 45: Street race meetup: Lucia talks to the organizer ('I always ride with him, I wanna see how you do it, mama'), car pick"
+  },
+  {
+    "t": 3385,
+    "end": 3402,
+    "note": "AI 48: Race finish: 'my car's dyin on me', smashed front end crosses line in 4th"
+  },
+  {
+    "t": 3420,
+    "end": 3460,
+    "note": "AI 64: After the race a racer hypes Lucia ('you can really drive bro', 'What's up? This your man?'), Lucia: 'I actually just beat you both in that race'"
+  },
+  {
+    "t": 3688,
+    "end": 3705,
+    "note": "AI 38: Lucia meets Jason on the street at night ('Hey'), heading out together"
+  },
+  {
+    "t": 4130,
+    "end": 4180,
+    "note": "AI 50: Lucia in armor with rifle wanders a gas station store, grabs snacks; Jason walks in at 69:32; staff won't serve"
+  },
+  {
+    "t": 4320,
+    "end": 4384,
+    "note": "AI 70: Royal Jewelry robbery: Lucia masked up enters with rifle, shoots guard ('Wait, can we just chill?'), cracks safe 6752, bags jewelry; for stickup/smash-and-grab series [issue #42 series] [series: smash-and-grab]"
+  },
+  {
+    "t": 4500,
+    "end": 4570,
+    "note": "AI 48: Aftermath of canal crash: swimming with the loot bag, climbing out, running from cops on foot to a new car"
+  },
+  {
+    "t": 4590,
+    "end": 4636,
+    "note": "AI 75: Chase stage: banter 'Babe, you're acting white girl wasted' / 'What the f is your problem', 'Light her up' shooting at cops, then roadblock crash at 77:06"
+  },
+  {
+    "t": 4884,
+    "end": 4892,
+    "note": "AI 35: Car clips a planter at a corner (minor)"
+  },
+  {
+    "t": 5475,
+    "end": 5512,
+    "note": "AI 52: Driving road-rage banter with NPCs ('Chill with the bullshit', 'Your mom's a dirty whore', 'What the hell? You good?'), Jason texts 'Cool me too'"
+  },
+  {
+    "t": 5715,
+    "end": 5745,
+    "note": "AI 35: Fence drop-off at vape shop back room after stickups [series: stickups]"
+  },
+  {
+    "t": 6015,
+    "end": 6030,
+    "note": "AI 45: Right after taxi crash: Lucia driving close-up, NPC 'What's up, mami? You ovulating or something?'"
+  },
+  {
+    "t": 6385,
+    "end": 6430,
+    "note": "AI 62: Gearing up at gun store: picks pistol, shotgun, red rifle, buys body armor, shopkeeper 'You just came in to look at my pretty face, huh?' [series: gear-up]"
+  },
+  {
+    "t": 6420,
+    "end": 6600,
+    "note": "AI 40: Key cloner mission: phone app, parking garage hunt, stealing the red Zorrusso"
+  },
+  {
+    "t": 6653,
+    "end": 6664,
+    "note": "AI 55: Delivering the stolen Zorrusso, car scrapes the guardrail and spins, then she pauses and hits Retry Checkpoint"
+  },
+  {
+    "t": 7010,
+    "end": 7060,
+    "note": "AI 50: Jason and Lucia together at Randy's Declasse garage delivering the stolen car ('So how big are your balls?'), heat cleared"
+  },
+  {
+    "t": 7125,
+    "end": 7146,
+    "note": "AI 42: Jason and Lucia standing side by side in daylight lot, armored up (couple shot, end of recording)"
+  }
+]
