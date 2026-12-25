@@ -386,7 +386,7 @@ func (s *server) board() map[string]any {
 		}
 	}
 	return map[string]any{"root": s.root, "pid": os.Getpid(), "stories": stories, "leets": leets, "jobs": jobs,
-		"memes": memes, "footage": footage, "projects": scanProjects(s.root, memes, footage), "trending": scanTrending(s.root), "reactions": scanReactions(s.root), "llm": s.llmSwitch(),
+		"memes": memes, "footage": footage, "projects": scanProjects(s.root, memes, footage), "trending": scanTrending(s.root), "reactions": scanReactions(s.root), "music": scanMusic(s.root), "llm": s.llmSwitch(),
 		"tracking": tracking, "now": time.Now()}
 }
 
@@ -1517,7 +1517,7 @@ func (s *server) handler() http.Handler {
 		ok := projectMedia(rel) || strings.HasPrefix(rel, reviewDir+"/") || strings.HasPrefix(rel, "work/scan/") || strings.HasPrefix(rel, cutsDir+"/") ||
 			strings.HasPrefix(rel, "work/cc-preview/") || strings.HasPrefix(rel, "work/meme-preview/") ||
 			((strings.HasPrefix(rel, recordingsDir+"/") || strings.HasPrefix(rel, legacyVideos+"/")) && videoExtRe.MatchString(rel)) || // the clips player
-			((strings.HasPrefix(rel, soundsDir+"/") || strings.HasPrefix(rel, trendingDir+"/")) && soundExtRe.MatchString(rel)) ||
+			((strings.HasPrefix(rel, soundsDir+"/") || strings.HasPrefix(rel, trendingDir+"/") || strings.HasPrefix(rel, musicDir+"/")) && soundExtRe.MatchString(rel)) ||
 			(strings.HasPrefix(rel, reactionDir+"/") && reactionExtRe.MatchString(rel)) ||
 			(strings.HasPrefix(rel, "animations/") && strings.Contains(rel, "/output/"))
 		p := s.safe(rel)

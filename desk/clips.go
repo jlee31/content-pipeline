@@ -233,6 +233,39 @@ func scanTrending(root string) []TrendingSound {
 	return out
 }
 
+// MusicTrack is a background track imported by `storypipe sound` (assets/sounds/<name>.m4a + .json).
+// Name is what a meme's `sound:` line takes; Drop is the beat drop in seconds into the track.
+type MusicTrack struct {
+	Name  string  `json:"name"`
+	Title string  `json:"title"`
+	File  string  `json:"file"`
+	Drop  float64 `json:"drop"`
+	Len   float64 `json:"length"`
+}
+
+func scanMusic(root string) []MusicTrack {
+	out := []MusicTrack{}
+	for _, n := range names(filepath.Join(root, musicDir)) {
+		if !strings.HasSuffix(n, ".m4a") {
+			continue
+		}
+		stem := strings.TrimSuffix(n, ".m4a")
+		var meta struct {
+			Title string  `json:"title"`
+			Start float64 `json:"start"`
+			End   float64 `json:"end"`
+			Drop  float64 `json:"drop"`
+		}
+		b, err := os.ReadFile(filepath.Join(root, musicDir, stem+".json"))
+		if err != nil || json.Unmarshal(b, &meta) != nil {
+			continue // meme.py refuses a sound without its sidecar, so don't offer it
+		}
+		out = append(out, MusicTrack{Name: stem, Title: meta.Title, File: musicDir + "/" + n, Drop: meta.Drop, Len: meta.End - meta.Start})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
 type Meme struct {
 	Project          string   `json:"project"`
 	ID               string   `json:"id"`
