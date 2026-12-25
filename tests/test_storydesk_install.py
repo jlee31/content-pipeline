@@ -84,3 +84,19 @@ def test_restart_requests_conditional_shutdown(home, monkeypatch, status):
         tool.chmod(0o755)
     output = subprocess.check_output([ROOT / "scripts/restart-idle-server.sh"], text=True)
     assert ("Stopped" in output) == (status == "204")
+
+
+def test_failed_build_cleans_only_its_staging_folder(home, monkeypatch):
+    # Keep the test independent of the compiler and the shared system temp folder.
+    monkeypatch.setenv("PATH", str(home) + os.pathsep + os.environ["PATH"])
+    for name, command in (("mktemp", 'mkdir "$HOME/stage" && echo "$HOME/stage"'),
+                          ("go", 'touch "$5"\nexit 42')):
+        tool = home / name
+        tool.write_text("#!/bin/sh\n" + command + "\n")
+        tool.chmod(0o755)
+    sibling = home / "storydesk-app.other"
+    sibling.mkdir()
+    result = subprocess.run([ROOT / "desk/macos/build.sh"], cwd=ROOT)
+    assert result.returncode == 42
+    assert not (home / "stage").exists()
+    assert sibling.is_dir()

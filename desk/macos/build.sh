@@ -8,6 +8,21 @@ root=$(dirname "$desk")
 version=$(git -C "$root" describe --always --dirty)
 work=$(mktemp -d /tmp/storydesk-app.XXXXXX)
 app="$work/Storydesk.app"
+cleanup() {
+	# Remove only our known outputs. Leave unexpected files in place.
+	contents="$app/Contents"
+	for file in "$work/storydesk" "$contents/Info.plist" "$contents/MacOS/Storydesk" \
+		"$contents/Resources/storydesk" "$contents/Resources/AppIcon.icns" \
+		"$contents/_CodeSignature/CodeResources"; do
+		if [ -f "$file" ]; then rm "$file"; fi
+	done
+	for dir in "$contents/_CodeSignature" "$contents/Resources" "$contents/MacOS" \
+		"$contents" "$app" "$work"; do
+		if [ -d "$dir" ]; then rmdir "$dir"; fi
+	done
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
 flags="-X 'main.defaultRoot=$root' -X main.version=$version"
@@ -44,5 +59,4 @@ codesign --force --deep --sign - "$app"
 "$root/.venv/bin/python" "$here/install.py" "$work"
 echo "Storydesk $version"
 
-rmdir "$work"
 "$root/scripts/restart-idle-server.sh"
