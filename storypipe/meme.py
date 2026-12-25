@@ -722,7 +722,72 @@ def post_text(cfg, meme, music):
     return "\n\n".join(p for p in parts if p) + "\n"
 
 
+def compilation_parts(path):
+    """Meme ids on a compilation draft's `parts:` line, in play order, or None for a normal meme.
+
+        parts: fancy-car-01-toll-pass, fancy-car-03-right-of-way
+        title: post text
+    """
+    head = Path(path).read_text().partition("\n---")[0]
+    for line in head.splitlines():
+        key, _, value = line.partition(":")
+        if key.strip().lower() == "parts":
+            return [p.strip() for p in value.split("  #")[0].split(",") if p.strip()]
+    return None
+
+
+def run_compilation(cfg, path, ids):
+    """Join other memes from the same folder, end to end, into one video.
+
+    Each part is rendered first when its own render is missing or older than its draft.
+    """
+    path = Path(path)
+    if len(ids) < 2:
+        raise SystemExit(f"{path}: parts needs at least two meme ids")
+    videos = []
+    for part in ids:
+        src = path.parent / f"{part}.md"
+        if part == path.stem or not src.is_file() or compilation_parts(src) is not None:
+            raise SystemExit(f"{path}: part {part!r} is not a single meme in {path.parent}")
+        video = cfg["work_dir"] / "memes" / part / "final.mp4"
+        if not video.is_file() or video.stat().st_mtime < src.stat().st_mtime:
+            run(cfg, src)
+        videos.append(video)
+    head = {k.strip().lower(): v.split("  #")[0].strip()
+            for k, _, v in (line.partition(":") for line in path.read_text().partition("\n---")[0].splitlines())}
+    item_id = path.stem
+    d = cfg["work_dir"] / "memes" / item_id
+    shutil.rmtree(d, ignore_errors=True)
+    d.mkdir(parents=True)
+    out = d / "final.mp4"
+    inputs = [arg for v in videos for arg in ("-i", str(v))]
+    chains = "".join(f"[{i}:v]setsar=1[v{i}];" for i in range(len(videos)))
+    pairs = "".join(f"[v{i}][{i}:a]" for i in range(len(videos)))
+    v = cfg["video"]
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex",
+                    f"{chains}{pairs}concat=n={len(videos)}:v=1:a=1[v][a]", "-map", "[v]", "-map", "[a]",
+                    "-c:v", "libx264", "-preset", "medium", "-crf", str(v["crf"]), "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(out)], check=True)
+    review = cfg["review_dir"]
+    review.mkdir(exist_ok=True)
+    shutil.copy(out, review / f"{item_id}.mp4")
+    first_thumb = review / f"{ids[0]}.jpg"
+    duration = media_duration(out)
+    if first_thumb.is_file():
+        shutil.copy(first_thumb, review / f"{item_id}.jpg")
+    else:
+        thumbnail(out, review / f"{item_id}.jpg", at=min(1.0, duration / 2))
+    title = human(head.get("title") or head.get("caption") or "")
+    (review / f"{item_id}.txt").write_text(post_text(cfg, {"title": title}, None))
+    db.upsert_item(cfg, item_id, kind="meme", status="rendered")
+    print(f"compilation: {len(videos)} parts, {duration:.1f}s -> {review / (item_id + '.mp4')}")
+    return duration
+
+
 def run(cfg, path):
+    ids = compilation_parts(path)
+    if ids is not None:
+        return run_compilation(cfg, path, ids)
     meme = parse(path, cfg)
     if not meme["clip"].exists():
         raise SystemExit(f"{path}: clip not found: {meme['clip']}")
@@ -756,6 +821,8 @@ def is_draft(path):
     automemes --drafts-only omits format, so those files stay drafts. A reaction-face
     meme can keep an empty caption.
     """
+    if compilation_parts(path) is not None:
+        return False
     head, _, body = Path(path).read_text().partition("\n---")
     if re.search(r"^\s*[\d.: -]+\|\s*edit:\s*\S", body, re.MULTILINE | re.IGNORECASE):
         return False
