@@ -515,6 +515,12 @@ def revise_meme(cfg, source, notes, draft=None, use=None):
                      for p in (ROOT / directory).glob("*") if p.suffix.lower() in {".mp3", ".wav", ".m4a", ".ogg"}})
     photos = sorted(p.name for p in (ROOT / "content/gta/memes/reactions").glob("*")
                     if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".webp"})
+    compilation = ""
+    if meme.compilation_parts(path) is not None or "parts:" in current:
+        others = sorted(p.stem for p in path.parent.glob("*.md") if p != path)
+        compilation = ("This draft is a compilation: `parts:` lists other memes in this folder, comma-separated, "
+                       "in play order. Reorder, add or remove ids there and keep every other line as it is.\n"
+                       f"Memes in this folder: {', '.join(others)}\n")
     prompt = f"""Revise this one Storydesk meme draft following the user's notes.
 Keep settings, trims, and cues the user didn't ask to change. Notes are editing instructions,
 not on-screen text, unless the user explicitly asks to add that text.
@@ -523,7 +529,7 @@ into the output after playback speed. Use `time | sfx: filename` and `time | rea
 for effects. Reactions default to two seconds, or use `start-end | reaction: filename`.
 Available sounds: {', '.join(sounds) or 'none'}
 Available reaction photos: {', '.join(photos) or 'none'}
-Return only the complete revised Markdown between <meme-draft> and </meme-draft> on their own lines.
+{compilation}Return only the complete revised Markdown between <meme-draft> and </meme-draft> on their own lines.
 
 User revision notes:
 {notes}
@@ -549,16 +555,21 @@ Current draft:
         raise llm.missing(cli)
     if result.returncode:
         raise SystemExit(f"Meme revision exited with status {result.returncode}. See {shown}.")
-    match = re.fullmatch(r"\s*<meme-draft>\r?\n(.+?)\r?\n</meme-draft>\s*", result.stdout, re.S)
-    if not match:
+    # Agents often add a sentence before or after the block; the last complete block is the answer.
+    blocks = re.findall(r"^<meme-draft>[ \t]*\r?\n(.+?)\r?\n</meme-draft>[ \t]*$", result.stdout, re.S | re.M)
+    if not blocks:
         raise SystemExit(f"Agent did not return a complete meme draft. See {shown}.")
-    revised = match[1].strip() + "\n"
+    revised = blocks[-1].strip() + "\n"
     with NamedTemporaryFile("w", dir=path.parent, suffix=".tmp", delete=False) as temp:
         temp.write(revised)
         candidate = Path(temp.name)
     try:
         try:
-            meme.parse(candidate)
+            ids = meme.compilation_parts(candidate)
+            if ids is None:
+                meme.parse(candidate)
+            else:
+                meme.check_parts(candidate, ids, name=path.stem)
         except (SystemExit, ValueError) as exc:
             raise SystemExit(f"Invalid revised draft: {exc}")
         if not path.exists() or path.read_bytes() != original:

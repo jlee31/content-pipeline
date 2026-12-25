@@ -736,19 +736,29 @@ def compilation_parts(path):
     return None
 
 
+def check_parts(path, ids, name=None):
+    """Draft files for a compilation's parts, which must be single memes in the same folder."""
+    path = Path(path)
+    if len(ids) < 2:
+        raise SystemExit(f"{path}: parts needs at least two meme ids")
+    files = []
+    for part in ids:
+        src = path.parent / f"{part}.md"
+        if part == (name or path.stem) or not src.is_file() or compilation_parts(src) is not None:
+            raise SystemExit(f"{path}: part {part!r} is not a single meme in {path.parent}")
+        files.append(src)
+    return files
+
+
 def run_compilation(cfg, path, ids):
     """Join other memes from the same folder, end to end, into one video.
 
     Each part is rendered first when its own render is missing or older than its draft.
     """
     path = Path(path)
-    if len(ids) < 2:
-        raise SystemExit(f"{path}: parts needs at least two meme ids")
     videos = []
-    for part in ids:
-        src = path.parent / f"{part}.md"
-        if part == path.stem or not src.is_file() or compilation_parts(src) is not None:
-            raise SystemExit(f"{path}: part {part!r} is not a single meme in {path.parent}")
+    for src in check_parts(path, ids):
+        part = src.stem
         video = cfg["work_dir"] / "memes" / part / "final.mp4"
         if not video.is_file() or video.stat().st_mtime < src.stat().st_mtime:
             run(cfg, src)
