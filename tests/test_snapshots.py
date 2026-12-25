@@ -66,7 +66,7 @@ def test_schema_version_and_immutability_triggers(cfg):
 
 def test_snapshot_captures_meme_beats_sfx_reactions(cfg, tmp_path):
     sounds = ROOT / "assets" / "soundeffects"
-    reactions = ROOT / "content" / "gta" / "memes" / "reactions"
+    reactions = ROOT / "assets" / "reactions"
     sounds.mkdir(parents=True, exist_ok=True)
     reactions.mkdir(parents=True, exist_ok=True)
     boom = sounds / "test-snap-boom.mp3"

@@ -75,7 +75,7 @@ The default is `legacy` pending the blind review. Scout checks each payoff befor
 For renders it inspects a close-up, checks cut timing and motion, and picks playback, layout, audio and effects.
 It writes five caption options and judges them using the visible events. A close runner-up gets its own meme.
 Use `usage --days 7` for calls, uncached input, cached input, output tokens and reported cost per task.
-Reaction images for memes live in `content/gta/memes/reactions/`.
+Reaction images for memes live in `assets/reactions/`.
 
 
 GTA 6 is console-only, so record through a capture card in OBS:
@@ -93,7 +93,7 @@ Then:
 
 ```sh
 .venv/bin/python -m storypipe scan content/gta/recordings     # moments + dead seconds per recording, frame sheets in work/scan/
-.venv/bin/python -m storypipe memes                # render every content/gta/memes/*.md not in output/review/ yet
+.venv/bin/python -m storypipe memes                # render every project meme (content/gta/projects/*/memes/*.md) not in output/review/ yet
 .venv/bin/python -m storypipe cuts content/gta/recordings     # raw 15s clip of every moment -> output/cuts/, to edit in Palmier
 ```
 
@@ -106,7 +106,7 @@ After uploading, mark videos posted instead of deleting them, or `batch`/`memes`
 Story scripts use the GTA footage with `bg: gta6` in their header (pools are in `config.yaml` under `footage`).
 Scanned recordings also stop story backgrounds from landing on pause menus or loading screens.
 
-Memes: `content/gta/memes/<name>.md` names a clip, in/out times, a top caption, and optional punchline text
+Memes: `content/gta/projects/<slug>/memes/<name>.md` names a clip, in/out times, a top caption, and optional punchline text
 (format in `AGENTS.md`). Output goes to `output/review/` like stories: `.mp4`, `.jpg`, `.txt`.
 
 ## Trending hashtags

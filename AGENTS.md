@@ -265,7 +265,7 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
 ## Layout
 
 - `animations/` narrated LeetCode videos: `common/` shared base/TTS/build (own ManimGL venv in `animations/.venv`), one folder per problem
-- `content/reddit/stories/` raw posts (user's) · `content/reddit/scripts/` rewritten scripts (yours) · `content/gta/memes/` legacy clips and reactions ·
+- `content/reddit/stories/` raw posts (user's) · `content/reddit/scripts/` rewritten scripts (yours) · `content/gta/unsorted/` legacy memes with no project ·
   `content/gta/recordings/` new footage · `content/gta/projects/<slug>/` recording, project.yaml, flags.json, memes/, scan/ and cuts/ · `assets/gameplay/` story backgrounds · `assets/music/` tracks ·
   `assets/soundeffects/` meme sound cues · `assets/trending/manual.md` trending notes
 - `output/review/<id>.mp4|.jpg|.txt` finished video, thumbnail, post caption (includes required music credits) · `posted.txt` already uploaded · `output/cuts/` legacy raw clips

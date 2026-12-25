@@ -1,4 +1,4 @@
-"""Captioned gameplay clips: content/gta/memes/<name>.md -> output/review/<name>.mp4|.jpg|.txt
+"""Captioned gameplay clips: content/gta/projects/<slug>/memes/<name>.md -> output/review/<name>.mp4|.jpg|.txt
 
     clip: content/gta/recordings/2026-11-20 21-04-11.mkv
     start: 12:31.5
@@ -190,7 +190,7 @@ def parse(path, cfg=None):
                 edits.append((t, seconds(b) if b else None, " ".join(words)))
         elif text.lower().startswith("reaction:"):
             name = text[9:].strip()
-            reaction = ROOT / "content" / "gta" / "memes" / "reactions" / name
+            reaction = ROOT / "assets" / "reactions" / name
             if Path(name).name != name or not reaction.is_file():
                 raise SystemExit(f"{path}: reaction image not found: {name}")
             end = min(seconds(b) if b else t + 2, (meme["end"] - meme["start"]) / meme["speed"])

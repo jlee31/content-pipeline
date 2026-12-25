@@ -9,7 +9,7 @@ from storypipe import projects as p
 def cfg(tmp_path):
     return dict(root=tmp_path, projects_dir=tmp_path/"content/gta/projects",
                 work_dir=tmp_path/"work", cuts_dir=tmp_path/"output/cuts",
-                memes_dir=tmp_path/"content/gta/memes")
+                memes_dir=tmp_path/"content/gta/unsorted")
 
 
 def put(path, text=""):
@@ -56,7 +56,7 @@ def test_resolvers_inside_project(cfg, project):
 def test_resolvers_outside_project(cfg):
     assert paths(cfg, cfg["root"]/"r.mov") == [cfg["root"]/x for x in (
         "work/scan/r.json", "work/scan/r.npz", "work/scan/r", "work/find/r.json",
-        "work/flags/r.json", "output/cuts/r", "content/gta/memes")]
+        "work/flags/r.json", "output/cuts/r", "content/gta/unsorted")]
 
 
 def test_meme_files_and_path_span_projects(cfg, project):

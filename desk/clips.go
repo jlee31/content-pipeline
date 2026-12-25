@@ -13,7 +13,7 @@ import (
 )
 
 // Gameplay recordings (content/gta/recordings/ and its clips/, plus legacy videos/<game>/) and the captioned
-// memes made from them (content/gta/memes/*.md -> output/review/<id>.mp4).
+// memes made from them (content/gta/unsorted/*.md -> output/review/<id>.mp4).
 
 type Footage struct {
 	Project   string           `json:"project"`
@@ -203,7 +203,7 @@ type TrendingSound struct {
 var soundExtRe = regexp.MustCompile(`(?i)\.(mp3|wav|m4a|ogg)$`)
 var reactionExtRe = regexp.MustCompile(`(?i)\.(png|jpe?g|gif|webp)$`)
 
-const reactionDir = "content/gta/memes/reactions"
+const reactionDir = "assets/reactions"
 
 func scanReactions(root string) []TrendingSound {
 	out := []TrendingSound{}

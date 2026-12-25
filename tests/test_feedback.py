@@ -77,13 +77,13 @@ def test_rerank_pushes_lookalikes_of_skips_down(tmp_path):
 def storydesk_root(tmp_path):
     """A fake project: one draft, one posted meme, a flag, a deleted draft, a K and an X, on one recording."""
     rec = "content/gta/recordings/rec.mov"
-    (tmp_path / "content/gta/memes").mkdir(parents=True)
+    (tmp_path / "content/gta/unsorted").mkdir(parents=True)
     (tmp_path / "output/review").mkdir(parents=True)
     (tmp_path / "work/flags").mkdir(parents=True)
     (tmp_path / "work/rank").mkdir(parents=True)
-    (tmp_path / "content/gta/memes/a.md").write_text(f"clip: {rec}\nstart: 1:40\nend: 1:52  # payoff\ncaption: me when\n---\n")
-    (tmp_path / "content/gta/memes/b.md").write_text(f"clip: {rec}\nstart: 300\nend: 310\n---\n")
-    (tmp_path / "content/gta/memes/other.md").write_text("clip: content/gta/recordings/other.mov\nstart: 5\nend: 9\n---\n")
+    (tmp_path / "content/gta/unsorted/a.md").write_text(f"clip: {rec}\nstart: 1:40\nend: 1:52  # payoff\ncaption: me when\n---\n")
+    (tmp_path / "content/gta/unsorted/b.md").write_text(f"clip: {rec}\nstart: 300\nend: 310\n---\n")
+    (tmp_path / "content/gta/unsorted/other.md").write_text("clip: content/gta/recordings/other.mov\nstart: 5\nend: 9\n---\n")
     (tmp_path / "posted.txt").write_text("b\n")
     (tmp_path / "work/flags/rec.json").write_text('[{"t": 500, "end": null, "note": "ragdoll"}, {"t": 520, "note": "sfx: boom.mp3"}]')
     (tmp_path / "work/rank/events.jsonl").write_text("\n".join([
