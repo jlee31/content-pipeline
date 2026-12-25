@@ -528,12 +528,14 @@ textarea:focus, .field input:focus { border-color: var(--ac); box-shadow: var(--
 .project-name { background: transparent; border: 0; padding: 0; text-align: left; color: var(--fg); overflow-wrap: anywhere; }
 .project-name:hover { color: var(--ac); }
 .project-header .btn:last-child { margin-left: auto; }
-#project-dialog { width: min(420px, 94vw); padding: 22px; background: var(--b1); color: var(--fg); border: 1px solid var(--border-strong); border-radius: 10px; }
-#project-dialog::backdrop { background: var(--scrim); backdrop-filter: blur(5px); }
-#project-dialog h2 { font: 30px/1 var(--display); margin: 0; }
-#project-dialog p { overflow-wrap: anywhere; color: var(--body); }
+.project-header [data-project-status] { margin-left: auto; }
+.project-header [data-project-status] ~ .btn:last-child { margin-left: 0; }
+#project-dialog, #delete-dialog { width: min(420px, 94vw); padding: 22px; background: var(--b1); color: var(--fg); border: 1px solid var(--border-strong); border-radius: 10px; }
+#project-dialog::backdrop, #delete-dialog::backdrop { background: var(--scrim); backdrop-filter: blur(5px); }
+#project-dialog h2, #delete-dialog h2 { font: 30px/1 var(--display); margin: 0; }
+#project-dialog p, #delete-dialog p { overflow-wrap: anywhere; color: var(--body); }
 #project-dialog input { margin: 6px 0 18px; padding-left: 10px; }
-#project-dialog form div { display: flex; justify-content: end; gap: 8px; }
+#project-dialog form div, #delete-dialog form div { display: flex; justify-content: end; gap: 8px; }
 @media (max-width: 720px) { .clips-home { grid-template-columns: minmax(0, 1fr); } }
 
 /* merge mode: pick clip cards in play order */
