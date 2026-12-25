@@ -1,0 +1,27 @@
+[
+  {
+    "t": 3.0,
+    "end": 60.0,
+    "note": "AI 25: Lucia sneaks along the towing yard walls; subtitle 'I can see you, you know' at ~0:09 (possible banter/stealth fail setup)"
+  },
+  {
+    "t": 60.0,
+    "end": 125.0,
+    "note": "AI 20: Rooftop sneak over the chop shop to scope the gang before going in (raw material for a mission montage)"
+  },
+  {
+    "t": 125.0,
+    "end": 160.0,
+    "note": "AI 40: Lucia sneaks into the chop shop garage, starts stealing the Schafter; gang finds a body ('we got a body!', 'spread out, let's find this...') and the alarm escalates"
+  },
+  {
+    "t": 255.0,
+    "end": 290.0,
+    "note": "AI 45: Respawn run: Lucia climbs onto the chop-shop rooftops and snipes the gang from above ('Eat this shit!'), then drops down to the car"
+  },
+  {
+    "t": 290.0,
+    "end": 318.0,
+    "note": "AI 20: Lucia gets in the Schafter and escapes the area; mission text 'Deliver the car to Leonida Auto World' (getaway lead-in to the crash)"
+  }
+]
