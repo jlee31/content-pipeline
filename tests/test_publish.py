@@ -8,6 +8,8 @@ import pytest
 
 from storypipe import config, publish
 
+REAL_TOKEN_DIR = publish.token_dir  # saved before conftest swaps it out per test
+
 CFG = config.load()
 
 
@@ -480,3 +482,10 @@ def test_tiktok_refresh_waits_for_another_process_and_reuses_its_token(tmp_path,
     with ThreadPoolExecutor() as pool:
         assert list(pool.map(lambda _: publish.tiktok_token(cfg), range(2))) == ["new", "new"]
     assert refreshed == ["r1"]
+
+
+def test_login_tokens_live_in_secrets_not_work():
+    from storypipe.config import ROOT
+    cfg = config.load()
+    assert REAL_TOKEN_DIR(cfg) == ROOT / "secrets"
+    assert cfg["secrets_dir"] != cfg["work_dir"]

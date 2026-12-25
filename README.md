@@ -226,7 +226,7 @@ The Data API provides views, likes, comments, visibility and duration on existin
    `secrets/youtube_client_secret.json`.
 4. Three accounts share this one client: `stories`, `gta` (memes), `lc` (`leet-*`). Log each in once, picking the
    right Google account/channel each time (add all three as test users):
-   `.venv/bin/python -m storypipe youtube-auth stories` (then `gta`, `lc`). Tokens: `work/youtube_token_<account>.json`.
+   `.venv/bin/python -m storypipe youtube-auth stories` (then `gta`, `lc`). Tokens: `secrets/youtube_token_<account>.json`.
 
 Google forces videos from unverified API apps to **private**. Until you submit the app for verification, uploads
 land private with full title/description/tags, and you flip them to public in YouTube Studio (or use `--at` to
@@ -241,7 +241,7 @@ schedule). Quota is 10,000 units/day; an upload costs ~1,600, so about 6 a day.
    TIKTOK_REDIRECT_URI=https://your-site.example/tiktok
    ```
 3. `.venv/bin/python -m storypipe tiktok-auth` → log in, approve, paste the URL you land on. Token cached in
-   `work/tiktok_token.json` (refreshes itself).
+   `secrets/tiktok_token.json` (refreshes itself).
 4. Optional, for automatic stats: add the `video.list` scope to the same app (app page → **Scopes** → **Add
    Scopes**). In a [sandbox](https://developers.tiktok.com/docs/en/add-a-sandbox), click **Apply changes** and check
    that your account is under **Target users**; no app review is needed. A live app needs a revision and TikTok's

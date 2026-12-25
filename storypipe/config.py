@@ -14,6 +14,7 @@ def load(path=ROOT / "config.yaml"):
     cfg["root"] = ROOT
     cfg["projects_dir"] = ROOT / cfg.get("projects_dir", "content/gta/projects")
     cfg["work_dir"] = ROOT / cfg["work_dir"]
+    cfg["secrets_dir"] = ROOT / cfg.get("secrets_dir", "secrets")  # login tokens + OAuth clients
     cfg["review_dir"] = ROOT / cfg["review_dir"]
     cfg["stories_dir"] = ROOT / cfg["stories_dir"]
     cfg["scripts_dir"] = ROOT / cfg["scripts_dir"]

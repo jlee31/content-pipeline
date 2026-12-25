@@ -435,7 +435,7 @@ def pull_tiktok(cfg, stamp, snapshot_times):
     except (Exception, SystemExit) as exc:
         print(f"tiktok: insights unavailable ({api_error(exc)})", flush=True)
         return False
-    granted = publish.token_scopes(read_json(cfg["work_dir"] / "tiktok_token.json"))
+    granted = publish.token_scopes(read_json(publish.token_dir(cfg) / "tiktok_token.json"))
     if granted and publish.TT_STATS_SCOPE not in granted:
         print("tiktok: this login can't read video stats; run `tiktok-auth --stats` (see README)", flush=True)
         return False

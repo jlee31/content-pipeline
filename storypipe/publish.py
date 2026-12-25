@@ -4,7 +4,7 @@ to YouTube and TikTok (both land private); Instagram is public-only, so it's nev
 must be asked for with --ig. Each result is recorded in work/published.json.
 
 YouTube: a Google OAuth desktop client at secrets/youtube_client_secret.json; the first run opens a browser,
-one token per account (stories, gta, lc) in work/youtube_token_<account>.json. Videos from an unverified API app are forced private by Google.
+one token per account (stories, gta, lc) in secrets/youtube_token_<account>.json. Videos from an unverified API app are forced private by Google.
 TikTok: TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET / TIKTOK_REDIRECT_URI in .env; run `tiktok-auth` once (it
 needs a terminal; `--stats` also asks for video stats). `mode: direct` posts to the account at `tiktok.privacy` (unaudited apps only allow
 SELF_ONLY; the post lands private and you flip it public in-app). `mode: inbox` only sends an expiring
@@ -96,8 +96,13 @@ def yt_secret():
     return ROOT / "secrets" / "youtube_client_secret.json"
 
 
+def token_dir(cfg):
+    """Where login tokens live (secrets/). Tests point this at their temp work dir."""
+    return cfg["secrets_dir"]
+
+
 def yt_token(cfg, account):
-    return cfg["work_dir"] / f"youtube_token_{account}.json"
+    return token_dir(cfg) / f"youtube_token_{account}.json"
 
 
 def youtube_account_status(cfg, account):
@@ -231,7 +236,7 @@ def code_from(pasted):
 
 def save_token(cfg, data):
     data["expires_at"] = time.time() + int(data.get("expires_in", 86400)) - 60
-    write_json(cfg["work_dir"] / "tiktok_token.json", data)
+    write_json(token_dir(cfg) / "tiktok_token.json", data)
     return data
 
 
@@ -268,7 +273,7 @@ def tiktok_auth(cfg, stats=False):
 
 
 def tiktok_token(cfg):
-    path = cfg["work_dir"] / "tiktok_token.json"
+    path = token_dir(cfg) / "tiktok_token.json"
     if not path.exists():
         tiktok_env()  # missing keys come first: the login needs them
         raise SystemExit("TikTok: run `.venv/bin/python -m storypipe tiktok-auth` once in a terminal")
