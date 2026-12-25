@@ -12,6 +12,15 @@ from storypipe.config import ROOT, read_json, write_json
 
 GUIDE = ROOT / "docs/guides/SCORING.md"
 LIMITS = {"entertainment": 20, "surprise": 40, "visual": 15, "payoff": 15, "shareability": 10}
+REVIEW_PROMPT = """Inspect EVERY listed image directly. Each line gives a peak and a gameplay frame sheet.
+Score only visible evidence using the attached rubric. For each peak return a JSON object with peak,
+points (entertainment 0-20, surprise 0-40, visual 0-15, payoff 0-15, shareability 0-10),
+must_flag (boolean, confirmed section 2 event), and reason (event, payoff or missing payoff).
+Include category, angle, editing suggestion (key "editing"), and confidence as strings for all flagged clips.
+Return a JSON array only. If images cannot be inspected, report an error.
+{sheets}
+
+{guide}"""
 
 
 def candidates(cfg, video, data, ranges=None):
@@ -30,12 +39,14 @@ def candidates(cfg, video, data, ranges=None):
     for flag in flags.load(cfg, video):
         window = (ranges or {}).get(int(flag["t"]), flags.window(flag, duration))
         add(flag["t"], *window)
-    folder = cfg["work_dir"] / "rank" / video.stem
-    for path in sorted(folder.glob("*/*picks*.json")):
+    folders = dict.fromkeys([projects.rank_dir(cfg, video), cfg["work_dir"] / "rank" / video.stem])
+    for path in sorted(p for folder in folders for p in folder.glob("*/*picks*.json")):
         if path.stat().st_mtime < video.stat().st_mtime:
             continue
         picks = read_json(path)
-        if Path(picks.get("video", "")).resolve() == video.resolve():
+        named = Path(picks.get("video", ""))
+        # Picks made before the recording moved into a project still name its old path.
+        if named.resolve() == video.resolve() or named.name == video.name:
             for m in picks["moments"]:
                 add(m["peak"], m["start"], m["end"])
     signal_file = scan.signals_path(cfg, video)
@@ -140,7 +151,13 @@ def review(cfg, video, data, use=None, flag_errors=None):
     """Score frame sheets with this checkout's primary (Claude here, Codex on the other machine).
     A usage-limit exit retries the batch once on OpenRouter's vision model."""
     guide = GUIDE.read_text()
-    fingerprint = hashlib.sha256(guide.encode()).hexdigest()
+    video = Path(video)
+    stat = video.stat()
+    use = llm.vision_route(cfg, "automemes", use)
+    route = llm.choice(cfg, "automemes", use)
+    use = ":".join(filter(None, route))
+    inputs = (guide, REVIEW_PROMPT, llm.SCOUT_SYSTEM, route, str(video.resolve()), stat.st_mtime_ns, stat.st_size)
+    fingerprint = hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
     from storypipe.flag_window import resolve
     ranges = {}
     for f in flags.load(cfg, video):
@@ -164,15 +181,7 @@ def review(cfg, video, data, use=None, flag_errors=None):
     for offset in range(0, len(pending), 8):
         batch = pending[offset:offset + 8]
         sheets = "\n".join(f"{m['peak']} {m['sheet']}" for m in batch)
-        prompt = f"""Inspect EVERY listed image directly. Each line gives a peak and a gameplay frame sheet.
-Score only visible evidence using the attached rubric. For each peak return a JSON object with peak,
-points (entertainment 0-20, surprise 0-40, visual 0-15, payoff 0-15, shareability 0-10),
-must_flag (boolean, confirmed section 2 event), and reason (event, payoff or missing payoff).
-Include category, angle, editing suggestion (key "editing"), and confidence as strings for all flagged clips.
-Return a JSON array only. If images cannot be inspected, report an error.
-{sheets}
-
-{guide}"""
+        prompt = REVIEW_PROMPT.format(sheets=sheets, guide=guide)
         print(f"Reviewing footage {offset + 1}–{offset + len(batch)} of {len(pending)} "
               f"with {llm.label(cfg, 'automemes', use)}", flush=True)
         peaks = [m["peak"] for m in batch]

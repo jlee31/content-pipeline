@@ -100,7 +100,19 @@ def test_usage_limit_retries_openrouter_once_and_stops_there(monkeypatch):
     assert calls[1][0][calls[1][0].index("--model") + 1] == "vision-model"
     calls.clear()
     llm.run(cfg, "automemes", "score", "openrouter", ("Read",), read_only=True, vision=True)
-    assert len(calls) == 1 and calls[0][0][calls[0][0].index("--model") + 1] == "text-model"
+    assert len(calls) == 1 and calls[0][0][calls[0][0].index("--model") + 1] == "vision-model"
+
+
+@pytest.mark.parametrize(("use", "images", "expected"), [
+    ("openrouter", ["sheet.jpg"], "vision-model"),
+    ("openrouter:text-model", ["sheet.jpg"], "vision-model"),
+    ("openrouter:custom-model", ["sheet.jpg"], "custom-model"),
+    ("openrouter", [], "text-model"),
+])
+def test_ask_uses_the_configured_vision_model_for_default_image_calls(monkeypatch, use, images, expected):
+    cfg = {"agents": {"openrouter": {"model": "text-model", "vision": "vision-model"}}}
+    monkeypatch.setattr(llm, "_ask", lambda cfg, task, prompt, images, use, **kw: llm.choice(cfg, task, use)[1])
+    assert llm.ask(cfg, "automemes", "review", images, use) == expected
 
 
 def test_other_failures_do_not_fall_back(monkeypatch):

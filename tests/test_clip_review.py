@@ -62,9 +62,17 @@ def test_review_retries_once_when_a_peak_is_missing(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(cmd, 0, claude_json(body), "")
 
     monkeypatch.setattr(subprocess, "run", run)
-    review(cfg, video, {"moments": [], "duration": 100, "scan_candidates": []})
+    data = review(cfg, video, {"moments": [], "duration": 100, "scan_candidates": []})
     assert len(calls) == 2
     assert calls[0][0] == "claude" and calls[1][0] == "claude"
+    assert review(cfg, video, data) == data
+    assert len(calls) == 2
+    data = review(cfg, video, data, "claude:another-model")
+    assert len(calls) == 3
+    assert calls[-1][calls[-1].index("--model") + 1] == "another-model"
+    video.write_bytes(b"new footage")
+    review(cfg, video, data, "claude:another-model")
+    assert len(calls) == 4
 
 
 def test_loads_review_accepts_a_fenced_array_after_prose():

@@ -176,10 +176,22 @@ def backup_model(cfg, *, vision=False):
     return f"openrouter:{model}"
 
 
+def vision_route(cfg, task, use):
+    """Replace the OpenRouter text default with its configured image model."""
+    provider, model = choice(cfg, task, use)
+    if provider == "openrouter":
+        route = (cfg.get("agents") or {}).get("openrouter") or {}
+        if model == route.get("model") and route.get("vision"):
+            return f"openrouter:{route['vision']}"
+    return use
+
+
 def run(cfg, task, prompt, override=None, allow=(), deny=(), extra_deny=(), *,
         read_only=False, vision=False, timeout=None):
     """Run one agent. If Claude or Codex exits because its usage limit was reached, retry the same prompt
     once on OpenRouter. An explicit OpenRouter choice is not retried."""
+    if vision:
+        override = vision_route(cfg, task, override)
     provider, _ = choice(cfg, task, override)
 
     def once(use):
@@ -288,6 +300,8 @@ SCOUT_SYSTEM = "You review gameplay frame sheets. Open the listed images with Re
 def ask(cfg, task, prompt, images=(), use=None, *, timeout=900):
     """One read-only reply. A Claude or Codex usage-limit failure retries once on OpenRouter (vision model
     when images are attached), like run()."""
+    if images:
+        use = vision_route(cfg, task, use)
     provider, _ = choice(cfg, task, use)
     try:
         return _ask(cfg, task, prompt, images, use, timeout=timeout)

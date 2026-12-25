@@ -107,19 +107,8 @@ def _sheet(video, start, end, dest, n):
     return scan.contact_sheet(video, start, end, dest, n=n)
 
 
-def reviewer(cfg, use):
-    """Contact sheets have to be visible. The app-wide OpenRouter switch often names a text-only
-    model; frame search then uses agents.openrouter.vision. An explicit --llm is left alone."""
-    provider, model = llm.choice(cfg, "automemes", use)
-    route = (cfg.get("agents") or {}).get("openrouter") or {}
-    vision = route.get("vision")
-    if provider == "openrouter" and vision and model == route.get("model") and model != vision:
-        return f"openrouter:{vision}"
-    return use
-
-
 def _ask(cfg, prompt, use):
-    result = llm.run(cfg, "automemes", prompt, reviewer(cfg, use), ("Read",), read_only=True,
+    result = llm.run(cfg, "automemes", prompt, use, ("Read",), read_only=True,
                      vision=True, timeout=300)
     if result.returncode:
         raise SystemExit(f"Clip search failed: {(result.stderr or result.stdout)[-400:]}")
