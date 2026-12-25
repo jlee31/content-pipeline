@@ -1,0 +1,217 @@
+[
+  {
+    "t": 0,
+    "end": 20,
+    "note": "AI 35: Opening drift in the blue Audi with tire smoke"
+  },
+  {
+    "t": 30,
+    "end": 140,
+    "note": "AI 48: Gearing up at Iron & Oak gun store: browses rifles, buys tactical boots, pink polka-dot machine pistol, clerk 'You just came in to look at my pretty face, huh?'"
+  },
+  {
+    "t": 265,
+    "end": 275,
+    "note": "AI 30: NPC: 'Nobody wants to see that! Ugh!' / 'You on bullshit time' while drifting before the gym"
+  },
+  {
+    "t": 285,
+    "end": 330,
+    "note": "AI 55: Gym entry: walks in, membership desk ('Buy a membership to gain access'), locker room change into tank top, first machine [issue #39 (a)] [series: gym]"
+  },
+  {
+    "t": 325,
+    "end": 485,
+    "note": "AI 52: Gym workout timelapse material: leg press reps, dumbbell curls, squat rack, 'Workout Complete' and gym tattoo unlocked (8:00) [issue #39 (c)] [series: gym]"
+  },
+  {
+    "t": 485,
+    "end": 535,
+    "note": "AI 35: After the gym: buys a protein shake, changes back in the locker room, leaves [issue #39 (c)] [series: gym]"
+  },
+  {
+    "t": 555,
+    "end": 590,
+    "note": "AI 56: Duo scooter ride: Jason takes a red Vespa, Lucia hops on the back (9:28) and they cruise downtown ('I'm makin this shit easy, c'mon')"
+  },
+  {
+    "t": 700,
+    "end": 750,
+    "note": "AI 45: Walking downtown with Lucia, cutting through the lot, stealing the black Schyster sedan ('You aren't that scary')"
+  },
+  {
+    "t": 788,
+    "end": 875,
+    "note": "AI 72: Richardson Jewelry job: masked Jason enters, smashes display cases (13:20 SMASH), sticks up the clerk with a pink SMG (13:25), back office safe 6815 for the Diamond Ring, leaves with stars [issue #42 series] [series: smash-and-grab]"
+  },
+  {
+    "t": 800,
+    "end": 812,
+    "note": "AI 62: Stickup piece: Jason points the pink machine pistol at the jewelry clerk ('Yeah alright, but I'm not happy about it') [issue #42 series] [series: stickups]"
+  },
+  {
+    "t": 875,
+    "end": 912,
+    "note": "AI 58: Getaway on foot with Lucia running behind him after the jewelry job ('Clean Getaway'), then they jump in a car (15:25) [series: smash-and-grab]"
+  },
+  {
+    "t": 973,
+    "end": 984,
+    "note": "AI 62: Setup for #42 item 1: Jason pulls up to Tropik Haze (16:13), mounts the sidewalk, flattens a billboard sign and pole (16:19), tumbles out (16:20-16:22). Pairs with the 17:11-17:22 'Hm! That worked' payoff [issue #42 item 1]"
+  },
+  {
+    "t": 1099,
+    "end": 1113,
+    "note": "AI 50: Jason and Lucia walk back to the car still parked on the sign; NPC banter 'Ooh, well you're lucky I'm flexible' / 'It's not my fault your life is shit' [issue #42 item 1]"
+  },
+  {
+    "t": 1184,
+    "end": 1212,
+    "note": "AI 55: Aftermath of #42 item 2: driving off in the stolen Tiny Frank truck, wanted stars come in ('Damn it! They saw the car') [issue #42 item 2]"
+  },
+  {
+    "t": 1217,
+    "end": 1295,
+    "note": "AI 50: Convenience store break-in with the snap gun (20:17, 'BREAK IN'), Lucia inside with him, he wanders aisles and drinks a soda [issue #42 series] [series: stickups]"
+  },
+  {
+    "t": 1298,
+    "end": 1316,
+    "note": "AI 58: Lucia: 'Hey. Wanna run in that store? We can grab some new clothes.' Jason steals a dusty SUV instead ('Yeah smart, they're not looking for this one')"
+  },
+  {
+    "t": 1350,
+    "end": 1575,
+    "note": "AI 80: Janjak's Garage raid together: arrive ('This shit yo appointment'), sneak around the back, rooftop, shootout inside (24:30-25:15), Lucia clears rooms beside him, safe code 4444, they grab cash and the pink Declasse ('Ey, lock this shit down'). Cut a 30-60s highlight [series: stickups]"
+  },
+  {
+    "t": 1539,
+    "end": 1547,
+    "note": "AI 66: Inside the garage Lucia is standing over a downed gang member next to Jason (25:41-25:44); check if she is melee'ing him"
+  },
+  {
+    "t": 1560,
+    "end": 1625,
+    "note": "AI 55: Garage escape: shooting from the pink car (26:00), drive the stolen pink Declasse out to the street"
+  },
+  {
+    "t": 1655,
+    "end": 1720,
+    "note": "AI 45: Repairing the smashed pink car at the shop, then Jason and Lucia standing together on the dark street; item wheel picks a cap and lights a cigar"
+  },
+  {
+    "t": 2068,
+    "end": 2082,
+    "note": "AI 35: More reckless night driving, NPC 'Bro, why are you being like this?'"
+  },
+  {
+    "t": 2095,
+    "end": 2180,
+    "note": "AI 70: Pawn shop (We Buy Anything) stickup with Lucia waiting outside: Jason holds up the owner with a rifle (35:08), forces the storage door, cracks safe 1680, Buffalo Skull Chain, 'Okay we good? The cops'll be here soon', takes register cash [issue #42 series] [series: stickups]"
+  },
+  {
+    "t": 2200,
+    "end": 2240,
+    "note": "AI 45: Police chase after the pawn job ('Just take off, Lu, can you get us out of here?'), SUV scrapes along the curb with sparks (37:08)"
+  },
+  {
+    "t": 2293,
+    "end": 2315,
+    "note": "AI 40: Night traffic jam with NPC lines: 'Be polite and leave an apology note', 'I'm a RydeMe driver! That car is my life, bro!', 'I donated to the horse charity already'"
+  },
+  {
+    "t": 2620,
+    "end": 2780,
+    "note": "AI 72: Whole jewelry store robbery (Donovan Banks & Co, Amethyst Necklace): gear wheel and shades on (43:45), stickup (44:02), office search, back-room guard 'Weapon down!' and shot (45:02-45:10), safe code, cash grab with Lucia on the door, run, 4-star wanted [issue #42 stickups series] [series: st"
+  },
+  {
+    "t": 2622,
+    "end": 2636,
+    "note": "AI 45: Gearing up before the robbery: weapon/items wheel, Jason puts on square shades and a cap (43:45-43:54)"
+  },
+  {
+    "t": 2700,
+    "end": 2712,
+    "note": "AI 55: Back office: Jason surprises a second guard, 'Weapon! Down! Now!' 'Don't move.', guard goes down (45:02-45:10) [issue #42 stickups series] [series: stickups]"
+  },
+  {
+    "t": 2755,
+    "end": 2870,
+    "note": "AI 50: Getaway / lose the cops at night in the stolen car (45:55-47:45), ends with 'Clean Getaway'"
+  },
+  {
+    "t": 2758,
+    "end": 2775,
+    "note": "AI 62: On foot with 4 stars after the robbery, Jason carjacks a silver car (46:02-46:12), driver: 'What's going on? Stop! Stop!' 'No, no, no! Wait! That's my cab!'"
+  },
+  {
+    "t": 2866,
+    "end": 2878,
+    "note": "AI 58: 'Hot Together' trophy pops for the partner's account right after the clean getaway (47:47-47:56). Cute couple overlay moment"
+  },
+  {
+    "t": 3060,
+    "end": 3095,
+    "note": "AI 40: Jason fences the Amethyst necklace to Yasmani at Tropik Haze, $4,700 / $6,300 bucked (51:05-51:30). Robbery payoff [issue #42 stickups series (payoff)] [series: stickups]"
+  },
+  {
+    "t": 3125,
+    "end": 3160,
+    "note": "AI 42: Phone banter: 'Just banked $100k in the family fund' text from Jason to Lucia (52:08-52:35)"
+  },
+  {
+    "t": 3228,
+    "end": 3268,
+    "note": "AI 55: Lucia outfit change at her wardrobe: cropped hoodie and shorts, net bodysuit and mini skirt, back to tank top (53:50-54:25)"
+  },
+  {
+    "t": 3360,
+    "end": 3445,
+    "note": "AI 30: Lucia takes a RydeMe to Los Bollos and meets her mom over coffee (56:00-57:25)"
+  },
+  {
+    "t": 3885,
+    "end": 4000,
+    "note": "AI 55: Whole 'clear the junk from the front lawn' chore (64:47-66:40), a possible timelapse: Lucia hauls boxes, rocks, tires and rims to the dumpsters [issue #42 item 3 (context)]"
+  },
+  {
+    "t": 3900,
+    "end": 3925,
+    "note": "AI 60: Earlier junk throws in the same chore: box into the dumpster at 65:05, a rock into it at 65:17. Backup if the user's 'miss' is one of these [issue #42 item 3 (alternative)]"
+  },
+  {
+    "t": 4108,
+    "end": 4134,
+    "note": "AI 50: Lucia and her mom drag a moldy mattress out of the drained pool together (68:12-68:51), 'Yeah baby! We did it girl!', right before the alligator"
+  },
+  {
+    "t": 4182,
+    "end": 4192,
+    "note": "AI 40: After the alligator: Lucia and her mom sit laughing on the ground, mom 'Oh, shit.' at 69:41 (69:30-69:45)"
+  },
+  {
+    "t": 4253,
+    "end": 4262,
+    "note": "AI 70: Setup for the demolition: a gang woman holds a pistol to Lucia's head in the yard at 70:56 (cutscene). Could open the demolition clip as the 'before' [your request: excavator gang-house demolition (setup)]"
+  },
+  {
+    "t": 4337,
+    "end": 4470,
+    "note": "AI 88: Full excavator sequence: Lucia runs to the Maibatsu excavator (72:17), climbs in (72:25), objective 'Smash up the gang member's property', drives to the house and wrecks the car and porch (72:45-74:20), then hops out and runs to the car (74:25) [your request: excavator gang-house demolition]"
+  },
+  {
+    "t": 4470,
+    "end": 4500,
+    "note": "AI 35: Lucia sprints from the excavator to the car and drives off, mom: 'Oh shit, we gotta go' (74:28-74:55)"
+  },
+  {
+    "t": 4590,
+    "end": 4640,
+    "note": "AI 25: Lucia in the car with mom, emotional talk about rent (76:00-77:20)"
+  },
+  {
+    "t": 4800,
+    "end": 4816,
+    "note": "AI 30: Lucia gears up from a car trunk: flash grenades, pistol (80:00-80:16), continues past this range"
+  }
+]
