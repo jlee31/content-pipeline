@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -60,7 +61,7 @@ func llmLaunch(root string) (string, []string, []string, error) {
 }
 
 // runClaude runs one text-only agent call (no tools, no edits); the name is historical, it may be Codex.
-func runClaude(root, prompt string) (string, error) {
+func runClaude(ctx context.Context, root, prompt string) (string, error) {
 	cli, extra, env, err := llmLaunch(root)
 	if err != nil {
 		return "", err
@@ -74,7 +75,7 @@ func runClaude(root, prompt string) (string, error) {
 	} else {
 		args = append([]string{"-p", prompt, "--output-format", "text", "--tools", ""}, extra...)
 	}
-	cmd := exec.Command(cli, args...)
+	cmd := exec.CommandContext(ctx, cli, args...)
 	cmd.Dir = root
 	cmd.Env = env
 	var out, errb bytes.Buffer
@@ -89,7 +90,7 @@ func runClaude(root, prompt string) (string, error) {
 
 // draft asks for a script, then re-asks up to twice while the word-count estimate is out of range.
 // It returns the file it wrote, or a skip reason.
-func draft(root, stem, script, prompt string, log func(string)) (file, skip string, err error) {
+func draft(ctx context.Context, root, stem, script, prompt string, log func(string)) (file, skip string, err error) {
 	story, err := os.ReadFile(filepath.Join(root, storiesDir, stem+".md"))
 	if err != nil {
 		return "", "", err
@@ -98,7 +99,7 @@ func draft(root, stem, script, prompt string, log func(string)) (file, skip stri
 		script = stem + ".md"
 	}
 	for attempt := 1; attempt <= 3; attempt++ {
-		text, err := runClaude(root, prompt)
+		text, err := runClaude(ctx, root, prompt)
 		if err != nil {
 			return "", "", err
 		}
