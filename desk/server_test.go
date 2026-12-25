@@ -1029,3 +1029,24 @@ assert sound.info(cfg, "phonk-test")["drop"] == 5.5
 		t.Fatalf("music = %+v, want [%+v]", got, want)
 	}
 }
+
+func TestDialoguePreviewSendsDraftAndRecording(t *testing.T) {
+	root, s := projectPipeline(t)
+	projectFixture(t, root)
+	py := "#!/bin/sh\nprintf '%s\\n' \"$@\" > argv.txt\ncat > stdin.txt\necho work/meme-preview/dialogue-abc.mp4\n"
+	os.WriteFile(filepath.Join(root, ".venv/bin/python"), []byte(py), 0o755)
+	draft := "start: 1\nend: 3\n---\n0.25 | M: What are you doing...\n"
+	msg, err := s.act(action{Do: "meme-dialogue-preview", Key: testFolder + "/r.mov", Text: draft})
+	argv, _ := os.ReadFile(filepath.Join(root, "argv.txt"))
+	stdin, _ := os.ReadFile(filepath.Join(root, "stdin.txt"))
+	if err != nil || msg != "work/meme-preview/dialogue-abc.mp4" || string(argv) != "-m\nstorypipe\nmeme-dialogue-preview\n"+testFolder+"/r.mov\n" || string(stdin) != draft {
+		t.Fatalf("msg=%q err=%v argv=%q stdin=%q", msg, err, argv, stdin)
+	}
+	os.WriteFile(filepath.Join(root, ".venv/bin/python"), []byte("#!/bin/sh\necho 'F at 2s overlaps the previous line.' >&2\nexit 1\n"), 0o755)
+	if _, err := s.act(action{Do: "meme-dialogue-preview", Key: testFolder + "/r.mov", Text: draft}); err == nil || err.Error() != "F at 2s overlaps the previous line." {
+		t.Fatalf("python error not shown: %v", err)
+	}
+	if _, err := s.act(action{Do: "meme-dialogue-preview", Key: "config.yaml", Text: draft}); err == nil {
+		t.Fatal("previewed a file that is not a recording")
+	}
+}
