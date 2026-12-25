@@ -492,6 +492,8 @@ textarea:focus, .field input:focus { border-color: var(--ac); box-shadow: var(--
 .inbox-row .inbox-open { flex: 1; min-width: 0; min-height: 36px; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
 .inbox-row .inbox-open:hover .inbox-name { color: var(--ac); }
 .inbox-len { flex: none; min-width: 56px; color: var(--muted); }
+.project-footage-head { margin-top: 20px; padding: 8px 2px; border-bottom: 1px solid var(--border); color: var(--muted); font: 600 11px/1.45 var(--mono); }
+.inbox-actions .project-made { border-color: var(--ok); color: var(--ok); }
 .project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 286px), 1fr)); gap: 14px; }
 .project-grid .empty { grid-column: 1 / -1; }
 .project-card { display: flex; flex-direction: column; min-width: 0; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); text-align: left; }

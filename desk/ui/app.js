@@ -366,9 +366,11 @@ function clipView(d) {
     return { current, items: [...footage.map((f) => ({ ...f, _t: "f" })), ...memes.map((m) => ({ ...m, _t: "m" }))] };
   }
   const inbox = d.footage.filter((f) => !f.project && matches(f.name, f.game));
+  const bySlug = new Map(all.map((p) => [p.slug, p]));
+  const projectFootage = d.footage.filter((f) => f.project && matches(f.name, f.game, bySlug.get(f.project)?.name));
   const archived = all.filter((p) => p.status === "archived").length;
   const projects = all.filter((p) => (p.status === "archived") === S.archived && matches(p.name, p.recording));
-  return { inbox, projects, archived, active: all.length - archived };
+  return { inbox, projectFootage, projects, bySlug, archived, active: all.length - archived };
 }
 
 function projectCard(p) {
@@ -384,16 +386,24 @@ function projectCard(p) {
   </button>`;
 }
 
-function clipsHome({ inbox, projects, active, archived }) {
-  const rows = inbox.map((f) => `<div class="inbox-row"><button class="inbox-open" data-open="footage" data-key="${esc(f.file)}" title="Watch before starting a project">
+function footageRow(f, project) {
+  return `<div class="inbox-row"><button class="inbox-open" data-open="footage" data-key="${esc(f.file)}" title="Watch recording">
       <span class="inbox-len">${f.duration ? hms(f.duration) : "–"}</span><span class="inbox-name">${esc(f.name)}</span></button>
     <div class="inbox-actions">
       <button class="btn tiny" data-reveal="${esc(f.file)}" title="Show ${esc(f.name)} in Finder">OPEN IN FINDER</button>
-      <button class="btn tiny" data-project-new="${esc(f.file)}" ${liveJob(f.file) ? "disabled" : ""}>+ PROJECT</button></div></div>`).join("");
+      ${f.project
+        ? `<button class="btn tiny project-made" data-project="${esc(f.project)}" title="Open ${esc(project?.name || f.project)}">✓ PROJECT MADE</button>`
+        : `<button class="btn tiny" data-project-new="${esc(f.file)}" ${liveJob(f.file) ? "disabled" : ""}>+ PROJECT</button>`}
+    </div></div>`;
+}
+
+function clipsHome({ inbox, projectFootage, projects, bySlug, active, archived }) {
   return `<div class="clips-home">
     <section class="col" style="--c:var(--info)">
       <div class="col-head"><b>NEW FOOTAGE · ${inbox.length}</b></div>
-      ${rows || '<div class="empty">No new footage</div>'}
+      ${inbox.map((f) => footageRow(f)).join("") || '<div class="empty">No new footage</div>'}
+      ${projectFootage.length ? `<div class="project-footage-head">IN PROJECTS · ${projectFootage.length}</div>
+        ${projectFootage.map((f) => footageRow(f, bySlug.get(f.project))).join("")}` : ""}
     </section>
     <section class="col" style="--c:var(--ac)">
       <div class="col-head"><b>Projects</b><span class="spacer"></span>
