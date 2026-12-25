@@ -188,7 +188,7 @@ it as `output/review/leet-<slug>.*`; `upload leet-<slug>` posts it as a normal Y
 
 `make check` runs `scripts/check.sh`, also used by the Cursor stop hook and the GitHub Actions `ci` job.
 It checks tracked paths for likely secrets, verifies Go formatting, runs vet, Staticcheck and the Go suite,
-then runs Ruff, ShellCheck and pytest. The first run downloads Staticcheck through Go. Keep the project
+then runs Ruff, pytest and ShellCheck. The first run downloads Staticcheck through Go. Keep the project
 virtual environment at `.venv` so Go can exercise Python integration tests.
 
 Pull requests and pushes to `main` also compile Storydesk and type-check the Swift shell on macOS.

@@ -24,9 +24,15 @@ fi
 (
     cd desk
     go vet ./...
-    go run honnef.co/go/tools/cmd/staticcheck@v0.6.1 ./... # 2025.1.1
+    # Resolve the pinned tool from Go's module cache first, even when offline.
+    GOPROXY="file://$(go env GOMODCACHE)/cache/download,$(go env GOPROXY)" \
+        go run honnef.co/go/tools/cmd/staticcheck@v0.6.1 ./... # 2025.1.1
     go test ./...
 )
 ruff check --select E9,F storypipe tests
-shellcheck scripts/*.sh desk/macos/build.sh
 python -m pytest -q tests
+if ! command -v shellcheck >/dev/null 2>&1; then
+    echo "ShellCheck is required. Install it with: brew install shellcheck" >&2
+    exit 127
+fi
+shellcheck scripts/*.sh desk/macos/build.sh

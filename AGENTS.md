@@ -194,7 +194,7 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
 
 ## Commands
 
-- `make check` runs the tracked secret guard, Go formatting, vet, Staticcheck, Go tests, Ruff, ShellCheck and pytest.
+- `make check` runs the tracked secret guard, Go formatting, vet, Staticcheck, Go tests, Ruff, pytest and ShellCheck.
   Install Go, macOS Command Line Tools, ffmpeg, ShellCheck and the Python requirements first.
 - `make install` checks the checkout and installs Storydesk.app and the terminal binary together.
   `make version` reports the installed app build. Hover over STORYDESK for the running server build.
