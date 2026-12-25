@@ -906,7 +906,7 @@ function addFlag() {
   saveFlags();
   toast(`flagged ${hms(t)}`);
 }
-// K / X: a keep / skip label for the clip ranker (work/rank/events.jsonl -> notebooks/feedback.py);
+// K / X: a keep / skip label for the clip ranker (work/rank/events.jsonl -> docs/research/feedback.py);
 // the note box doubles as the reason ("npc talking, nothing happens")
 function rankLabel(label) {
   const v = $("#player");
@@ -1060,7 +1060,8 @@ function insertMemeCue(kind, asset, time) {
   if (!draft) return;
   const cue = Math.max(0, time).toFixed(2);
   const separator = /^---[ \t]*$/m.test(draft.value) ? "" : "\n---";
-  draft.value = `${draft.value.trimEnd()}${separator}\n${cue} | ${kind}: ${asset.split("/").pop()}\n`;
+  const value = ["sfx", "reaction"].includes(kind) ? asset.split("/").pop() : asset;
+  draft.value = `${draft.value.trimEnd()}${separator}\n${cue} | ${kind}: ${value}\n`;
   renderMemeTimeline();
 }
 
@@ -1074,14 +1075,19 @@ function memeTiming() {
   return null;
 }
 
-function renderMemeTimeline() {
+function renderMemeTimeline(keepLineFocus = false) {
   const ruler = $("#meme-ruler");
   if (!ruler) return;
+  if (!keepLineFocus) renderDialogueLines();
   const timing = memeTiming();
+  const video = $("#meme-preview-player");
+  if (timing && video && video.defaultPlaybackRate !== timing.rate) {
+    video.defaultPlaybackRate = video.playbackRate = timing.rate;
+  }
   $("#meme-ticks").innerHTML = timing ? [0, 0.25, 0.5, 0.75, 1]
     .map((fraction) => `<span>${hms(timing.duration * fraction)}</span>`).join("") : "";
   const cues = $("#meme-draft").value.split(/^---[ \t]*$/m)[1] || "";
-  $("#meme-cues").innerHTML = timing ? Array.from(cues.matchAll(/^\s*([\d:.]+)(?:-[\d:.]+)?\s*\|\s*(sfx|reaction):\s*(.+)$/gmi), ([, time, kind, name]) => {
+  $("#meme-cues").innerHTML = timing ? Array.from(cues.matchAll(/^\s*([\d:.]+)(?:-[\d:.]+)?\s*\|\s*(sfx|reaction|M|F):\s*(.+)$/gmi), ([, time, kind, name]) => {
     const t = clockSeconds(time);
     return t < timing.duration ? `<span class="meme-cue ${kind.toLowerCase()}" title="${esc(name)} · ${esc(time)}s" style="left:${100 * t / timing.duration}%"></span>` : "";
   }).join("") : "";
@@ -1094,6 +1100,7 @@ function updateMemePlayhead() {
   if (!marker || !video) return;
   const timing = memeTiming();
   const seconds = timing ? (video.currentTime + Number(video.dataset.start) - timing.start) / timing.rate : 0;
+  updateLineTime(seconds);
   marker.style.left = `${timing ? Math.max(0, Math.min(100, 100 * seconds / timing.duration)) : 0}%`;
 }
 
@@ -1141,6 +1148,7 @@ function memePanel(id) {
         <div class="block" id="ov-log"></div>
       </div>
       <div>
+        ${editing ? dialogueEditor() : ""}
         ${m.score != null ? `<div class="block"><div class="sec">RUBRIC ${m.score}/100</div><p class="moment-score-reason">Kept so this clip's views can be compared with the score. It is not part of the caption.</p></div>` : ""}
         ${m.status !== "posted" ? `<div class="block">
           <label class="sec" for="meme-revision-notes">AI revision notes</label>
@@ -1762,7 +1770,7 @@ async function startNew() {
 }
 
 document.addEventListener("keydown", (e) => {
-  if ($("#blind-dialog").open || $("#project-dialog").open) return;
+  if ($("#blind-dialog").open || $("#project-dialog").open || $("#dialogue-preview")?.open) return;
   const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if (e.key === "Escape") {
     if (YT.open) return ytToggle(false);
