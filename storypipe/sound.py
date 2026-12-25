@@ -1,4 +1,4 @@
-"""Import a normalized audio excerpt and its beat marker."""
+"""Import a normalized audio excerpt (YouTube URL or local audio file) and its beat marker."""
 import json
 import re
 import subprocess
@@ -48,7 +48,8 @@ def fetch(cfg, url, start, end, name=None, drop=None, force=False):
     directory = ROOT / cfg["sounds"]["dir"]
     directory.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=directory) as temp:
-        src, title = download(url, Path(temp))
+        local = Path(url).expanduser()
+        src, title = (local, local.stem) if local.is_file() else download(url, Path(temp))
         if name is None:
             name = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:48] or "sound"
         out = _file(cfg, name)

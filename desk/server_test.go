@@ -885,12 +885,35 @@ func TestProjectNewRunsPython(t *testing.T) {
 
 func TestScanOutsideProjectRefused(t *testing.T) {
 	_, s := projectPipeline(t)
-	for _, do := range []string{"scan", "cuts", "automemes", "cuts-flags", "automemes-flags", "find-clips", "find"} {
+	for _, do := range []string{"scan", "cuts", "automemes", "cuts-flags", "automemes-flags", "find-clips", "find", "flag-edit"} {
 		if _, err := s.act(action{Do: do, Key: recordingsDir + "/new.mov", Text: "jump"}); err == nil || err.Error() != "Start a project for this recording first" {
 			t.Fatalf("%s: %v", do, err)
 		}
 	}
 }
+
+func TestFlagEditStartsRecordedProjectJob(t *testing.T) {
+	root, s := projectPipeline(t)
+	projectFixture(t, root)
+	a := action{Do: "flag-edit", Key: testVideo, Notes: "- Make F1 a ten-second timelapse\nThen cut to F2"}
+	if _, err := s.act(a); err == nil || !strings.Contains(err.Error(), "flags") {
+		t.Fatalf("accepted a recording without flags: %v", err)
+	}
+	if err := writeFlags(root, filepath.Join(root, testVideo), []Flag{{T: 1}, {T: 5}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.act(a); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitJob(t, s, testVideo); !j.OK || j.Kind != "flag-edit" {
+		t.Fatalf("%+v", j)
+	}
+	b, _ := os.ReadFile(filepath.Join(root, "argv.txt"))
+	if want := "-m\nstorypipe\nflag-edit\n" + testVideo + "\n--notes=" + a.Notes + "\n"; string(b) != want {
+		t.Fatalf("got %q, want %q", b, want)
+	}
+}
+
 func TestScanInsideProjectStarts(t *testing.T) {
 	root, s := projectPipeline(t)
 	projectFixture(t, root)
@@ -963,5 +986,46 @@ func TestBoardGivesNewFootageItsLength(t *testing.T) {
 		if ft.Project == "" && ft.Duration != 452 {
 			t.Fatalf("%+v", ft)
 		}
+	}
+}
+
+// TestPythonSoundAppearsInMusicPicker feeds a real `storypipe sound` import (download stubbed with a
+// generated tone) through scanMusic, so the picker's name/drop/length match what meme.py will read.
+func TestPythonSoundAppearsInMusicPicker(t *testing.T) {
+	project, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	py := filepath.Join(project, ".venv", "bin", "python")
+	if _, err := os.Stat(py); err != nil {
+		t.Skip("no storypipe virtual environment")
+	}
+	root := t.TempDir()
+	cmd := exec.Command(py, "-c", `
+import subprocess
+import sys
+from pathlib import Path
+from storypipe import meme, sound
+
+root = Path(sys.argv[1])
+sound.ROOT = root
+def download(url, dest):
+    src = dest / "src.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=220:d=20", str(src)], check=True)
+    return src, "Phonk Test Song"
+sound.download = download
+cfg = {"sounds": {"dir": sys.argv[2]}}
+sound.fetch(cfg, "https://example.invalid/v", 4, 16, name="phonk-test", drop=9.5)
+assert sound.info(cfg, "phonk-test")["drop"] == 5.5
+`, root, musicDir)
+	cmd.Dir = project
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("python sound import failed: %v: %s", err, out)
+	}
+	os.WriteFile(filepath.Join(root, musicDir, "orphan.m4a"), nil, 0o644) // no sidecar: meme.py would reject it
+	got := scanMusic(root)
+	want := MusicTrack{Name: "phonk-test", Title: "Phonk Test Song", File: musicDir + "/phonk-test.m4a", Drop: 5.5, Len: 12}
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("music = %+v, want [%+v]", got, want)
 	}
 }

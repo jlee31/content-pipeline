@@ -536,6 +536,10 @@ def run(cfg, ids, yt=True, tt=True, ig=True, publish_at=None, *, keep_review_unt
                 for name, on, fn in (("youtube", yt, lambda: upload_youtube(cfg, item_id, publish_at)),
                                      ("tiktok", tt, lambda: upload_tiktok(cfg, item_id)),
                                      ("instagram", ig, lambda: upload_instagram(cfg, item_id, ig_tunnel.url))):
+                    if on and name in complete:
+                        prior = entry.get(name) or next((u for u in db.uploads(cfg, item_id) if u["platform"] == name), {})
+                        where = prior.get("url") or prior.get("remote_id") or prior.get("id") or "recorded"
+                        summary.append(f"  skip     {item_id} -> {name}: already uploaded ({where})")
                     if not on or name in complete:
                         continue
                     print(f"{item_id}: uploading to {name}...", flush=True)

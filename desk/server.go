@@ -386,7 +386,7 @@ func (s *server) board() map[string]any {
 		}
 	}
 	return map[string]any{"root": s.root, "pid": os.Getpid(), "stories": stories, "leets": leets, "jobs": jobs,
-		"memes": memes, "footage": footage, "projects": scanProjects(s.root, memes, footage), "trending": scanTrending(s.root), "reactions": scanReactions(s.root), "llm": s.llmSwitch(),
+		"memes": memes, "footage": footage, "projects": scanProjects(s.root, memes, footage), "trending": scanTrending(s.root), "reactions": scanReactions(s.root), "music": scanMusic(s.root), "llm": s.llmSwitch(),
 		"tracking": tracking, "now": time.Now()}
 }
 
@@ -667,11 +667,13 @@ func (s *server) act(a action) (string, error) {
 			return "", fmt.Errorf("no recording %q", a.Key)
 		}
 		if projectOf(s.root, p) == nil {
-			if !strings.HasPrefix(rel, recordingsDir+"/") && !strings.HasPrefix(rel, legacyVideos+"/") {
+			// A project's cuts/ video is a valid clip source too: compilations use their joined parts from there.
+			cut := projectMedia(rel) && strings.Contains(rel, "/cuts/")
+			if !cut && !strings.HasPrefix(rel, recordingsDir+"/") && !strings.HasPrefix(rel, legacyVideos+"/") {
 				return "", fmt.Errorf("no recording %q", a.Key)
 			}
 			switch a.Do {
-			case "scan", "cuts", "automemes", "cuts-flags", "automemes-flags", "find-clips", "find":
+			case "scan", "cuts", "automemes", "cuts-flags", "automemes-flags", "find-clips", "find", "flag-edit":
 				return "", fmt.Errorf("Start a project for this recording first")
 			}
 		}
@@ -1157,6 +1159,26 @@ func (s *server) act(a action) (string, error) {
 		// "- timelapse ..." never reaches the search.
 		s.storypipe("find: "+title, a.Key, "find", "find", f, "--notes="+query)
 		return "searching " + filepath.Base(f) + " for that clip", nil
+	case "flag-edit":
+		f, err := footage()
+		if err != nil {
+			return "", err
+		}
+		notes := strings.TrimSpace(a.Notes)
+		if len([]rune(notes)) > 4000 || strings.ContainsRune(notes, 0) {
+			return "", fmt.Errorf("keep the edit brief under 4001 characters")
+		}
+		s.projectMu.Lock()
+		defer s.projectMu.Unlock()
+		if s.keyBusy(a.Key) {
+			return "", fmt.Errorf("this recording already has a job running")
+		}
+		count := len(readFlags(s.root, filepath.Join(s.root, f)))
+		if count < 1 || count > 24 {
+			return "", fmt.Errorf("set between 1 and 24 flags on the recording")
+		}
+		s.storypipe("edit flags: "+filepath.Base(f), f, "flag-edit", "flag-edit", f, "--notes="+notes)
+		return "editing your flags into one Short for Review", nil
 	case "scan", "cuts", "automemes", "cuts-flags", "automemes-flags":
 		f, err := footage()
 		if err != nil {
@@ -1515,7 +1537,7 @@ func (s *server) handler() http.Handler {
 		ok := projectMedia(rel) || strings.HasPrefix(rel, reviewDir+"/") || strings.HasPrefix(rel, "work/scan/") || strings.HasPrefix(rel, cutsDir+"/") ||
 			strings.HasPrefix(rel, "work/cc-preview/") || strings.HasPrefix(rel, "work/meme-preview/") ||
 			((strings.HasPrefix(rel, recordingsDir+"/") || strings.HasPrefix(rel, legacyVideos+"/")) && videoExtRe.MatchString(rel)) || // the clips player
-			((strings.HasPrefix(rel, soundsDir+"/") || strings.HasPrefix(rel, trendingDir+"/")) && soundExtRe.MatchString(rel)) ||
+			((strings.HasPrefix(rel, soundsDir+"/") || strings.HasPrefix(rel, trendingDir+"/") || strings.HasPrefix(rel, musicDir+"/")) && soundExtRe.MatchString(rel)) ||
 			(strings.HasPrefix(rel, reactionDir+"/") && reactionExtRe.MatchString(rel)) ||
 			(strings.HasPrefix(rel, "animations/") && strings.Contains(rel, "/output/"))
 		p := s.safe(rel)

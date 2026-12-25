@@ -10,7 +10,7 @@
   scan [file|folder] [--force]               -> find good moments + dead seconds in recordings
   find <recording> --notes "..." [--force]   -> find stretches that match a description
   peek <file> <start> <end>                  -> frame sheet of one stretch (to fine-tune a clip)
-  sound <url> <start> <end> [--name x] [--drop T] -> save a YouTube sound with a beat marker
+  sound <url|file> <start> <end> [--name x] [--drop T] -> save a YouTube or local sound with a beat marker
   meme <project>/memes/<name>.md                       -> render one captioned clip
   memes [project-slug]                       -> render unrendered memes across all projects and legacy drafts, or one project's
   automemes <recording> [--flags] [--min-score N]
@@ -18,6 +18,7 @@
                                                 flagged recording (--flags: only your Storydesk flags).
                                                 --min-score drafts every saved moment at or above N (0-100; default memes.min_score).
   finish-memes [recording]                   -> caption, trim, and add one sound and one reaction to caption-less drafts
+  flag-edit <recording> [--notes "..."]       -> make one vertical Short from the recording's flags and stage it in Review
   cuts [file|folder]                         -> raw 16:9 clip of every scanned moment -> project cuts/ or legacy output/cuts/
   drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> project cuts/drives/ or legacy output/cuts/<stem>/drives/
   palmier <file> <start> <end> [--look punchy|natural|warm|crisp|none] [--name x]
@@ -87,7 +88,7 @@ def main(argv=None):
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["project", "add", "make", "batch", *STAGES, "scan", "find", "peek", "sound", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
                                        "posted-check", "snapshots", "provenance",
-                                       "fetch", "auto", "automemes", "finish-memes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "winners", "usage", "leet", "llm-env", "llm"])
+                                       "fetch", "auto", "automemes", "finish-memes", "flag-edit", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "winners", "usage", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
@@ -97,7 +98,7 @@ def main(argv=None):
     p.add_argument("--stats", action="store_true", help="tiktok-auth: also ask for video stats (the app needs video.list)")
     p.add_argument("--tt", action="store_true", help="upload: TikTok only")
     p.add_argument("--ig", action="store_true", help="upload: Instagram (public, not in the default; must be asked for)")
-    p.add_argument("--notes", help="leet or meme-revise: instructions for the agent")
+    p.add_argument("--notes", help="leet, meme-revise or flag-edit: instructions for the agent")
     p.add_argument("--draft", help="meme-revise: current draft text, including unsaved edits")
     p.add_argument("--stage", action="store_true", help="leet: just stage an existing render for upload")
     p.add_argument("--at", help="upload/posted: ISO 8601 UTC time (YouTube publishAt, or hand-post public time)")
@@ -163,7 +164,7 @@ def main(argv=None):
         from storypipe import sound
 
         if not args.source or len(args.times) != 2:
-            p.error("sound <url> <start> <end> [--name x] [--drop T] [--force]")
+            p.error("sound <url|file> <start> <end> [--name x] [--drop T] [--force]")
         try:
             start, end = map(meme.seconds, args.times)
         except ValueError:
@@ -265,6 +266,12 @@ def main(argv=None):
                            min_score=args.min_score, mode=args.mode)
     if args.command == "finish-memes":
         return agent.finish_memes(cfg, args.source, args.llm)
+    if args.command == "flag-edit":
+        from storypipe import flag_edit
+
+        if not args.source or args.times:
+            p.error('flag-edit <recording> [--notes "..."] [--llm PROVIDER]')
+        return flag_edit.run(cfg, args.source, args.notes or "", args.llm)
     if args.command == "meme-revise":
         return agent.revise_meme(cfg, args.source, args.notes, args.draft, args.llm)
     if args.command == "meme-caption-preview":
