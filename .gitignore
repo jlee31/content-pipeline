@@ -73,7 +73,8 @@ secrets/
 
 # Local files from before the layout migration
 /stories/
-/scripts/
+/scripts/*
+!/scripts/*.sh
 /memes
 /videos/
 /music/
