@@ -48,7 +48,7 @@ PRE_DROP_LOWPASS = 500
 PRE_DROP_MUSIC_VOL = 0.5
 POST_DROP_GAME_VOL = 0.35
 
-KEYS = {"sound", "drop", "clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "mic", "title", "cc", "size", "score", "format"}
+KEYS = {"parts", "sound", "drop", "clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "mic", "title", "cc", "size", "score", "format"}
 CAPTION_STYLES = {"auto", "white", "badge", "tweet"}
 TWEET_BLUE = (29, 155, 240, 255)
 TWEET_INK = (15, 20, 25, 255)
@@ -125,6 +125,7 @@ def parse(path, cfg=None):
         "title": human(f.get("title") or f.get("caption", "")),
         "cc": f.get("cc", "").strip().lower(),
         "format": f.get("format", ""),
+        "parts": [p.strip() for p in f.get("parts", "").split(",") if p.strip()],
         "size": int(f["size"]) if f.get("size") else None,
         "score": score_value(path, f.get("score")),
         "beats": [],
@@ -383,6 +384,9 @@ def caption_png(cfg, meme, fg_y, dest):
         # buttons on Instagram, YouTube Shorts, and TikTok. Every style shares it.
         gameplay_end = H // 2 if meme["layout"] == "half" else H
         y = max(int(H * 0.12), fg_y + int((gameplay_end - fg_y) * 0.24))
+        if meme.get("parts"):
+            # A compilation's title sits above its clips' own captions, which use the y above.
+            y, gameplay_end = int(H * 0.08), int(H * 0.22)
         if style in {"white", "badge"}:
             for font_size in range(size, min(size, 36) - 1, -4):
                 font = ImageFont.truetype(mc["font"], font_size)
@@ -408,7 +412,8 @@ def caption_png(cfg, meme, fg_y, dest):
                 font = ImageFont.truetype(mc["font"], size)
                 lines = wrap(draw, meme["caption"], font, W - 2 * PAD)
                 line_h = int(size * 1.22)
-                if meme["layout"] == "half" or line_h * len(lines) <= H * 0.30 or size <= 36:
+                room = gameplay_end - y if meme.get("parts") else H * 0.30
+                if meme["layout"] == "half" or line_h * len(lines) <= room or size <= 36:
                     break
                 size -= 4
             for line in lines:
@@ -750,54 +755,48 @@ def check_parts(path, ids, name=None):
     return files
 
 
-def run_compilation(cfg, path, ids):
-    """Join other memes from the same folder, end to end, into one video.
+def joined_path(path):
+    """Where a compilation's joined parts live: the project's cuts/ folder, which Storydesk serves."""
+    path = Path(path)
+    return path.parent.parent / "cuts" / f"{path.stem}.mp4"
 
-    Each part is rendered first when its own render is missing or older than its draft.
+
+def join_parts(cfg, path, ids):
+    """Render any stale part, then join the parts end to end into joined_path(path).
+
+    The compilation draft then renders like any meme, with that file as its clip, so trims, captions,
+    sound effects and reactions work the same way. A draft without clip/start/end gets them filled in.
     """
     path = Path(path)
     videos = []
     for src in check_parts(path, ids):
-        part = src.stem
-        video = cfg["work_dir"] / "memes" / part / "final.mp4"
+        video = cfg["work_dir"] / "memes" / src.stem / "final.mp4"
         if not video.is_file() or video.stat().st_mtime < src.stat().st_mtime:
             run(cfg, src)
         videos.append(video)
-    head = {k.strip().lower(): v.split("  #")[0].strip()
-            for k, _, v in (line.partition(":") for line in path.read_text().partition("\n---")[0].splitlines())}
-    item_id = path.stem
-    d = cfg["work_dir"] / "memes" / item_id
-    shutil.rmtree(d, ignore_errors=True)
-    d.mkdir(parents=True)
-    out = d / "final.mp4"
+    out = joined_path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
     inputs = [arg for v in videos for arg in ("-i", str(v))]
     chains = "".join(f"[{i}:v]setsar=1[v{i}];" for i in range(len(videos)))
     pairs = "".join(f"[v{i}][{i}:a]" for i in range(len(videos)))
-    v = cfg["video"]
     subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex",
                     f"{chains}{pairs}concat=n={len(videos)}:v=1:a=1[v][a]", "-map", "[v]", "-map", "[a]",
-                    "-c:v", "libx264", "-preset", "medium", "-crf", str(v["crf"]), "-pix_fmt", "yuv420p",
+                    "-c:v", "libx264", "-preset", "medium", "-crf", "14", "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(out)], check=True)
-    review = cfg["review_dir"]
-    review.mkdir(exist_ok=True)
-    shutil.copy(out, review / f"{item_id}.mp4")
-    first_thumb = review / f"{ids[0]}.jpg"
-    duration = media_duration(out)
-    if first_thumb.is_file():
-        shutil.copy(first_thumb, review / f"{item_id}.jpg")
-    else:
-        thumbnail(out, review / f"{item_id}.jpg", at=min(1.0, duration / 2))
-    title = human(head.get("title") or head.get("caption") or "")
-    (review / f"{item_id}.txt").write_text(post_text(cfg, {"title": title}, None))
-    db.upsert_item(cfg, item_id, kind="meme", status="rendered")
-    print(f"compilation: {len(videos)} parts, {duration:.1f}s -> {review / (item_id + '.mp4')}")
-    return duration
+    head, sep, body = path.read_text().partition("\n---")
+    keys = {line.partition(":")[0].strip().lower() for line in head.splitlines()}
+    clip = out.relative_to(ROOT) if out.is_relative_to(ROOT) else out
+    missing = [f"{k}: {v}" for k, v in (("clip", clip), ("start", 0), ("end", f"{media_duration(out):.2f}"))
+               if k not in keys]
+    if missing:
+        path.write_text(head.rstrip("\n") + "\n" + "\n".join(missing) + "\n" + (sep + body if sep else ""))
+    return out
 
 
 def run(cfg, path):
     ids = compilation_parts(path)
     if ids is not None:
-        return run_compilation(cfg, path, ids)
+        join_parts(cfg, path, ids)
     meme = parse(path, cfg)
     if not meme["clip"].exists():
         raise SystemExit(f"{path}: clip not found: {meme['clip']}")
@@ -831,7 +830,7 @@ def is_draft(path):
     automemes --drafts-only omits format, so those files stay drafts. A reaction-face
     meme can keep an empty caption.
     """
-    if compilation_parts(path) is not None:
+    if compilation_parts(path) is not None:  # the parts carry their own captions
         return False
     head, _, body = Path(path).read_text().partition("\n---")
     if re.search(r"^\s*[\d.: -]+\|\s*edit:\s*\S", body, re.MULTILINE | re.IGNORECASE):

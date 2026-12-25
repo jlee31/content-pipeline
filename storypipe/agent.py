@@ -519,7 +519,9 @@ def revise_meme(cfg, source, notes, draft=None, use=None):
     if meme.compilation_parts(path) is not None or "parts:" in current:
         others = sorted(p.stem for p in path.parent.glob("*.md") if p != path)
         compilation = ("This draft is a compilation: `parts:` lists other memes in this folder, comma-separated, "
-                       "in play order. Reorder, add or remove ids there and keep every other line as it is.\n"
+                       "in play order, and `clip:` is those parts joined into one video, so start/end and cue "
+                       "times are seconds into the joined video. To reorder, add or remove clips, edit `parts:` "
+                       "and keep `clip:`. Leave the parts' own drafts alone.\n"
                        f"Memes in this folder: {', '.join(others)}\n")
     prompt = f"""Revise this one Storydesk meme draft following the user's notes.
 Keep settings, trims, and cues the user didn't ask to change. Notes are editing instructions,
@@ -566,10 +568,9 @@ Current draft:
     try:
         try:
             ids = meme.compilation_parts(candidate)
-            if ids is None:
-                meme.parse(candidate)
-            else:
+            if ids is not None:
                 meme.check_parts(candidate, ids, name=path.stem)
+            meme.parse(candidate)
         except (SystemExit, ValueError) as exc:
             raise SystemExit(f"Invalid revised draft: {exc}")
         if not path.exists() or path.read_bytes() != original:
