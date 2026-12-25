@@ -1248,7 +1248,8 @@ function renderOverlayLive() {
   const sig = panelSig(type, key);
   const playing = $("#overlay video");
   // don't yank a playing video: rebuild on a later poll, but still refresh the actions, status and log below
-  if (sig !== S.open.sig && !(playing && !playing.paused)) { // e.g. a draft wrote the script, or a render finished: rebuild, keep typed text
+  const composing = $("#line-text")?.value || $("#dialogue-preview")?.open || $("#preview-dialogue")?.dataset.busy;
+  if (sig !== S.open.sig && !(playing && !playing.paused) && !composing) { // rebuild after playback or dialogue entry
     const typed = [...$("#overlay").querySelectorAll("textarea, #fnote, #findq, #clip-floor, #hp-platform, #hp-url, #hp-remote, #hp-at, #hp-by")].map((t) => [t.id, t.value, t === document.activeElement, t.defaultValue]);
     const vid = playing;
     S.open.sig = sig;
