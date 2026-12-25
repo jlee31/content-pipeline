@@ -57,7 +57,7 @@ async function poll() {
   render();
 }
 
-const QUIET = ["cancel", "project-new", "project-rename", "project-archive", "project-unarchive", "edit", "meme-edit", "leet-folder", "reveal", "flags", "llm", "open-capcut", "meme-save", "meme-make", "rank-label"]; // actions that don't start a job
+const QUIET = ["cancel", "project-new", "project-rename", "project-archive", "project-unarchive", "project-delete", "edit", "meme-edit", "leet-folder", "reveal", "flags", "llm", "open-capcut", "meme-save", "meme-make", "rank-label"]; // actions that don't start a job
 
 async function act(body) {
   try {
@@ -424,8 +424,23 @@ function projectHeader(p) {
     <button class="btn primary" data-project="">← BACK TO CLIPS</button>
     ${p.slug === UNSORTED ? "Unsorted" : `<button class="project-name" title="Rename project" data-project-rename>${esc(p.name)} ✎</button>
       <button class="btn" data-reveal="${esc(p.video)}" title="Show the recording in its project folder">OPEN IN FINDER</button>
-      <button class="btn tiny" data-project-status="${archived ? "unarchive" : "archive"}">${archived ? "UNARCHIVE" : "ARCHIVE"}</button>`}
+      <button class="btn tiny" data-project-status="${archived ? "unarchive" : "archive"}">${archived ? "UNARCHIVE" : "ARCHIVE"}</button>
+      <button class="btn tiny danger" data-project-delete title="Move this project folder to the Trash">DELETE</button>`}
   </div>`;
+}
+
+// Moves the whole project folder (recording, scans, memes, cuts) to the Trash; rendered videos in Review stay.
+function deleteDialog(project) {
+  const dialog = $("#delete-dialog");
+  $("#delete-name").textContent = project.name;
+  dialog.onclose = async () => {
+    if (dialog.returnValue !== "delete") return;
+    if (await act({ do: "project-delete", key: project.slug }) && S.project === project.slug) {
+      selectProject(null);
+      await poll();
+    }
+  };
+  dialog.showModal();
 }
 
 // The macOS shell has no WKUIDelegate handler for window.prompt().
@@ -1683,6 +1698,8 @@ document.addEventListener("click", async (e) => {
     return render();
   }
   if (t.id === "project-cancel") return $("#project-dialog").close();
+  if (t.id === "delete-cancel") return $("#delete-dialog").close();
+  if (t.hasAttribute("data-project-delete")) return deleteDialog(clipView(S.data).current);
   if (t.dataset.projectNew) return projectDialog(t.dataset.projectNew);
   if (t.hasAttribute("data-project-rename")) return projectDialog(null, clipView(S.data).current);
   if (t.dataset.projectStatus) {

@@ -559,6 +559,18 @@ func (s *server) keyBusy(key string) bool {
 	return false
 }
 
+// projectBusy reports a running job on the project: its recording, a meme, or a project-wide render.
+func (s *server) projectBusy(folder, slug string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, j := range s.jobs {
+		if j.Running && (j.Key == slug || j.Key == folder || strings.HasPrefix(j.Key, folder+"/")) {
+			return true
+		}
+	}
+	return false
+}
+
 // boardProject looks up a project by slug for actions scoped to one project.
 func (s *server) boardProject(slug string) (Project, error) {
 	// A leading dash could be parsed as a CLI option, leaving "memes" without a project.
@@ -608,6 +620,9 @@ func (s *server) projectAction(a action) (string, error) {
 		if _, ok := readProject(s.root, folder); !ok {
 			return "", fmt.Errorf("no project %q", a.Key)
 		}
+		if a.Do == "project-delete" && s.projectBusy(folder, a.Key) {
+			return "", fmt.Errorf("%s has a job running", a.Key)
+		}
 		args = append(args, a.Key)
 		if a.Do == "project-rename" {
 			if strings.HasPrefix(name, "-") {
@@ -633,7 +648,7 @@ func (s *server) projectAction(a action) (string, error) {
 
 func (s *server) act(a action) (string, error) {
 	switch a.Do {
-	case "project-new", "project-rename", "project-archive", "project-unarchive":
+	case "project-new", "project-rename", "project-archive", "project-unarchive", "project-delete":
 		return s.projectAction(a)
 	case "cancel":
 		return s.cancelJob(a.Text)

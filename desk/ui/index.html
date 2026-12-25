@@ -52,6 +52,14 @@
         <button class="btn primary" id="project-submit" value="save"></button></div>
     </form>
   </dialog>
+  <dialog id="delete-dialog" aria-labelledby="delete-title">
+    <form method="dialog">
+      <h2 id="delete-title">Delete project?</h2>
+      <p><b id="delete-name"></b> moves to the Trash: the recording, scans, flags, memes and cuts. Videos already in Review stay. Restore it from the Trash if you change your mind.</p>
+      <div><button class="btn" value="cancel" type="button" id="delete-cancel">CANCEL</button>
+        <button class="btn danger" value="delete">DELETE</button></div>
+    </form>
+  </dialog>
   <dialog id="blind-dialog" aria-labelledby="blind-title">
     <header><h2 id="blind-title">Blind comparison</h2><button class="btn" id="blind-close" aria-label="Close blind comparison">Close</button></header>
     <div id="blind-body"></div>

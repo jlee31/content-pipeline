@@ -870,6 +870,7 @@ func TestProjectNewRunsPython(t *testing.T) {
 		{action{Do: "project-rename", Key: "x", Text: "night drive"}, "rename\nx\nnight drive"},
 		{action{Do: "project-archive", Key: "x"}, "archive\nx"},
 		{action{Do: "project-unarchive", Key: "x"}, "unarchive\nx"},
+		{action{Do: "project-delete", Key: "x"}, "delete\nx"},
 	} {
 		msg, err := s.act(tc.a)
 		b, _ := os.ReadFile(filepath.Join(root, "argv.txt"))
@@ -886,6 +887,16 @@ func TestProjectNewRunsPython(t *testing.T) {
 	}
 	if _, err := s.act(action{Do: "project-new", File: reviewDir + "/t1.mp4"}); err == nil {
 		t.Fatal("moved a render")
+	}
+	for _, key := range []string{"x", projectsDir + "/x/memes/a.md"} {
+		j := s.start("busy", key, "memes")
+		if _, err := s.act(action{Do: "project-delete", Key: "x"}); err == nil {
+			t.Fatalf("deleted a project with a running job on %s", key)
+		}
+		s.finish(j, true)
+	}
+	if _, err := s.act(action{Do: "project-delete", Key: "../x"}); err == nil {
+		t.Fatal("deleted outside projects")
 	}
 }
 
