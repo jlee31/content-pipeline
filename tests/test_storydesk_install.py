@@ -1,3 +1,4 @@
+import os
 import plistlib
 import subprocess
 import sys
@@ -48,3 +49,41 @@ def test_incomplete_build_preserves_installed_pair(home):
     (bad / "storydesk").unlink()
     assert subprocess.run([sys.executable, INSTALL, bad]).returncode != 0
     assert installed(home) == ("good", "good-cli")
+
+
+def test_rollback_twice_swaps_both_binaries(home):
+    for version in ("old", "new"):
+        subprocess.run([sys.executable, INSTALL, stage(home, version)], check=True)
+    for version in ("old", "new"):
+        result = subprocess.run(["make", "rollback"], cwd=ROOT, check=True, text=True, capture_output=True)
+        assert version in result.stdout
+        assert installed(home) == (version, version + "-cli")
+        assert subprocess.check_output(["make", "version"], cwd=ROOT, text=True).strip() == version
+
+
+def test_rollback_without_backup_preserves_current(home):
+    subprocess.run([sys.executable, INSTALL, stage(home, "first")], check=True)
+    assert subprocess.run(["make", "rollback"], cwd=ROOT).returncode != 0
+    assert installed(home) == ("first", "first-cli")
+
+
+@pytest.mark.parametrize("jobs", ['[{"running": true}]', '[{}]', 'null', 'invalid', '[]'])
+def test_restart_only_stops_confirmed_idle_listener(home, monkeypatch, jobs):
+    support = home / "Library/Application Support/Storydesk"
+    support.mkdir(parents=True)
+    (support / "token").write_text("fixture")
+    monkeypatch.setenv("PATH", str(home) + os.pathsep + os.environ["PATH"])
+    with subprocess.Popen(["sleep", "10"]) as listener:
+        try:
+            for name, output in (("lsof", str(listener.pid)),
+                                 ("curl", f'{{"pid":{listener.pid},"jobs":{jobs}}}')):
+                tool = home / name
+                tool.write_text(f"#!/bin/sh\necho '{output}'\n")
+                tool.chmod(0o755)
+            subprocess.run([ROOT / "scripts/restart-idle-server.sh"], check=True)
+            if jobs == '[]':
+                assert listener.wait(timeout=2) < 0
+            else:
+                assert listener.poll() is None
+        finally:
+            listener.terminate()
