@@ -989,8 +989,8 @@ function setMemeHeaderField(draft, name, value) {
   const head = separator === -1 ? draft : draft.slice(0, separator);
   const body = separator === -1 ? "" : draft.slice(separator);
   const field = new RegExp(`^[ \\t]*${name}:[^\\r\\n]*`, "im");
-  const line = `${name}: ${value.replace(/[\\r\\n]+/g, " ").trim()}`;
-  return field.test(head) ? head.replace(field, () => line) : `${head.trimEnd()}\n${line}\n${body || "---\n"}`;
+  const line = `${name}: ${value.replace(/[\r\n]+/g, " ").trim()}`;
+  return field.test(head) ? head.replace(field, () => line) + body : `${head.trimEnd()}\n${line}\n${body || "---\n"}`;
 }
 
 function insertMemeCue(kind, asset, time) {
