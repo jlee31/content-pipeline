@@ -61,18 +61,18 @@ def test_meme_revision_accepts_text_around_the_draft(tmp_path, monkeypatch):
 
 def test_meme_revision_reorders_a_compilation(tmp_path, monkeypatch):
     part = "clip: test.mov\nstart: 0\nend: 5\n"
-    files = {"all.md": "parts: a, b\ntitle: t\n", "a.md": part, "b.md": part}
-    revised = "parts: b, a\ntitle: t\n"
+    files = {"all.md": "parts: a, b\n" + part, "a.md": part, "b.md": part}
+    revised = "parts: b, a\n" + part
     drafts = _revise_with_reply(tmp_path, monkeypatch, files, f"Moved b first.\n\n<meme-draft>\n{revised}</meme-draft>\n")
     assert (drafts / "all.md").read_text() == revised
 
 
 def test_meme_revision_rejects_a_compilation_with_a_missing_part(tmp_path, monkeypatch):
     part = "clip: test.mov\nstart: 0\nend: 5\n"
-    files = {"all.md": "parts: a, b\n", "a.md": part, "b.md": part}
+    files = {"all.md": "parts: a, b\n" + part, "a.md": part, "b.md": part}
     with pytest.raises(SystemExit, match="Invalid revised draft"):
-        _revise_with_reply(tmp_path, monkeypatch, files, "<meme-draft>\nparts: b, nope\n</meme-draft>\n")
-    assert (tmp_path / "memes" / "all.md").read_text() == "parts: a, b\n"
+        _revise_with_reply(tmp_path, monkeypatch, files, f"<meme-draft>\nparts: b, nope\n{part}</meme-draft>\n")
+    assert (tmp_path / "memes" / "all.md").read_text() == "parts: a, b\n" + part
 
 
 def test_automemes_runs_claude_with_the_meme_prompt(tmp_path, monkeypatch):
