@@ -965,3 +965,44 @@ func TestBoardGivesNewFootageItsLength(t *testing.T) {
 		}
 	}
 }
+
+// TestPythonSoundAppearsInMusicPicker feeds a real `storypipe sound` import (download stubbed with a
+// generated tone) through scanMusic, so the picker's name/drop/length match what meme.py will read.
+func TestPythonSoundAppearsInMusicPicker(t *testing.T) {
+	project, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	py := filepath.Join(project, ".venv", "bin", "python")
+	if _, err := os.Stat(py); err != nil {
+		t.Skip("no storypipe virtual environment")
+	}
+	root := t.TempDir()
+	cmd := exec.Command(py, "-c", `
+import subprocess
+import sys
+from pathlib import Path
+from storypipe import meme, sound
+
+root = Path(sys.argv[1])
+sound.ROOT = root
+def download(url, dest):
+    src = dest / "src.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=220:d=20", str(src)], check=True)
+    return src, "Phonk Test Song"
+sound.download = download
+cfg = {"sounds": {"dir": sys.argv[2]}}
+sound.fetch(cfg, "https://example.invalid/v", 4, 16, name="phonk-test", drop=9.5)
+assert sound.info(cfg, "phonk-test")["drop"] == 5.5
+`, root, musicDir)
+	cmd.Dir = project
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("python sound import failed: %v: %s", err, out)
+	}
+	os.WriteFile(filepath.Join(root, musicDir, "orphan.m4a"), nil, 0o644) // no sidecar: meme.py would reject it
+	got := scanMusic(root)
+	want := MusicTrack{Name: "phonk-test", Title: "Phonk Test Song", File: musicDir + "/phonk-test.m4a", Drop: 5.5, Len: 12}
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("music = %+v, want [%+v]", got, want)
+	}
+}

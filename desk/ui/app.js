@@ -993,6 +993,50 @@ function setMemeHeaderField(draft, name, value) {
   return field.test(head) ? head.replace(field, () => line) + body : `${head.trimEnd()}\n${line}\n${body || "---\n"}`;
 }
 
+function removeMemeHeaderField(draft, name) {
+  const separator = draft.search(/^---[ \t]*$/m);
+  const head = separator === -1 ? draft : draft.slice(0, separator);
+  const body = separator === -1 ? "" : draft.slice(separator);
+  return head.replace(new RegExp(`^[ \\t]*${name}:[^\\r\\n]*(\\r?\\n|$)`, "gim"), "") + body;
+}
+
+// Background track (assets/sounds/, imported with `storypipe sound`): sound: + drop: in the draft header.
+// drop is the output second where the track's beat drop lands; audio: music mutes the game.
+function setMemeMusic(draft, name, drop, muteGame) {
+  if (!name) return ["sound", "drop", "audio"].reduce(removeMemeHeaderField, draft);
+  draft = setMemeHeaderField(draft, "sound", name);
+  draft = setMemeHeaderField(draft, "drop", String(Math.max(0, Number(drop) || 0)));
+  return muteGame ? setMemeHeaderField(draft, "audio", "music") : removeMemeHeaderField(draft, "audio");
+}
+
+function musicPicker(draft) {
+  const tracks = S.data?.music || [];
+  const f = memeDraftFields(draft);
+  const name = (f.sound || "").replace(/\.m4a$/, "");
+  const known = tracks.some((t) => t.name === name);
+  return `<div class="block"><div class="sec">BACKGROUND MUSIC</div>
+    ${tracks.length || name ? `<div class="meme-caption-control">
+      <select id="meme-music" class="cc-select" aria-label="Background track">
+        <option value="">None</option>
+        ${tracks.map((t) => `<option value="${esc(t.name)}"${t.name === name ? " selected" : ""}>${esc(t.title || t.name)} · ${esc(t.name)}</option>`).join("")}
+        ${name && !known ? `<option value="${esc(name)}" selected>${esc(name)} (missing)</option>` : ""}
+      </select>
+      <button class="btn tiny" data-music-preview title="play the track from its beat drop">▶</button>
+    </div>
+    <div class="meme-caption-control"><label for="meme-music-drop">Beat drop at (seconds into the clip)</label>
+      <input id="meme-music-drop" type="number" min="0" step="0.1" value="${esc(f.drop || "0")}" style="width:6em">
+      <button class="btn tiny" data-music-playhead title="drop the beat where the preview player is">Use playhead</button></div>
+    <label><input type="checkbox" id="meme-music-mute"${(f.audio || "").toLowerCase() === "music" ? " checked" : ""}> Mute game audio</label>`
+      : `<div class="empty" style="padding:14px 0">Import a track first: storypipe sound &lt;youtube-url&gt; &lt;start&gt; &lt;end&gt; --name phonk --drop &lt;time&gt;</div>`}
+  </div>`;
+}
+
+function applyMemeMusic() {
+  const draft = $("#meme-draft");
+  if (!draft || !$("#meme-music")) return;
+  draft.value = setMemeMusic(draft.value, $("#meme-music").value, $("#meme-music-drop").value, $("#meme-music-mute").checked);
+}
+
 function insertMemeCue(kind, asset, time) {
   const draft = $("#meme-draft");
   if (!draft) return;
@@ -1110,7 +1154,7 @@ function memePanel(id) {
             <label for="sound-time">Cue time (seconds into the clip)</label>
             <input id="sound-time" type="number" min="0" step="0.1" value="0">
             ${trendingSidebar()}
-          </div>${reactionSidebar()}` : ""}` : `
+          </div>${musicPicker(m.draft)}${reactionSidebar()}` : ""}` : `
           <div class="block"><div class="sec">CAPTION</div><div class="script"><p class="hookp">${esc(m.caption)}</p></div></div>
           ${m.beats.length ? `<div class="block"><div class="sec">BEATS</div><pre class="pre">${esc(m.beats.join("\n"))}</pre></div>` : ""}`}
         <div class="block"><div class="sec">CLIP</div><pre class="pre">${esc(m.clip)}\n${esc(m.start)} → ${esc(m.end)} · ${secs(m.seconds)}</pre></div>
@@ -1341,10 +1385,18 @@ document.addEventListener("input", (e) => {
     const style = (memeDraftFields(e.target.value).caption_style || "auto").toLowerCase();
     $("#meme-caption-style").value = style;
     $("#meme-caption-preview").replaceChildren();
+    if ($("#meme-music")) {
+      const f = memeDraftFields(e.target.value);
+      const name = (f.sound || "").replace(/\.m4a$/, "");
+      if ([...$("#meme-music").options].some((o) => o.value === name)) $("#meme-music").value = name;
+      $("#meme-music-drop").value = f.drop || "0";
+      $("#meme-music-mute").checked = (f.audio || "").toLowerCase() === "music";
+    }
     renderMemeTimeline();
   }
 });
 document.addEventListener("change", (e) => {
+  if (["meme-music", "meme-music-drop", "meme-music-mute"].includes(e.target.id)) return applyMemeMusic();
   if (e.target.id === "meme-mic") {
     const draft = $("#meme-draft");
     draft.value = setMemeHeaderField(draft.value, "mic", e.target.value);
@@ -1371,6 +1423,21 @@ document.addEventListener("change", (e) => {
 });
 
 document.addEventListener("click", async (e) => {
+  if (e.target.closest("[data-music-preview]")) {
+    const track = (S.data.music || []).find((t) => t.name === $("#meme-music").value);
+    if (!track) return toast("Pick a track first", true);
+    playSound(track.file);
+    trendAudio.currentTime = Math.max(0, track.drop - 3);
+    return;
+  }
+  if (e.target.closest("[data-music-playhead]")) {
+    const video = $("#meme-preview-player");
+    const timing = memeTiming();
+    if (!video || !timing) return toast("Set start and end in the draft first", true);
+    const t = (video.currentTime + Number(video.dataset.start) - timing.start) / timing.rate;
+    $("#meme-music-drop").value = Math.max(0, Math.min(timing.duration - 0.1, t)).toFixed(2);
+    return applyMemeMusic();
+  }
   const play = e.target.closest("[data-playsound]");
   if (play) return playSound(play.dataset.playsound);
   const find = e.target.closest("[data-find]");
