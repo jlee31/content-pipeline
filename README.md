@@ -5,8 +5,8 @@ to be open-source, pipeline to build clips or videos from simple prompts. built 
 ## Setup
 
 ```sh
-brew install ffmpeg espeak-ng go shellcheck
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+brew install ffmpeg espeak-ng go shellcheck python@3.12
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 cp .env.example .env    # optional: Reddit app credentials for URL input
 ```
 
@@ -160,7 +160,9 @@ The installer stages both builds before replacing `~/Applications/Storydesk.app`
 (`~/go/bin/storydesk` by default). Both use `git describe --always --dirty`, including the `-dirty` suffix
 for uncommitted changes to tracked files. Compare `storydesk --version` with `make version` and hover over
 STORYDESK in the header to see the running server's build. The app restarts an idle server on its next poll
-or launch. If a job is running or the check fails, the existing server stays up. Retry after the job finishes.
+or launch. A busy server stays up. Once its jobs finish, run `scripts/restart-idle-server.sh`.
+A server from before this update lacks the idle shutdown endpoint. For that first upgrade, quit the app
+after the queue drains, stop the old Storydesk server in Activity Monitor, then reopen the app.
 
 The previous pair lives in `~/Library/Application Support/Storydesk/previous/`. Older backups go to Trash.
 Run `make rollback` again to return to the newer build. Rollback restores only the Go server, terminal binary

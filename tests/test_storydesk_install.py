@@ -67,23 +67,20 @@ def test_rollback_without_backup_preserves_current(home):
     assert installed(home) == ("first", "first-cli")
 
 
-@pytest.mark.parametrize("jobs", ['[{"running": true}]', '[{}]', 'null', 'invalid', '[]'])
-def test_restart_only_stops_confirmed_idle_listener(home, monkeypatch, jobs):
+@pytest.mark.parametrize("status", ["204", "409", "404", "000"])
+def test_restart_requests_conditional_shutdown(home, monkeypatch, status):
     support = home / "Library/Application Support/Storydesk"
     support.mkdir(parents=True)
     (support / "token").write_text("fixture")
     monkeypatch.setenv("PATH", str(home) + os.pathsep + os.environ["PATH"])
-    with subprocess.Popen(["sleep", "10"]) as listener:
-        try:
-            for name, output in (("lsof", str(listener.pid)),
-                                 ("curl", f'{{"pid":{listener.pid},"jobs":{jobs}}}')):
-                tool = home / name
-                tool.write_text(f"#!/bin/sh\necho '{output}'\n")
-                tool.chmod(0o755)
-            subprocess.run([ROOT / "scripts/restart-idle-server.sh"], check=True)
-            if jobs == '[]':
-                assert listener.wait(timeout=2) < 0
-            else:
-                assert listener.poll() is None
-        finally:
-            listener.terminate()
+    for name, command in (("lsof", "echo 1234"), ("curl", f"""
+        case "$*" in
+            *fixture*) exit 1 ;;
+            *'/api/stop-if-idle') echo {status} ;;
+        esac
+    """)):
+        tool = home / name
+        tool.write_text("#!/bin/sh\n" + command)
+        tool.chmod(0o755)
+    output = subprocess.check_output([ROOT / "scripts/restart-idle-server.sh"], text=True)
+    assert ("Stopped" in output) == (status == "204")
