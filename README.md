@@ -109,6 +109,25 @@ Scanned recordings also stop story backgrounds from landing on pause menus or lo
 Memes: `content/gta/projects/<slug>/memes/<name>.md` names a clip, in/out times, a top caption, and optional punchline text
 (format in `AGENTS.md`). Output goes to `output/review/` like stories: `.mp4`, `.jpg`, `.txt`.
 
+### Two-player dialogue
+
+In Storydesk, open a clip to edit and use **AI dialogue** beside the player. Choose M (Michael)
+or F (Heart). Start typing during playback to capture the time, then press Enter to add the
+line and switch speakers. **Use playhead** resets the time. Edit the seconds, voice or text
+directly in each row. **Preview dialogue** plays the voices and colored subtitles with the
+gameplay for clips up to 90 seconds. **Save draft** keeps the script. Rendering mixes the voices
+over the other audio, lowering it during speech.
+
+The same lines can go below `---` in a meme draft. Times are output seconds after applying speed.
+
+```text
+0.25 | M: What are you doing...
+2.00 | F: I'm trying
+```
+
+Each line takes up to 120 characters. If speech overlaps or runs past the end, adjust its time
+or shorten the text. Kokoro uses the male and female voice aliases in `config.yaml`.
+
 ## Trending hashtags
 
 Meme captions get a trending-hashtag boost automatically: a YouTube search scoped to the GTA-clips
