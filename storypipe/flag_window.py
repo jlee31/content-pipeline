@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from storypipe import flags, llm, projects, scan
-from storypipe.config import ROOT, read_json, write_json
+from storypipe.config import read_json, write_json
 
 
 def cache_path(cfg, video, t):

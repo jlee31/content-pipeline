@@ -5,23 +5,32 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 desk=$(dirname "$here")
 root=$(dirname "$desk")
-dest=${STORYDESK_APP_DIR:-$HOME/Applications}
+version=$(git -C "$root" describe --always --dirty)
 work=$(mktemp -d /tmp/storydesk-app.XXXXXX)
-trap 'rm -rf "$work"' EXIT
 app="$work/Storydesk.app"
+cleanup() {
+	# Remove only our known outputs. Leave unexpected files in place.
+	contents="$app/Contents"
+	for file in "$work/storydesk" "$contents/Info.plist" "$contents/MacOS/Storydesk" \
+		"$contents/Resources/storydesk" "$contents/Resources/AppIcon.icns" \
+		"$contents/_CodeSignature/CodeResources"; do
+		if [ -f "$file" ]; then rm "$file"; fi
+	done
+	for dir in "$contents/_CodeSignature" "$contents/Resources" "$contents/MacOS" \
+		"$contents" "$app" "$work"; do
+		if [ -d "$dir" ]; then rmdir "$dir"; fi
+	done
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
-(cd "$desk" && go build -ldflags "-X main.defaultRoot=$root" -o "$app/Contents/Resources/storydesk" .)
+flags="-X 'main.defaultRoot=$root' -X main.version=$version"
+(cd "$desk" && go build -ldflags "$flags" -o "$app/Contents/Resources/storydesk" .)
 xcrun swiftc -O -parse-as-library -module-name Storydesk -target "$(uname -m)-apple-macos13.0" \
 	-o "$app/Contents/MacOS/Storydesk" "$here/StorydeskApp.swift"
 
-"$root/.venv/bin/python" "$here/make_icon.py" "$work/icon.png"
-mkdir "$work/AppIcon.iconset"
-for px in 16 32 128 256 512; do
-	sips -z $px $px "$work/icon.png" --out "$work/AppIcon.iconset/icon_${px}x${px}.png" >/dev/null
-	sips -z $((px * 2)) $((px * 2)) "$work/icon.png" --out "$work/AppIcon.iconset/icon_${px}x${px}@2x.png" >/dev/null
-done
-iconutil -c icns "$work/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.icns"
+"$root/.venv/bin/python" "$here/make_icon.py" "$app/Contents/Resources/AppIcon.icns"
 
 cat >"$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -41,23 +50,13 @@ cat >"$app/Contents/Info.plist" <<PLIST
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 PLIST
+plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 codesign --force --deep --sign - "$app"
 
-mkdir -p "$dest"
-rm -rf "$dest/.Storydesk.app.new" && cp -R "$app" "$dest/.Storydesk.app.new"
-rm -rf "$dest/Storydesk.app" && mv "$dest/.Storydesk.app.new" "$dest/Storydesk.app"
-echo "installed $dest/Storydesk.app"
+# Stage the CLI before moving either installed binary.
+(cd "$desk" && GOBIN="$work" go install -ldflags "$flags" .)
+"$root/.venv/bin/python" "$here/install.py" "$work"
+echo "Storydesk $version"
 
-# A running server still has the old code; restart it unless it's in the middle of a job.
-# /api/board is app-only, so send the app's token; if the check fails for any other reason, play it safe.
-token="$HOME/Library/Application Support/Storydesk/token"
-if pgrep -f 'storydesk.*serve' >/dev/null; then
-	if ! curl -sf -m 1 -H "X-Storydesk-Token: $(cat "$token" 2>/dev/null)" http://127.0.0.1:7790/api/board -o "$work/board.json" ||
-		grep -q '"running":true' "$work/board.json"; then
-		echo "storydesk serve is running a job; restart it later (pkill -f 'storydesk.*serve') to pick up changes"
-	else
-		pkill -f 'storydesk.*serve' || true
-		echo "restarted storydesk serve (the app starts it on launch)"
-	fi
-fi
+"$root/scripts/restart-idle-server.sh"

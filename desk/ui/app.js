@@ -48,6 +48,7 @@ async function poll() {
       SFX.load();
     }
     for (const j of d.jobs) j.lines ||= [];
+    $(".mark").title = d.version ? `Storydesk ${d.version}` : "Storydesk";
     S.data = d;
     S.err = null;
   } catch (e) {
