@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cursor stop hook: when an agent finishes, rerun the Go and Python tests.
+"""Cursor stop hook: when an agent finishes, run the same checks as CI.
 If they fail, send the agent back with the real failure output."""
 import json
 import os
@@ -33,23 +33,11 @@ def main():
     if not changed:
         done()  # the agent only answered a question
 
-    venv_python = os.path.join(root, ".venv", "bin", "python")
-    python = venv_python if os.path.exists(venv_python) else "python3"
-    checks = [
-        ("go test", ["go", "test", "./..."], os.path.join(root, "desk")),
-        ("pytest", [python, "-m", "pytest", "-q", "-x"], root),
-    ]
-
-    failures = []
-    for name, cmd, cwd in checks:
-        result = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
-        if result.returncode != 0:
-            output = (result.stdout + result.stderr)[-2000:]
-            failures.append(f"## {name} failed\n{output}")
-
-    if failures:
-        done("Tests fail, so you're not done. Fix the cause — don't weaken, skip, or delete tests. "
-             "Rerun and paste the real output.\n\n" + "\n\n".join(failures))
+    result = subprocess.run(["sh", "scripts/check.sh"], cwd=root,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if result.returncode:
+        done("scripts/check.sh failed. Fix the cause without weakening checks. "
+             "Rerun and paste the real output.\n\n" + result.stdout[-2000:])
     done()
 
 
