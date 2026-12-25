@@ -112,3 +112,20 @@ def test_review_keeps_codex_and_retries_a_usage_limit_on_openrouter(tmp_path, mo
     assert backup[backup.index("--model") + 1] == "vision-model"
     assert backup[backup.index("--tools") + 1] == "Read"
     assert "--disallowedTools" not in backup
+
+
+def test_review_records_subprocess_error_for_failed_flag(tmp_path, monkeypatch):
+    video = tmp_path / "rec.mov"
+    video.touch()
+    (tmp_path / "scan").mkdir()
+    cfg = {"work_dir": tmp_path, "agents": {"automemes": "claude"}}
+
+    def fail(*args):
+        raise subprocess.SubprocessError("frame extraction failed")
+
+    monkeypatch.setattr("storypipe.clip_review.flags.load", lambda *args: [{"t": 12}])
+    monkeypatch.setattr("storypipe.flag_window.resolve", fail)
+    monkeypatch.setattr("storypipe.clip_review.candidates", lambda *args: [])
+    errors = {}
+    review(cfg, video, {"moments": [], "duration": 100}, flag_errors=errors)
+    assert errors == {12: "frame extraction failed"}

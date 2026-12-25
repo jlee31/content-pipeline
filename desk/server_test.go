@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -28,11 +29,15 @@ func TestServerBoardAndFiles(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "http://127.0.0.1:7790/api/board", nil))
 	var b struct {
+		Version string
 		Stories []storyJSON
 		Leets   []leetJSON
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &b); err != nil {
 		t.Fatal(err)
+	}
+	if b.Version == "" || b.Version != version {
+		t.Error("board must report the running Storydesk build")
 	}
 	if len(b.Stories) != 1 || b.Stories[0].Status != "new" || b.Stories[0].Hook != "My title" {
 		t.Fatalf("stories: %+v", b.Stories)
@@ -1048,5 +1053,59 @@ func TestDialoguePreviewSendsDraftAndRecording(t *testing.T) {
 	}
 	if _, err := s.act(action{Do: "meme-dialogue-preview", Key: "config.yaml", Text: draft}); err == nil {
 		t.Fatal("previewed a file that is not a recording")
+	}
+}
+
+func TestInstallerStopsOnlyIdleServer(t *testing.T) {
+	s := &server{root: t.TempDir(), token: testToken, stop: make(chan struct{})}
+	h := s.handler()
+	request := func(method, path, token string) int {
+		rec := httptest.NewRecorder()
+		r := httptest.NewRequest(method, "http://127.0.0.1:7790"+path, strings.NewReader("{}"))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Storydesk-Token", token)
+		h.ServeHTTP(rec, r)
+		return rec.Code
+	}
+	const stop = "/api/stop-if-idle"
+	if request("POST", stop, "") != 403 || request("GET", stop, testToken) != 405 {
+		t.Fatal("shutdown must require an authenticated POST")
+	}
+	// A concurrent action may be about to start a job, before it appears on the board.
+	body, writer := io.Pipe()
+	action := httptest.NewRequest("POST", "http://127.0.0.1:7790/api/act", body)
+	action.Header.Set("Content-Type", "application/json")
+	action.Header.Set("X-Storydesk-Token", testToken)
+	finished := make(chan struct{})
+	go func() {
+		h.ServeHTTP(httptest.NewRecorder(), action)
+		body.Close()
+		close(finished)
+	}()
+	// Write returns once the handler has started reading this unfinished action.
+	if _, err := writer.Write([]byte("{")); err != nil {
+		t.Fatal(err)
+	}
+	code := request("POST", stop, testToken)
+	writer.Close()
+	<-finished
+	if code != 409 {
+		t.Fatalf("shutdown while admitting an action returned %d", code)
+	}
+	job := s.start("Busy", "clip", "scan")
+	if code := request("POST", stop, testToken); code != 409 {
+		t.Fatalf("busy shutdown returned %d", code)
+	}
+	s.finish(job, true)
+	if code := request("POST", stop, testToken); code != 204 {
+		t.Fatalf("idle shutdown returned %d", code)
+	}
+	select {
+	case <-s.stop:
+	default:
+		t.Fatal("idle server did not signal shutdown")
+	}
+	if code := request("POST", "/api/act", testToken); code != 503 {
+		t.Fatalf("accepted a new action during shutdown: %d", code)
 	}
 }
