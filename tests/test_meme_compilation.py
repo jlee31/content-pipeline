@@ -20,7 +20,14 @@ def folder(tmp_path, clip_config, monkeypatch):
     return memes
 
 
-def test_compilation_joins_parts_then_renders_like_a_meme(folder, clip_config):
+def test_compilation_joins_parts_then_renders_like_a_meme(folder, clip_config, monkeypatch):
+    # Keep the joined clip outside ROOT and use a synthetic sound in place of local assets.
+    root = folder.parent / "repo"
+    effects = root / "assets" / "soundeffects"
+    effects.mkdir(parents=True)
+    monkeypatch.setattr(meme, "ROOT", root)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=0.25",
+                    effects / "tone.wav"], check=True)
     path = folder / "all.md"
     path.write_text("parts: b, a\ntitle: both of them\n")
     assert not meme.is_draft(path)
@@ -34,7 +41,7 @@ def test_compilation_joins_parts_then_renders_like_a_meme(folder, clip_config):
     assert (review / "all.txt").read_text().startswith("both of them\n")
 
     # Trim and a sound effect work the way they do on any meme; the joined file is rebuilt each render.
-    path.write_text(fields.replace("end: 5.00", "end: 4") + "---\n1 | sfx: vine-boom.mp3\n")
+    path.write_text(fields.replace("end: 5.00", "end: 4") + "---\n1 | sfx: tone.wav\n")
     assert meme.run(clip_config, path) == pytest.approx(4)
     assert meme.media_duration(review / "all.mp4") == pytest.approx(4, abs=0.2)
     assert meme.media_duration(joined) == pytest.approx(5, abs=0.2)
