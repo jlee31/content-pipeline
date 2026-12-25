@@ -764,6 +764,11 @@ function footagePanel(key) {
           </div>
           <div id="ov-flags"></div>
         </div>
+        ${f.project ? `<div class="block">
+          <label class="sec" for="flag-edit-notes">MAKE A SHORT FROM YOUR FLAGS</label>
+          <textarea id="flag-edit-notes" class="flag-edit-notes" rows="3" maxlength="4000" placeholder="Optional edit notes, e.g. Make F1 a 10-second timelapse, then use F2–F4 with short fades."></textarea>
+          <button class="btn primary" data-flag-edit>✦ EDIT MY FLAGS</button>
+        </div>` : ""}
         <div class="block"><div class="sec">ACTIONS · ${esc(f.file)} · ${hms(f.duration)}${f.cuts ? ` · ${f.cuts} raw cuts` : ""}</div>
           ${f.scanned ? `<div class="flag-controls clip-floor">
             <label for="clip-floor">Edit at score</label>
@@ -849,11 +854,14 @@ function renderTimeline() {
 }
 
 let flagSaveT;
-function saveFlags() {
+let flagSave = Promise.resolve();
+function saveFlags(immediate = false) {
   clearTimeout(flagSaveT);
   const key = S.open?.key;
   const body = JSON.stringify(S.flags.map((f) => ({ t: +f.t.toFixed(2), end: f.end == null ? null : +f.end.toFixed(2), note: f.note || "", preset: f.preset || "", size: +f.size || 0 })));
-  flagSaveT = setTimeout(() => act({ do: "flags", key, text: body }), 300);
+  const save = () => (flagSave = flagSave.then(() => act({ do: "flags", key, text: body })));
+  if (immediate) return save();
+  flagSaveT = setTimeout(save, 300);
 }
 function renderFlags() {
   const box = $("#ov-flags");
@@ -1270,6 +1278,8 @@ function renderOverlayLive() {
   } else if (type === "footage") {
     const f = S.data.footage.find((x) => x.file === key);
     if (!f) return;
+    const editFlags = $("[data-flag-edit]");
+    if (editFlags) editFlags.disabled = live;
     status = f.scanned ? "scanned" : "unscanned";
     if (!f.project) actions = [
       `<button class="btn primary" data-project-new="${esc(f.file)}" ${live ? "disabled" : ""}>+ START PROJECT</button>`,
@@ -1450,6 +1460,15 @@ document.addEventListener("click", async (e) => {
   }
   const play = e.target.closest("[data-playsound]");
   if (play) return playSound(play.dataset.playsound);
+  const flagEdit = e.target.closest("[data-flag-edit]");
+  if (flagEdit && S.open?.type === "footage") {
+    if (!S.flags.length) return toast("Flag at least one moment first", true);
+    const key = S.open.key;
+    const notes = $("#flag-edit-notes").value.trim();
+    flagEdit.disabled = true;
+    if (!await saveFlags(true) || !await act({ do: "flag-edit", key, notes })) flagEdit.disabled = false;
+    return;
+  }
   const find = e.target.closest("[data-find]");
   if (find) {
     if (find.disabled) return;
