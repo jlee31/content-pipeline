@@ -535,3 +535,11 @@ textarea:focus, .field input:focus { border-color: var(--ac); box-shadow: var(--
 #project-dialog input { margin: 6px 0 18px; padding-left: 10px; }
 #project-dialog form div { display: flex; justify-content: end; gap: 8px; }
 @media (max-width: 720px) { .clips-home { grid-template-columns: minmax(0, 1fr); } }
+
+/* merge mode: pick clip cards in play order */
+.card.merge-pick { position: relative; cursor: copy; }
+.card.merge-pick:not(.picked) { opacity: 0.7; }
+.card.picked { outline: 2px solid var(--ac); outline-offset: -2px; opacity: 1; }
+.merge-order { position: absolute; top: 6px; left: 6px; z-index: 2; min-width: 22px; height: 22px; padding: 0 6px;
+  border-radius: 11px; background: var(--ac); color: #000; font-weight: 800; font-size: 12px; line-height: 22px; text-align: center; }
+.merge-parts ol { margin: 8px 0; padding-left: 22px; display: grid; gap: 6px; }
