@@ -88,7 +88,7 @@ def main(argv=None):
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["project", "add", "make", "batch", *STAGES, "scan", "find", "peek", "sound", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
                                        "posted-check", "snapshots", "provenance",
-                                       "fetch", "auto", "automemes", "finish-memes", "flag-edit", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "winners", "usage", "leet", "llm-env", "llm"])
+                                       "fetch", "auto", "automemes", "finish-memes", "flag-edit", "meme-revise", "meme-caption-preview", "meme-dialogue-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "winners", "usage", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
@@ -179,7 +179,7 @@ def main(argv=None):
             print("{task:24} {calls:6} {input:12} {cached:12} {output:10} {cost_usd:10.4f}".format(**row))
         return
     # Storydesk calls these helpers for configuration, previews and account checks.
-    if args.command not in ("llm", "llm-env", "flag-window", "meme-caption-preview",
+    if args.command not in ("llm", "llm-env", "flag-window", "meme-caption-preview", "meme-dialogue-preview",
                             "youtube-auth", "youtube-status", "tiktok-auth",
                             "instagram-status", "schedule", "stats", "winners", "posted-check",
                             "snapshots", "provenance"):
@@ -274,6 +274,10 @@ def main(argv=None):
         return flag_edit.run(cfg, args.source, args.notes or "", args.llm)
     if args.command == "meme-revise":
         return agent.revise_meme(cfg, args.source, args.notes, args.draft, args.llm)
+    if args.command == "meme-dialogue-preview":
+        if not args.source:
+            p.error("meme-dialogue-preview requires a recording")
+        return print(meme.preview_dialogue(cfg, args.source, sys.stdin.read()))
     if args.command == "meme-caption-preview":
         return print(meme.preview_caption(cfg, sys.stdin.read()))
     if args.command == "leet":
