@@ -1,0 +1,4 @@
+# ManimGL venv for content/leetcode/ (separate from the project .venv):
+#   uv venv content/leetcode/.venv --python 3.12 && uv pip install --python content/leetcode/.venv/bin/python -r content/leetcode/requirements.txt
+manimgl
+setuptools<81  # manimgl still imports pkg_resources

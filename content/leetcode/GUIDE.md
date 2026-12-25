@@ -1,13 +1,13 @@
 # Narrated LeetCode animations
 
-One folder per problem: `animations/<slug>/`. Each one is a ~1.5-2.5 minute landscape 1080p explainer in
+One folder per problem: `content/leetcode/<slug>/`. Each one is a ~1.5-2.5 minute landscape 1080p explainer in
 the ByteQuest style (ManimGL, dark background, colored tiles, Kokoro voice-over). `palindromes/` and
 `carfleet/` are finished examples. Read both `scene.py` files before writing a new one.
 
 ## Files
 
 ```
-animations/<slug>/
+content/leetcode/<slug>/
   request.md       the user's question + notes (written by `storypipe leet`; don't edit)
   narration.py     LINES = [(key, text), ...]   optional VOICE = "am_michael", SPEED = 1.1
   caption.txt      YouTube/TikTok post text (see "Caption")
@@ -16,10 +16,10 @@ animations/<slug>/
   audio/ output/   generated
 ```
 
-Shared code is in `animations/common/` (don't edit it):
+Shared code is in `content/leetcode/common/` (don't edit it):
 - `narrated.py`: `NarratedScene` (`say`, `sync`, `self.image(name, height=|width=)`), `tile`, `tiles_for`,
   `complexity_card`, colors `PURE_RED PURE_GREEN TRUE_C FALSE_C`.
-- `build.sh animations/<slug>`: TTS (only changed lines are re-voiced) → `make_images.py` → render.
+- `build.sh content/leetcode/<slug>`: TTS (only changed lines are re-voiced) → `make_images.py` → render.
   Prints `[timing] '<key>' animations overran its audio by Xs` for every line whose animations ran long,
   and finally `video: <path> <seconds>s`.
 - `sheet.py <video> [frames]`: writes `output/sheet.png`, a timestamped contact sheet. **Read it.**
@@ -98,8 +98,8 @@ color and nothing mid-fade (check it on the contact sheet). Default is 40% in.
 
 ## Checking your work (required)
 
-1. `animations/common/build.sh animations/<slug>`: fix every error and every `[timing]` overrun > 0.5s.
-2. `.venv/bin/python animations/common/sheet.py animations/<slug>/output/<Scene>.mp4 15` and Read the
+1. `content/leetcode/common/build.sh content/leetcode/<slug>`: fix every error and every `[timing]` overrun > 0.5s.
+2. `.venv/bin/python content/leetcode/common/sheet.py content/leetcode/<slug>/output/<Scene>.mp4 15` and Read the
    sheet. Fix overlapping/cut-off text, empty frames, unreadable labels. Take a sheet of a narrower time
    range by extracting frames yourself with ffmpeg if something is unclear.
 3. Check the algorithm's numbers on screen are right (run the actual algorithm on your example in your

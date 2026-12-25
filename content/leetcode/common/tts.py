@@ -1,5 +1,5 @@
-"""Render animations/<slug>/narration.py to <slug>/audio/<key>.wav + durations.json.
-Usage (project venv, it has Kokoro): .venv/bin/python animations/common/tts.py animations/<slug>
+"""Render content/leetcode/<slug>/narration.py to <slug>/audio/<key>.wav + durations.json.
+Usage (project venv, it has Kokoro): .venv/bin/python content/leetcode/common/tts.py content/leetcode/<slug>
 
 narration.py defines LINES = [(key, text), ...] and optionally VOICE (default am_michael), SPEED (1.1)."""
 import importlib.util
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import soundfile as sf
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from storypipe.tts.kokoro_backend import KokoroBackend  # noqa: E402
 

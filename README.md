@@ -140,11 +140,11 @@ Click sounds: a bundled arcade button (`desk/ui/sfx/`) when a job starts, small 
 ## LeetCode explainer videos
 
 ```sh
-uv venv animations/.venv --python 3.11 && uv pip install --python animations/.venv/bin/python -r animations/requirements.txt
+uv venv content/leetcode/.venv --python 3.11 && uv pip install --python content/leetcode/.venv/bin/python -r content/leetcode/requirements.txt
 .venv/bin/python -m storypipe leet "853. Car Fleet" --notes "mention the monotonic stack"
 ```
 
-A headless agent writes a narrated ManimGL video in `animations/<slug>/` (rules in `animations/GUIDE.md`) and stages
+A headless agent writes a narrated ManimGL video in `content/leetcode/<slug>/` (rules in `content/leetcode/GUIDE.md`) and stages
 it as `output/review/leet-<slug>.*`; `upload leet-<slug>` posts it as a normal YouTube video + TikTok.
 
 ## Tests

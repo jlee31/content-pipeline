@@ -1,5 +1,5 @@
-"""Base scene for narrated animations. Put `from common.narrated import *` in animations/<slug>/scene.py
-(after adding animations/ to sys.path) and subclass NarratedScene.
+"""Base scene for narrated animations. Put `from common.narrated import *` in content/leetcode/<slug>/scene.py
+(after adding content/leetcode/ to sys.path) and subclass NarratedScene.
 
     self.say("intro")   # start audio/intro.wav; the previous line is allowed to finish first
     ...animations...    # play under that line

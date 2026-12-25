@@ -1,5 +1,5 @@
 """Contact sheet of a rendered video, to eyeball layout problems (overlaps, text off-screen).
-Usage: .venv/bin/python animations/common/sheet.py animations/<slug>/output/<Scene>.mp4 [frames=15]
+Usage: .venv/bin/python content/leetcode/common/sheet.py content/leetcode/<slug>/output/<Scene>.mp4 [frames=15]
 Writes <video dir>/sheet.png (3 columns, timestamps burned in) and prints its path."""
 import subprocess
 import sys
