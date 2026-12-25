@@ -885,12 +885,35 @@ func TestProjectNewRunsPython(t *testing.T) {
 
 func TestScanOutsideProjectRefused(t *testing.T) {
 	_, s := projectPipeline(t)
-	for _, do := range []string{"scan", "cuts", "automemes", "cuts-flags", "automemes-flags", "find-clips", "find"} {
+	for _, do := range []string{"scan", "cuts", "automemes", "cuts-flags", "automemes-flags", "find-clips", "find", "flag-edit"} {
 		if _, err := s.act(action{Do: do, Key: recordingsDir + "/new.mov", Text: "jump"}); err == nil || err.Error() != "Start a project for this recording first" {
 			t.Fatalf("%s: %v", do, err)
 		}
 	}
 }
+
+func TestFlagEditStartsRecordedProjectJob(t *testing.T) {
+	root, s := projectPipeline(t)
+	projectFixture(t, root)
+	a := action{Do: "flag-edit", Key: testVideo, Notes: "- Make F1 a ten-second timelapse\nThen cut to F2"}
+	if _, err := s.act(a); err == nil || !strings.Contains(err.Error(), "flags") {
+		t.Fatalf("accepted a recording without flags: %v", err)
+	}
+	if err := writeFlags(root, filepath.Join(root, testVideo), []Flag{{T: 1}, {T: 5}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.act(a); err != nil {
+		t.Fatal(err)
+	}
+	if j := waitJob(t, s, testVideo); !j.OK || j.Kind != "flag-edit" {
+		t.Fatalf("%+v", j)
+	}
+	b, _ := os.ReadFile(filepath.Join(root, "argv.txt"))
+	if want := "-m\nstorypipe\nflag-edit\n" + testVideo + "\n--notes=" + a.Notes + "\n"; string(b) != want {
+		t.Fatalf("got %q, want %q", b, want)
+	}
+}
+
 func TestScanInsideProjectStarts(t *testing.T) {
 	root, s := projectPipeline(t)
 	projectFixture(t, root)

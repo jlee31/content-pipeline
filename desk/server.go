@@ -673,7 +673,7 @@ func (s *server) act(a action) (string, error) {
 				return "", fmt.Errorf("no recording %q", a.Key)
 			}
 			switch a.Do {
-			case "scan", "cuts", "automemes", "cuts-flags", "automemes-flags", "find-clips", "find":
+			case "scan", "cuts", "automemes", "cuts-flags", "automemes-flags", "find-clips", "find", "flag-edit":
 				return "", fmt.Errorf("Start a project for this recording first")
 			}
 		}
@@ -1159,6 +1159,26 @@ func (s *server) act(a action) (string, error) {
 		// "- timelapse ..." never reaches the search.
 		s.storypipe("find: "+title, a.Key, "find", "find", f, "--notes="+query)
 		return "searching " + filepath.Base(f) + " for that clip", nil
+	case "flag-edit":
+		f, err := footage()
+		if err != nil {
+			return "", err
+		}
+		notes := strings.TrimSpace(a.Notes)
+		if len([]rune(notes)) > 4000 || strings.ContainsRune(notes, 0) {
+			return "", fmt.Errorf("keep the edit brief under 4001 characters")
+		}
+		s.projectMu.Lock()
+		defer s.projectMu.Unlock()
+		if s.keyBusy(a.Key) {
+			return "", fmt.Errorf("this recording already has a job running")
+		}
+		count := len(readFlags(s.root, filepath.Join(s.root, f)))
+		if count < 1 || count > 24 {
+			return "", fmt.Errorf("set between 1 and 24 flags on the recording")
+		}
+		s.storypipe("edit flags: "+filepath.Base(f), f, "flag-edit", "flag-edit", f, "--notes="+notes)
+		return "editing your flags into one Short for Review", nil
 	case "scan", "cuts", "automemes", "cuts-flags", "automemes-flags":
 		f, err := footage()
 		if err != nil {
