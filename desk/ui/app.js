@@ -469,7 +469,7 @@ function memeCard(m) {
       <span class="slug">${esc(m.id)}</span>
       ${m.caption ? `<div class="hook">“${esc(m.caption)}”</div>` : ""}
       <div class="meta">
-        ${m.status === "rendered" ? `<button class="btn tiny" data-open="meme" data-key="${esc(m.id)}" data-edit-clip>Edit clip</button>` : ""}
+        ${m.parts ? `<span class="chip">${m.parts.length} clips</span>` : m.status === "rendered" ? `<button class="btn tiny" data-open="meme" data-key="${esc(m.id)}" data-edit-clip>Edit clip</button>` : ""}
         ${m.beats.length ? `<span class="chip">${m.beats.length} beat${m.beats.length > 1 ? "s" : ""}</span>` : ""}
         ${m.score != null ? `<span class="chip">Rubric ${m.score}</span>` : ""}
         ${m.details_missing ? `<span class="chip warn">details missing</span>` : ""}
@@ -1059,6 +1059,7 @@ async function loadMemePreview() {
 function memePanel(id) {
   const m = S.data.memes.find((x) => x.id === id);
   if (!m) return `<div class="panel narrow">${head(id)}<div class="panel-body one">gone</div></div>`;
+  if (m.parts) return compilationPanel(m);
   const editing = m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open?.editClip);
   const media = m.video && !editing
     ? `<video class="tall" src="${file(m.video, m.modified)}" controls preload="metadata" ${m.thumb ? `poster="${file(m.thumb, m.modified)}"` : ""}></video>`
@@ -1113,6 +1114,30 @@ function memePanel(id) {
           <div class="block"><div class="sec">CAPTION</div><div class="script"><p class="hookp">${esc(m.caption)}</p></div></div>
           ${m.beats.length ? `<div class="block"><div class="sec">BEATS</div><pre class="pre">${esc(m.beats.join("\n"))}</pre></div>` : ""}`}
         <div class="block"><div class="sec">CLIP</div><pre class="pre">${esc(m.clip)}\n${esc(m.start)} → ${esc(m.end)} · ${secs(m.seconds)}</pre></div>
+      </div>
+    </div></div>`;
+}
+
+// A compilation joins other memes; its parts are edited on their own cards, so there is no clip editor here.
+function compilationPanel(m) {
+  const byId = Object.fromEntries(S.data.memes.filter((x) => x.project === m.project).map((x) => [x.id, x]));
+  const rows = m.parts.map((id, i) => `${i + 1}. ${id}${byId[id] ? ` · ${secs(byId[id].seconds)}` : " · missing"}`).join("\n");
+  return `<div class="panel meme-panel">${head(m.id, m.status)}
+    <div class="panel-body meme-panel-body">
+      <div>
+        <div class="block">${m.video ? `<video class="tall" src="${file(m.video, m.modified)}" controls preload="metadata" ${m.thumb ? `poster="${file(m.thumb, m.modified)}"` : ""}></video>`
+          : '<div class="empty">Render to join the clips</div>'}</div>
+        <div class="block"><div class="sec">ACTIONS</div><div class="actions" id="ov-actions"></div></div>
+        ${m.status === "rendered" ? handPostForm(m) : ""}
+        <div class="block" id="ov-log"></div>
+      </div>
+      <div>
+        <div class="block"><div class="sec">CLIPS · ${secs(m.seconds)}</div><pre class="pre">${esc(rows)}</pre></div>
+        ${m.status !== "posted" ? `<div class="block">
+          <label class="sec" for="meme-draft">DRAFT · parts: ids in play order, title: post text</label>
+          <textarea id="meme-draft" rows="6" style="width:100%">${esc(m.draft)}</textarea>
+          <button class="btn primary" data-save-meme>SAVE DRAFT</button>
+        </div>` : ""}
       </div>
     </div></div>`;
 }
@@ -1239,8 +1264,8 @@ function renderOverlayLive() {
       m.status !== "posted" && `<button class="btn ${m.status === "new" || m.status === "stale" ? "primary" : ""}" data-do="meme-render" ${live ? "disabled" : ""}>▶ ${m.status === "rendered" ? "RE-RENDER" : "MOVE TO REVIEW"}</button>`,
       m.status === "rendered" && postButtons("meme-upload", live),
       m.status === "rendered" && armBtn("meme-posted", "✓ MARK POSTED · DETAILS MISSING", "danger"),
-      (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="palmier">PALMIER PRO</button>`,
-      (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="open-capcut">CAPCUT</button>`,
+      !m.parts && (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="palmier">PALMIER PRO</button>`,
+      !m.parts && (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="open-capcut">CAPCUT</button>`,
       `<button class="btn" data-do="meme-edit">✎ EDIT FILE</button>`,
       m.clip && `<button class="btn" data-reveal="${esc(m.clip)}">SOURCE IN FINDER</button>`,
       m.video && `<button class="btn" data-reveal="${esc(m.video)}">RENDER IN FINDER</button>`,
@@ -1333,7 +1358,7 @@ document.addEventListener("input", (e) => {
     $("#meme-caption-preview").replaceChildren();
     return;
   }
-  if (e.target.id === "meme-draft") {
+  if (e.target.id === "meme-draft" && $("#meme-mic")) { // absent on a compilation's panel
     $("#meme-mic").value = (memeDraftFields(e.target.value).mic || "off").toLowerCase();
     const caption = $("#meme-caption");
     if (caption) caption.value = memeDraftFields(e.target.value).caption || "";
