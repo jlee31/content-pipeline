@@ -233,6 +233,39 @@ func scanTrending(root string) []TrendingSound {
 	return out
 }
 
+// MusicTrack is a background track imported by `storypipe sound` (assets/sounds/<name>.m4a + .json).
+// Name is what a meme's `sound:` line takes; Drop is the beat drop in seconds into the track.
+type MusicTrack struct {
+	Name  string  `json:"name"`
+	Title string  `json:"title"`
+	File  string  `json:"file"`
+	Drop  float64 `json:"drop"`
+	Len   float64 `json:"length"`
+}
+
+func scanMusic(root string) []MusicTrack {
+	out := []MusicTrack{}
+	for _, n := range names(filepath.Join(root, musicDir)) {
+		if !strings.HasSuffix(n, ".m4a") {
+			continue
+		}
+		stem := strings.TrimSuffix(n, ".m4a")
+		var meta struct {
+			Title string  `json:"title"`
+			Start float64 `json:"start"`
+			End   float64 `json:"end"`
+			Drop  float64 `json:"drop"`
+		}
+		b, err := os.ReadFile(filepath.Join(root, musicDir, stem+".json"))
+		if err != nil || json.Unmarshal(b, &meta) != nil {
+			continue // meme.py refuses a sound without its sidecar, so don't offer it
+		}
+		out = append(out, MusicTrack{Name: stem, Title: meta.Title, File: musicDir + "/" + n, Drop: meta.Drop, Len: meta.End - meta.Start})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
 type Meme struct {
 	Project          string   `json:"project"`
 	ID               string   `json:"id"`
@@ -243,6 +276,7 @@ type Meme struct {
 	Caption          string   `json:"caption"`
 	Draft            string   `json:"draft"`
 	Beats            []string `json:"beats"`
+	Parts            []string `json:"parts,omitempty"` // compilation: other meme ids joined end to end (storypipe/meme.py run_compilation)
 	Seconds          float64  `json:"seconds"`
 	Score            *int     `json:"score,omitempty"` // rubric score copied onto the meme so posts can be compared with it
 	Status           string   `json:"status"`          // new | rendered | stale | posted
@@ -303,6 +337,12 @@ func scanMemes(root string) []Meme {
 				m.End = v
 			case "caption":
 				m.Caption = v
+			case "parts":
+				for _, id := range strings.Split(v, ",") {
+					if id = strings.TrimSpace(id); id != "" {
+						m.Parts = append(m.Parts, id)
+					}
+				}
 			case "speed":
 				if f, err := strconv.ParseFloat(v, 64); err == nil && f > 0 {
 					speed = f
@@ -339,7 +379,31 @@ func scanMemes(root string) []Meme {
 		}
 		out = append(out, m)
 	}
+	compilations(root, out)
 	return out
+}
+
+// compilations marks a compilation stale when one of its parts (same folder) has a newer draft or render.
+func compilations(root string, memes []Meme) {
+	byKey := map[string]Meme{}
+	for _, m := range memes {
+		byKey[filepath.Dir(m.File)+"/"+m.ID] = m
+	}
+	for i, m := range memes {
+		if m.Parts == nil {
+			continue
+		}
+		video := mtime(filepath.Join(root, reviewDir, m.ID+".mp4"))
+		for _, id := range m.Parts {
+			part, ok := byKey[filepath.Dir(m.File)+"/"+id]
+			if !ok {
+				continue
+			}
+			if m.Status == "rendered" && part.Modified > video {
+				memes[i].Status = "stale"
+			}
+		}
+	}
 }
 
 func scanFootage(root string, memes []Meme) []Footage {

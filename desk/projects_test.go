@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 const testFolder = "content/gta/projects/x"
@@ -187,4 +189,65 @@ func TestProjectBackgroundCheck(t *testing.T) {
 		}
 	}
 	t.Fatal("missing GTA background check")
+}
+
+func TestCompilationGoesStaleWithItsParts(t *testing.T) {
+	root := t.TempDir()
+	dir := projectFixture(t, root)
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(dir, "memes", "a.md"), "clip: "+testVideo+"\nstart: 0\nend: 4\nspeed: 2\n---\n")
+	write(filepath.Join(dir, "memes", "b.md"), "clip: "+testVideo+"\nstart: 1:00\nend: 1:05\n---\n")
+	write(filepath.Join(dir, "memes", "all.md"), "parts: b, a  # play order\ntitle: both of them\nclip: "+testFolder+"/cuts/all.mp4\nstart: 0\nend: 61\n")
+	os.MkdirAll(filepath.Join(root, reviewDir), 0755)
+	video := filepath.Join(root, reviewDir, "all.mp4")
+	write(video, "")
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(filepath.Join(dir, "memes", "all.md"), old, old)
+	os.Chtimes(video, old.Add(time.Minute), old.Add(time.Minute))
+	find := func() Meme {
+		for _, m := range scanMemes(root) {
+			if m.ID == "all" {
+				return m
+			}
+		}
+		t.Fatal("compilation missing")
+		return Meme{}
+	}
+	m := find()
+	if strings.Join(m.Parts, ",") != "b,a" || m.Seconds != 61 || m.Status != "stale" {
+		t.Fatalf("compilation: %+v", m)
+	}
+	for _, name := range []string{"a.md", "b.md"} {
+		os.Chtimes(filepath.Join(dir, "memes", name), old, old)
+	}
+	if m := find(); m.Status != "rendered" {
+		t.Fatalf("status = %s, want rendered", m.Status)
+	}
+}
+
+func TestMemePreviewAcceptsProjectCut(t *testing.T) {
+	root := t.TempDir()
+	projectFixture(t, root)
+	cut := testFolder + "/cuts/all.mp4"
+	os.MkdirAll(filepath.Join(root, testFolder, "cuts"), 0o755)
+	if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=10",
+		"-f", "lavfi", "-i", "sine", "-t", "2", "-pix_fmt", "yuv420p", filepath.Join(root, cut)).CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg: %v %s", err, out)
+	}
+	s := &server{root: root, durs: map[string]float64{}}
+	got, err := s.act(action{Do: "meme-preview", Key: cut, Text: `{"t":0,"end":1}`})
+	if err != nil || !strings.HasPrefix(got, "work/meme-preview/") {
+		t.Fatalf("preview of a project cut: %q %v", got, err)
+	}
+	other := "elsewhere/all.mp4"
+	os.MkdirAll(filepath.Join(root, "elsewhere"), 0o755)
+	os.Link(filepath.Join(root, cut), filepath.Join(root, other))
+	if _, err := s.act(action{Do: "meme-preview", Key: other, Text: `{"t":0,"end":1}`}); err == nil {
+		t.Fatal("previewed a video outside recordings and project cuts")
+	}
 }

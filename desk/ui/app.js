@@ -366,9 +366,11 @@ function clipView(d) {
     return { current, items: [...footage.map((f) => ({ ...f, _t: "f" })), ...memes.map((m) => ({ ...m, _t: "m" }))] };
   }
   const inbox = d.footage.filter((f) => !f.project && matches(f.name, f.game));
+  const bySlug = new Map(all.map((p) => [p.slug, p]));
+  const projectFootage = d.footage.filter((f) => f.project && matches(f.name, f.game, bySlug.get(f.project)?.name));
   const archived = all.filter((p) => p.status === "archived").length;
   const projects = all.filter((p) => (p.status === "archived") === S.archived && matches(p.name, p.recording));
-  return { inbox, projects, archived, active: all.length - archived };
+  return { inbox, projectFootage, projects, bySlug, archived, active: all.length - archived };
 }
 
 function projectCard(p) {
@@ -384,16 +386,24 @@ function projectCard(p) {
   </button>`;
 }
 
-function clipsHome({ inbox, projects, active, archived }) {
-  const rows = inbox.map((f) => `<div class="inbox-row"><button class="inbox-open" data-open="footage" data-key="${esc(f.file)}" title="Watch before starting a project">
+function footageRow(f, project) {
+  return `<div class="inbox-row"><button class="inbox-open" data-open="footage" data-key="${esc(f.file)}" title="Watch recording">
       <span class="inbox-len">${f.duration ? hms(f.duration) : "–"}</span><span class="inbox-name">${esc(f.name)}</span></button>
     <div class="inbox-actions">
       <button class="btn tiny" data-reveal="${esc(f.file)}" title="Show ${esc(f.name)} in Finder">OPEN IN FINDER</button>
-      <button class="btn tiny" data-project-new="${esc(f.file)}" ${liveJob(f.file) ? "disabled" : ""}>+ PROJECT</button></div></div>`).join("");
+      ${f.project
+        ? `<button class="btn tiny project-made" data-project="${esc(f.project)}" title="Open ${esc(project?.name || f.project)}">✓ PROJECT MADE</button>`
+        : `<button class="btn tiny" data-project-new="${esc(f.file)}" ${liveJob(f.file) ? "disabled" : ""}>+ PROJECT</button>`}
+    </div></div>`;
+}
+
+function clipsHome({ inbox, projectFootage, projects, bySlug, active, archived }) {
   return `<div class="clips-home">
     <section class="col" style="--c:var(--info)">
       <div class="col-head"><b>NEW FOOTAGE · ${inbox.length}</b></div>
-      ${rows || '<div class="empty">No new footage</div>'}
+      ${inbox.map((f) => footageRow(f)).join("") || '<div class="empty">No new footage</div>'}
+      ${projectFootage.length ? `<div class="project-footage-head">IN PROJECTS · ${projectFootage.length}</div>
+        ${projectFootage.map((f) => footageRow(f, bySlug.get(f.project))).join("")}` : ""}
     </section>
     <section class="col" style="--c:var(--ac)">
       <div class="col-head"><b>Projects</b><span class="spacer"></span>
@@ -469,6 +479,7 @@ function memeCard(m) {
       <span class="slug">${esc(m.id)}</span>
       ${m.caption ? `<div class="hook">“${esc(m.caption)}”</div>` : ""}
       <div class="meta">
+        ${m.parts ? `<span class="chip">${m.parts.length} clips</span>` : ""}
         ${m.status === "rendered" ? `<button class="btn tiny" data-open="meme" data-key="${esc(m.id)}" data-edit-clip>Edit clip</button>` : ""}
         ${m.beats.length ? `<span class="chip">${m.beats.length} beat${m.beats.length > 1 ? "s" : ""}</span>` : ""}
         ${m.score != null ? `<span class="chip">Rubric ${m.score}</span>` : ""}
@@ -753,6 +764,11 @@ function footagePanel(key) {
           </div>
           <div id="ov-flags"></div>
         </div>
+        ${f.project ? `<div class="block">
+          <label class="sec" for="flag-edit-notes">MAKE A SHORT FROM YOUR FLAGS</label>
+          <textarea id="flag-edit-notes" class="flag-edit-notes" rows="3" maxlength="4000" placeholder="Optional edit notes, e.g. Make F1 a 10-second timelapse, then use F2–F4 with short fades."></textarea>
+          <button class="btn primary" data-flag-edit>✦ EDIT MY FLAGS</button>
+        </div>` : ""}
         <div class="block"><div class="sec">ACTIONS · ${esc(f.file)} · ${hms(f.duration)}${f.cuts ? ` · ${f.cuts} raw cuts` : ""}</div>
           ${f.scanned ? `<div class="flag-controls clip-floor">
             <label for="clip-floor">Edit at score</label>
@@ -838,11 +854,14 @@ function renderTimeline() {
 }
 
 let flagSaveT;
-function saveFlags() {
+let flagSave = Promise.resolve();
+function saveFlags(immediate = false) {
   clearTimeout(flagSaveT);
   const key = S.open?.key;
   const body = JSON.stringify(S.flags.map((f) => ({ t: +f.t.toFixed(2), end: f.end == null ? null : +f.end.toFixed(2), note: f.note || "", preset: f.preset || "", size: +f.size || 0 })));
-  flagSaveT = setTimeout(() => act({ do: "flags", key, text: body }), 300);
+  const save = () => (flagSave = flagSave.then(() => act({ do: "flags", key, text: body })));
+  if (immediate) return save();
+  flagSaveT = setTimeout(save, 300);
 }
 function renderFlags() {
   const box = $("#ov-flags");
@@ -988,8 +1007,52 @@ function setMemeHeaderField(draft, name, value) {
   const head = separator === -1 ? draft : draft.slice(0, separator);
   const body = separator === -1 ? "" : draft.slice(separator);
   const field = new RegExp(`^[ \\t]*${name}:[^\\r\\n]*`, "im");
-  const line = `${name}: ${value.replace(/[\\r\\n]+/g, " ").trim()}`;
-  return field.test(head) ? head.replace(field, () => line) : `${head.trimEnd()}\n${line}\n${body || "---\n"}`;
+  const line = `${name}: ${value.replace(/[\r\n]+/g, " ").trim()}`;
+  return field.test(head) ? head.replace(field, () => line) + body : `${head.trimEnd()}\n${line}\n${body || "---\n"}`;
+}
+
+function removeMemeHeaderField(draft, name) {
+  const separator = draft.search(/^---[ \t]*$/m);
+  const head = separator === -1 ? draft : draft.slice(0, separator);
+  const body = separator === -1 ? "" : draft.slice(separator);
+  return head.replace(new RegExp(`^[ \\t]*${name}:[^\\r\\n]*(\\r?\\n|$)`, "gim"), "") + body;
+}
+
+// Background track (assets/sounds/, imported with `storypipe sound`): sound: + drop: in the draft header.
+// drop is the output second where the track's beat drop lands; audio: music mutes the game.
+function setMemeMusic(draft, name, drop, muteGame) {
+  if (!name) return ["sound", "drop", "audio"].reduce(removeMemeHeaderField, draft);
+  draft = setMemeHeaderField(draft, "sound", name);
+  draft = setMemeHeaderField(draft, "drop", String(Math.max(0, Number(drop) || 0)));
+  return muteGame ? setMemeHeaderField(draft, "audio", "music") : removeMemeHeaderField(draft, "audio");
+}
+
+function musicPicker(draft) {
+  const tracks = S.data?.music || [];
+  const f = memeDraftFields(draft);
+  const name = (f.sound || "").replace(/\.m4a$/, "");
+  const known = tracks.some((t) => t.name === name);
+  return `<div class="block"><div class="sec">BACKGROUND MUSIC</div>
+    ${tracks.length || name ? `<div class="meme-caption-control">
+      <select id="meme-music" class="cc-select" aria-label="Background track">
+        <option value="">None</option>
+        ${tracks.map((t) => `<option value="${esc(t.name)}"${t.name === name ? " selected" : ""}>${esc(t.title || t.name)} · ${esc(t.name)}</option>`).join("")}
+        ${name && !known ? `<option value="${esc(name)}" selected>${esc(name)} (missing)</option>` : ""}
+      </select>
+      <button class="btn tiny" data-music-preview title="play the track from its beat drop">▶</button>
+    </div>
+    <div class="meme-caption-control"><label for="meme-music-drop">Beat drop at (seconds into the clip)</label>
+      <input id="meme-music-drop" type="number" min="0" step="0.1" value="${esc(f.drop || "0")}" style="width:6em">
+      <button class="btn tiny" data-music-playhead title="drop the beat where the preview player is">Use playhead</button></div>
+    <label><input type="checkbox" id="meme-music-mute"${(f.audio || "").toLowerCase() === "music" ? " checked" : ""}> Mute game audio</label>`
+      : `<div class="empty" style="padding:14px 0">Import a track first: storypipe sound &lt;youtube-url&gt; &lt;start&gt; &lt;end&gt; --name phonk --drop &lt;time&gt;</div>`}
+  </div>`;
+}
+
+function applyMemeMusic() {
+  const draft = $("#meme-draft");
+  if (!draft || !$("#meme-music")) return;
+  draft.value = setMemeMusic(draft.value, $("#meme-music").value, $("#meme-music-drop").value, $("#meme-music-mute").checked);
 }
 
 function insertMemeCue(kind, asset, time) {
@@ -1109,7 +1172,7 @@ function memePanel(id) {
             <label for="sound-time">Cue time (seconds into the clip)</label>
             <input id="sound-time" type="number" min="0" step="0.1" value="0">
             ${trendingSidebar()}
-          </div>${reactionSidebar()}` : ""}` : `
+          </div>${musicPicker(m.draft)}${reactionSidebar()}` : ""}` : `
           <div class="block"><div class="sec">CAPTION</div><div class="script"><p class="hookp">${esc(m.caption)}</p></div></div>
           ${m.beats.length ? `<div class="block"><div class="sec">BEATS</div><pre class="pre">${esc(m.beats.join("\n"))}</pre></div>` : ""}`}
         <div class="block"><div class="sec">CLIP</div><pre class="pre">${esc(m.clip)}\n${esc(m.start)} → ${esc(m.end)} · ${secs(m.seconds)}</pre></div>
@@ -1215,6 +1278,8 @@ function renderOverlayLive() {
   } else if (type === "footage") {
     const f = S.data.footage.find((x) => x.file === key);
     if (!f) return;
+    const editFlags = $("[data-flag-edit]");
+    if (editFlags) editFlags.disabled = live;
     status = f.scanned ? "scanned" : "unscanned";
     if (!f.project) actions = [
       `<button class="btn primary" data-project-new="${esc(f.file)}" ${live ? "disabled" : ""}>+ START PROJECT</button>`,
@@ -1340,10 +1405,18 @@ document.addEventListener("input", (e) => {
     const style = (memeDraftFields(e.target.value).caption_style || "auto").toLowerCase();
     $("#meme-caption-style").value = style;
     $("#meme-caption-preview").replaceChildren();
+    if ($("#meme-music")) {
+      const f = memeDraftFields(e.target.value);
+      const name = (f.sound || "").replace(/\.m4a$/, "");
+      if ([...$("#meme-music").options].some((o) => o.value === name)) $("#meme-music").value = name;
+      $("#meme-music-drop").value = f.drop || "0";
+      $("#meme-music-mute").checked = (f.audio || "").toLowerCase() === "music";
+    }
     renderMemeTimeline();
   }
 });
 document.addEventListener("change", (e) => {
+  if (["meme-music", "meme-music-drop", "meme-music-mute"].includes(e.target.id)) return applyMemeMusic();
   if (e.target.id === "meme-mic") {
     const draft = $("#meme-draft");
     draft.value = setMemeHeaderField(draft.value, "mic", e.target.value);
@@ -1370,8 +1443,32 @@ document.addEventListener("change", (e) => {
 });
 
 document.addEventListener("click", async (e) => {
+  if (e.target.closest("[data-music-preview]")) {
+    const track = (S.data.music || []).find((t) => t.name === $("#meme-music").value);
+    if (!track) return toast("Pick a track first", true);
+    playSound(track.file);
+    trendAudio.currentTime = Math.max(0, track.drop - 3);
+    return;
+  }
+  if (e.target.closest("[data-music-playhead]")) {
+    const video = $("#meme-preview-player");
+    const timing = memeTiming();
+    if (!video || !timing) return toast("Set start and end in the draft first", true);
+    const t = (video.currentTime + Number(video.dataset.start) - timing.start) / timing.rate;
+    $("#meme-music-drop").value = Math.max(0, Math.min(timing.duration - 0.1, t)).toFixed(2);
+    return applyMemeMusic();
+  }
   const play = e.target.closest("[data-playsound]");
   if (play) return playSound(play.dataset.playsound);
+  const flagEdit = e.target.closest("[data-flag-edit]");
+  if (flagEdit && S.open?.type === "footage") {
+    if (!S.flags.length) return toast("Flag at least one moment first", true);
+    const key = S.open.key;
+    const notes = $("#flag-edit-notes").value.trim();
+    flagEdit.disabled = true;
+    if (!await saveFlags(true) || !await act({ do: "flag-edit", key, notes })) flagEdit.disabled = false;
+    return;
+  }
   const find = e.target.closest("[data-find]");
   if (find) {
     if (find.disabled) return;
