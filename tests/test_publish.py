@@ -85,8 +85,10 @@ def test_run_keeps_review_when_a_platform_fails(tmp_path, monkeypatch):
     assert not cfg["posted_file"].exists()
     # a retry skips YouTube (already done) and only needs TikTok
     monkeypatch.setattr(publish, "upload_tiktok", lambda c, i: {"publish_id": "t1", "status": "PUBLISH_COMPLETE"})
-    publish.run(cfg, ["vid"])
+    out = publish.run(cfg, ["vid"])
     assert "vid" in cfg["posted_file"].read_text()
+    # the skip is reported, not silent: an empty summary looked like a successful upload
+    assert any("skip" in line and "youtube" in line and "https://youtu.be/y1" in line for line in out)
 
 
 def test_separate_posts_keep_review_until_all_platforms_succeed(tmp_path, monkeypatch):
