@@ -11,7 +11,7 @@ from tempfile import NamedTemporaryFile
 
 from storypipe import flags, llm, projects, scan
 from storypipe.background import probe_duration
-from storypipe.config import ROOT, read_json, write_json
+from storypipe.config import read_json, write_json
 
 SPAN = 120  # seconds per overview sheet
 BATCH = 6
