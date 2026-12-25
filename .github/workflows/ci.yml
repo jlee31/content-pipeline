@@ -35,3 +35,7 @@ jobs:
           python -m venv .venv
           .venv/bin/python -m pip install -r requirements.txt
       - run: scripts/check.sh
+      - name: Build Storydesk and type-check the Mac app
+        run: |
+          (cd desk && go build ./...)
+          xcrun swiftc -parse-as-library -typecheck desk/macos/StorydeskApp.swift
