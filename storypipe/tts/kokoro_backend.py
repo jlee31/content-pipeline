@@ -14,9 +14,9 @@ class KokoroBackend:
         self.speed = tts_cfg["speed"]
         self.pipeline = KPipeline(lang_code=self.voice[0], repo_id="hexgrad/Kokoro-82M")
 
-    def speak(self, text):
+    def speak(self, text, *, voice=None):
         chunks, words, offset = [], [], 0.0
-        for result in self.pipeline(text, voice=self.voice, speed=self.speed):
+        for result in self.pipeline(text, voice=voice or self.voice, speed=self.speed):
             audio = result.audio.numpy()
             words += merge_tokens(result.tokens, offset)
             chunks.append(audio)

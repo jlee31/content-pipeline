@@ -1,6 +1,6 @@
 import numpy as np
 
-from notebooks.rank_feedback import learn_adjustments, read_labels, save_vote, visual_scores
+from docs.research.rank_feedback import learn_adjustments, read_labels, save_vote, visual_scores
 
 
 def test_votes_persist_and_change_new_moment_scores(tmp_path):

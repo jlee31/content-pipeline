@@ -1,4 +1,4 @@
-"""Captioned gameplay clips: content/gta/memes/<name>.md -> output/review/<name>.mp4|.jpg|.txt
+"""Captioned gameplay clips: content/gta/projects/<slug>/memes/<name>.md -> output/review/<name>.mp4|.jpg|.txt
 
     clip: content/gta/recordings/2026-11-20 21-04-11.mkv
     start: 12:31.5
@@ -16,6 +16,8 @@
     title: post text (defaults to the caption)
     size: 80           # optional caption font size in px (36-160); omit for memes.size in config.yaml
     ---
+    0 | M: What are you doing...
+    2 | F: I'm trying
     0-2 | edit:YES SIR, I      # glowing words over the previous edit line
     3.5 | WAIT FOR IT          # punchline text over the clip at 3.5s (output time) for 2s
     8-10 | BRO WHAT            # ...or from 8s to 10s
@@ -29,6 +31,7 @@ Storydesk's Memes timeline inserts timed sound and reaction cues in the draft.
 cc comes from Storydesk's per-flag color-correction preset picker, which also lets you preview it instantly
 before committing (desk/server.go's cc-preview action) -- CapCut by hand is still available as a fallback."""
 import base64
+import hashlib
 import re
 import shutil
 import subprocess
@@ -128,6 +131,7 @@ def parse(path, cfg=None):
         "size": int(f["size"]) if f.get("size") else None,
         "score": score_value(path, f.get("score")),
         "beats": [],
+        "dialogue": [],
         "sfx": [],
         "reactions": [],
     }
@@ -174,6 +178,18 @@ def parse(path, cfg=None):
         text = text.split("  #")[0].strip()
         if not bar or not text:
             continue
+        if text[:2].upper() in ("M:", "F:"):
+            speaker, words = text[0].upper(), human(text[2:].strip())
+            try:
+                t = seconds(when)
+            except ValueError:
+                t = -1
+            if not 0 <= t < duration:
+                raise SystemExit(f"{speaker} needs a single start time within the {duration:g}s clip.")
+            if not any(c.isalnum() for c in words) or len(words) > 120:
+                raise SystemExit(f"{speaker} at {t:g}s needs a spoken line of up to 120 characters.")
+            meme["dialogue"].append((t, speaker, words))
+            continue
         a, _, b = when.strip().partition("-")
         t = seconds(a)
         if text.lower().startswith("sfx:"):
@@ -190,7 +206,7 @@ def parse(path, cfg=None):
                 edits.append((t, seconds(b) if b else None, " ".join(words)))
         elif text.lower().startswith("reaction:"):
             name = text[9:].strip()
-            reaction = ROOT / "content" / "gta" / "memes" / "reactions" / name
+            reaction = ROOT / "assets" / "reactions" / name
             if Path(name).name != name or not reaction.is_file():
                 raise SystemExit(f"{path}: reaction image not found: {name}")
             end = min(seconds(b) if b else t + 2, (meme["end"] - meme["start"]) / meme["speed"])
@@ -432,6 +448,24 @@ def beat_png(cfg, text, y, dest):
     img.save(dest)
 
 
+def dialogue_png(cfg, speaker, text, dest):
+    width, height = cfg["video"]["width"], cfg["video"]["height"]
+    img = Image.new("RGBA", (width, height))
+    draw = ImageDraw.Draw(img)
+    label = f"{speaker}: {text}"
+    for size in range(round(width * 0.063), 5, -1):
+        font = ImageFont.truetype(cfg["memes"]["font"], size)
+        lines = wrap(draw, label, font, width * 0.84)
+        if len(lines) <= 3 and all(text_width(draw, line, font) <= width * 0.84 for line in lines):
+            break
+    color = "#75dcff" if speaker == "M" else "#ff9bc9"
+    for i, line in enumerate(lines):
+        y = height * 0.57 + (i - (len(lines) - 1) / 2) * size * 1.22
+        draw_line(img, width / 2, y, line, font, anchor="mm", fill=color,
+                  stroke_width=max(2, size // 12), stroke_fill="black")
+    img.save(dest)
+
+
 def edit_frames(edits):
     frames = []
     for index, (a, b, text) in enumerate(edits):
@@ -561,6 +595,22 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         graph = [f"{pre},scale={zw}:{zh}:force_original_aspect_ratio=increase,crop={W}:{H}{late}[base]"]
     graph.append("[base][1:v]overlay=0:0[v0]")
     last = "v0"
+    if meme.get("dialogue"):
+        from storypipe import dialogue
+        speech = d / "dialogue.wav"
+        subtitles = dialogue.synthesize(cfg, meme["dialogue"], dur, speech)
+        inputs += ["-i", str(speech)]
+        # Kokoro is quieter than the -14 LUFS gameplay. Boost before keying the compressor.
+        graph.append(f"[{next_in}:a]aformat=sample_rates=48000:channel_layouts=stereo,"
+                     f"volume=8dB,apad,atrim=0:{dur:.3f},asplit=2[voice][voicekey]")
+        next_in += 1
+        for i, (a, b, speaker, text) in enumerate(subtitles):
+            image = d / f"line{i}.png"
+            dialogue_png(cfg, speaker, text, image)
+            inputs += ["-loop", "1", "-i", str(image)]
+            graph.append(f"[{last}][{next_in}:v]overlay=0:0:enable='gte(t,{a:.3f})*lt(t,{b:.3f})'[line{i}]")
+            last = f"line{i}"
+            next_in += 1
     for i, (a, b, text) in enumerate(meme["beats"], 1):
         beat_png(cfg, text, beat_y, d / f"beat{i}.png")
         inputs += ["-loop", "1", "-i", str(d / f"beat{i}.png")]
@@ -676,13 +726,53 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         beds.append("[sfxmix]")
     mix = "amix=inputs={n}:duration=first:normalize=0:dropout_transition=0[a]".format(n=len(beds))
     graph.append(f"{''.join(beds)}{mix}" if len(beds) > 1 else f"{beds[0]}anull[a]")
+    audio_out = "[a]"
+    if meme.get("dialogue"):
+        graph.append(f"[a]apad,aresample=48000,atrim=0:{dur:.3f}[bed]")
+        graph.append("[bed][voicekey]sidechaincompress=threshold=0.03:ratio=3:attack=8:release=250[ducked]")
+        graph.append("[voice][ducked]amix=inputs=2:duration=first:normalize=0,alimiter=latency=1[spoken]")
+        audio_out = "[spoken]"
     return [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *inputs,
-        "-filter_complex", ";".join(graph), "-map", f"[{last}]", "-map", "[a]",
+        "-filter_complex", ";".join(graph), "-map", f"[{last}]", "-map", audio_out,
         "-c:v", "libx264", "-preset", "medium", "-crf", str(v["crf"]), "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
         "-t", f"{dur:.3f}", "-movflags", "+faststart", str(out),
     ]
+
+
+def preview_dialogue(cfg, source, draft):
+    """Preview just the voices, subtitles and gameplay, using the export timeline."""
+    clip = (ROOT / source).resolve()
+    if not clip.is_relative_to(ROOT) or not clip.is_file():
+        raise SystemExit("Select a recording inside the project.")
+    head, _, body = draft.partition("\n---")
+    fields = [line for line in head.splitlines()
+              if line.partition(":")[0].strip().lower() in {"start", "end", "speed", "zoom", "audio"}]
+    lines = [line for line in body.splitlines() if re.match(r"^[^|]*\|\s*[mf]:", line, re.I)]
+    if not lines:
+        raise SystemExit("Add an M or F line first.")
+    folder = cfg["work_dir"] / "meme-preview"
+    folder.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=folder) as temp:
+        directory = Path(temp)
+        path = directory / "dialogue.md"
+        path.write_text("\n".join([f"clip: {clip}", *fields, "---", *lines]))
+        parsed = parse(path, cfg)
+        if not 0 <= parsed["start"] < parsed["end"] or not 0 < parsed["duration"] <= 90:
+            raise SystemExit("Set a preview range of up to 90 output seconds.")
+        if parsed["end"] > probe_duration(clip) + 0.5:
+            raise SystemExit("Preview ends past the recording.")
+        small = {**cfg, "video": {**cfg["video"], "width": 360, "height": 640, "fps": 24}}
+        out = directory / "preview.mp4"
+        game = parsed["audio"] != "music" and audio_track_count(clip) > 0
+        cmd = build_cmd(small, parsed, directory, out, src_size(clip), game_audio=game)
+        cmd[cmd.index("-preset") + 1] = "ultrafast"
+        subprocess.run(cmd, check=True)
+        key = hashlib.sha256(path.read_bytes()).hexdigest()
+        dest = folder / f"dialogue-{key}.mp4"
+        out.replace(dest)
+        return dest.relative_to(ROOT)
 
 
 def preview_caption(cfg, draft):
@@ -812,7 +902,7 @@ def run(cfg, path):
     review = cfg["review_dir"]
     review.mkdir(exist_ok=True)
     shutil.copy(out, review / f"{meme['id']}.mp4")
-    cues = meme["beats"] + meme["edits"]
+    cues = meme["beats"] + meme["edits"] + meme["dialogue"]
     first_beat = min(cue[0] for cue in cues) + 0.3 if cues else meme["duration"] / 2
     thumbnail(out, review / f"{meme['id']}.jpg", at=min(first_beat, meme["duration"] - 0.1))
     (review / f"{meme['id']}.txt").write_text(post_text(cfg, meme, music))
@@ -830,7 +920,7 @@ def is_draft(path):
     if compilation_parts(path) is not None:  # the parts carry their own captions
         return False
     head, _, body = Path(path).read_text().partition("\n---")
-    if re.search(r"^\s*[\d.: -]+\|\s*edit:\s*\S", body, re.MULTILINE | re.IGNORECASE):
+    if re.search(r"^\s*[\d.: -]+\|\s*(?:edit|M|F):\s*\S", body, re.MULTILINE | re.IGNORECASE):
         return False
     fields = {}
     for line in head.splitlines():

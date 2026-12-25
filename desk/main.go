@@ -450,7 +450,7 @@ func (m model) frame(header, body, footer string) string {
 var leetCol = map[string]lipgloss.Color{"new": "6", "building": "5", "rendered": "4", "staged": "2", "posted": "8", "failed": "1"}
 
 func (m model) leetViewString(bodyH, listW int) string {
-	header := bold.Render("storydesk · leetcode") + dim.Render(fmt.Sprintf("  %d animations in animations/", len(m.leets)))
+	header := bold.Render("storydesk · leetcode") + dim.Render(fmt.Sprintf("  %d animations in "+leetDir+"/", len(m.leets)))
 	var list []string
 	top := min(max(0, m.lcur-bodyH/2), max(0, len(m.leets)-bodyH))
 	for i := top; i < min(len(m.leets), top+bodyH); i++ {
@@ -477,7 +477,7 @@ func (m model) leetViewString(bodyH, listW int) string {
 	if m.lcur < len(m.leets) {
 		l := m.leets[m.lcur]
 		wrap := lipgloss.NewStyle().Width(detailW)
-		parts := []string{bold.Render("animations/" + l.Slug)}
+		parts := []string{bold.Render(leetDir + "/" + l.Slug)}
 		if l.Video != "" {
 			parts = append(parts, dim.Render(strings.TrimPrefix(l.Video, m.root+"/")))
 		}

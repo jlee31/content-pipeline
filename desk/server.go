@@ -349,7 +349,7 @@ func (s *server) board() map[string]any {
 	for _, l := range scanLeet(s.root) {
 		out := leetJSON{Slug: l.Slug, ID: l.ID(), Title: l.Title, Request: l.Request, Status: l.Status(),
 			Seconds: l.Seconds, Error: l.Error, Video: s.rel(l.Video),
-			Modified: mtime(filepath.Join(s.root, "animations", l.Slug, "request.md"))}
+			Modified: mtime(filepath.Join(s.root, leetDir, l.Slug, "request.md"))}
 		if l.Video != "" {
 			out.Modified = max(out.Modified, mtime(l.Video))
 			if out.Seconds == 0 {
@@ -359,7 +359,7 @@ func (s *server) board() map[string]any {
 		if l.Staged {
 			out.Thumb = reviewDir + "/" + l.ID() + ".jpg"
 		}
-		if b, err := os.ReadFile(filepath.Join(s.root, "animations", l.Slug, "caption.txt")); err == nil {
+		if b, err := os.ReadFile(filepath.Join(s.root, leetDir, l.Slug, "caption.txt")); err == nil {
 			out.Caption = strings.TrimSpace(string(b))
 		}
 		leets = append(leets, out)
@@ -411,7 +411,7 @@ var errBusy = fmt.Errorf("a batch / auto run is already going")
 // quietActs open or write something instead of starting a job, so they still work while the card's
 // recording has a scan / automemes / cuts job running.
 var quietActs = map[string]bool{"edit": true, "meme-edit": true, "leet-folder": true, "reveal": true, "flags": true, "llm": true,
-	"meme-make": true, "meme-save": true, "meme-preview": true, "meme-caption-preview": true, "cc-preview": true, "open-capcut": true,
+	"meme-make": true, "meme-merge": true, "meme-save": true, "meme-preview": true, "meme-caption-preview": true, "meme-dialogue-preview": true, "cc-preview": true, "open-capcut": true,
 	"rank-label": true, "youtube-status": true, "instagram-status": true, "stats-enter": true, "stats-import": true}
 
 // llmSwitch is the app-wide LLM choice (work/llm.txt, storypipe/llm.py); "" = config.yaml decides (Claude).
@@ -864,7 +864,7 @@ func (s *server) act(a action) (string, error) {
 		if err := needLeet(); err != nil {
 			return "", err
 		}
-		return "", exec.Command("open", filepath.Join(s.root, "animations", leet.Slug)).Run()
+		return "", exec.Command("open", filepath.Join(s.root, leetDir, leet.Slug)).Run()
 	case "llm": // the header's CLAUDE / CODEX / OPENROUTER button
 		return s.setLLM(a.Text)
 	case "youtube-status": // the header's YouTube panel: a.Text = one account, or "" for all; returns JSON
@@ -984,23 +984,32 @@ func (s *server) act(a action) (string, error) {
 			return "made " + id + " in Memes (provenance not recorded: " + strings.TrimSpace(string(out)) + ")", nil
 		}
 		return "made " + id + " in Memes", nil
-	case "meme-caption-preview":
-		if err := needMeme(); err != nil {
+	case "meme-caption-preview", "meme-dialogue-preview":
+		args := []string{"-m", "storypipe", a.Do}
+		timeout := 20 * time.Second
+		if a.Do == "meme-dialogue-preview" {
+			clip, err := footage()
+			if err != nil {
+				return "", err
+			}
+			args = append(args, clip)
+			timeout = 2 * time.Minute
+		} else if err := needMeme(); err != nil {
 			return "", err
 		}
 		if len(a.Text) > 32000 {
 			return "", fmt.Errorf("draft is too large to preview")
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, filepath.Join(s.root, ".venv/bin/python"), "-m", "storypipe", "meme-caption-preview")
+		cmd := exec.CommandContext(ctx, filepath.Join(s.root, ".venv/bin/python"), args...)
 		cmd.Dir = s.root
 		cmd.Stdin = strings.NewReader(a.Text)
 		var stderr strings.Builder
 		cmd.Stderr = &stderr
 		out, err := cmd.Output()
 		if ctx.Err() != nil {
-			return "", fmt.Errorf("caption preview timed out")
+			return "", fmt.Errorf("%s timed out", a.Do)
 		}
 		if err != nil {
 			if message := strings.TrimSpace(stderr.String()); message != "" {
@@ -1314,6 +1323,18 @@ func (s *server) act(a action) (string, error) {
 			return "", closeErr
 		}
 		return "saved " + meme.ID, os.Rename(tmp.Name(), p)
+	case "meme-merge": // join memes end to end, in the order picked, as a compilation draft
+		var ids []string
+		if err := json.Unmarshal([]byte(a.Text), &ids); err != nil {
+			return "", fmt.Errorf("bad meme-merge: %v", err)
+		}
+		s.projectMu.Lock()
+		defer s.projectMu.Unlock()
+		id, err := mergeMemes(s.root, ids)
+		if err != nil {
+			return "", err
+		}
+		return "made " + id + " in Memes: render it to join the clips", nil
 	case "meme-edit":
 		if err := needMeme(); err != nil {
 			return "", err
@@ -1539,7 +1560,7 @@ func (s *server) handler() http.Handler {
 			((strings.HasPrefix(rel, recordingsDir+"/") || strings.HasPrefix(rel, legacyVideos+"/")) && videoExtRe.MatchString(rel)) || // the clips player
 			((strings.HasPrefix(rel, soundsDir+"/") || strings.HasPrefix(rel, trendingDir+"/") || strings.HasPrefix(rel, musicDir+"/")) && soundExtRe.MatchString(rel)) ||
 			(strings.HasPrefix(rel, reactionDir+"/") && reactionExtRe.MatchString(rel)) ||
-			(strings.HasPrefix(rel, "animations/") && strings.Contains(rel, "/output/"))
+			(strings.HasPrefix(rel, leetDir+"/") && strings.Contains(rel, "/output/"))
 		p := s.safe(rel)
 		if !ok || p == "" {
 			http.NotFound(w, r)

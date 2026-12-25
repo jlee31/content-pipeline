@@ -111,8 +111,8 @@ def test_reaction_image_render_finishes(ext, tmp_path, draft, render_clip, monke
     image = tmp_path / f"face.{ext}"
     Image.effect_noise((480, 334), 64).convert("RGB").save(image)  # tiny JPEGs never showed the hang
     monkeypatch.setattr(meme, "ROOT", tmp_path)
-    (tmp_path / "content/gta/memes/reactions").mkdir(parents=True)
-    image.rename(tmp_path / "content/gta/memes/reactions" / image.name)
+    (tmp_path / "assets/reactions").mkdir(parents=True)
+    image.rename(tmp_path / "assets/reactions" / image.name)
     parsed = draft(body=f"2 | reaction: {image.name}\n", end=4)
     assert parsed["reactions"], parsed
     assert abs(render_clip(parsed) - 4) < 0.2

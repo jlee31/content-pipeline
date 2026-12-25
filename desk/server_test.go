@@ -15,11 +15,11 @@ import (
 
 func TestServerBoardAndFiles(t *testing.T) {
 	root := t.TempDir()
-	for _, d := range []string{storiesDir, scriptsDir, reviewDir, "animations/two-sum/output"} {
+	for _, d := range []string{storiesDir, scriptsDir, reviewDir, "content/leetcode/two-sum/output"} {
 		os.MkdirAll(filepath.Join(root, d), 0o755)
 	}
 	os.WriteFile(filepath.Join(root, storiesDir, "a.md"), []byte("My title\nbody"), 0o644)
-	os.WriteFile(filepath.Join(root, "animations/two-sum/request.md"), []byte("# 1. Two Sum\n"), 0o644)
+	os.WriteFile(filepath.Join(root, "content/leetcode/two-sum/request.md"), []byte("# 1. Two Sum\n"), 0o644)
 	os.WriteFile(filepath.Join(root, reviewDir, "x.jpg"), []byte("jpg"), 0o644)
 	os.WriteFile(filepath.Join(root, "secret.yaml"), []byte("no"), 0o644)
 	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
@@ -325,7 +325,7 @@ func TestMemeDelete(t *testing.T) {
 	if _, err := s.act(action{Do: "meme-delete", Key: "bad-clip"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"content/gta/memes/bad-clip.md", "output/review/bad-clip.mp4", "output/review/bad-clip.jpg", "output/review/bad-clip.txt"} {
+	for _, p := range []string{"content/gta/unsorted/bad-clip.md", "output/review/bad-clip.mp4", "output/review/bad-clip.jpg", "output/review/bad-clip.txt"} {
 		if _, err := os.Stat(filepath.Join(root, p)); !os.IsNotExist(err) {
 			t.Errorf("%s should be gone, err=%v", p, err)
 		}
@@ -1027,5 +1027,26 @@ assert sound.info(cfg, "phonk-test")["drop"] == 5.5
 	want := MusicTrack{Name: "phonk-test", Title: "Phonk Test Song", File: musicDir + "/phonk-test.m4a", Drop: 5.5, Len: 12}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("music = %+v, want [%+v]", got, want)
+	}
+}
+
+func TestDialoguePreviewSendsDraftAndRecording(t *testing.T) {
+	root, s := projectPipeline(t)
+	projectFixture(t, root)
+	py := "#!/bin/sh\nprintf '%s\\n' \"$@\" > argv.txt\ncat > stdin.txt\necho work/meme-preview/dialogue-abc.mp4\n"
+	os.WriteFile(filepath.Join(root, ".venv/bin/python"), []byte(py), 0o755)
+	draft := "start: 1\nend: 3\n---\n0.25 | M: What are you doing...\n"
+	msg, err := s.act(action{Do: "meme-dialogue-preview", Key: testFolder + "/r.mov", Text: draft})
+	argv, _ := os.ReadFile(filepath.Join(root, "argv.txt"))
+	stdin, _ := os.ReadFile(filepath.Join(root, "stdin.txt"))
+	if err != nil || msg != "work/meme-preview/dialogue-abc.mp4" || string(argv) != "-m\nstorypipe\nmeme-dialogue-preview\n"+testFolder+"/r.mov\n" || string(stdin) != draft {
+		t.Fatalf("msg=%q err=%v argv=%q stdin=%q", msg, err, argv, stdin)
+	}
+	os.WriteFile(filepath.Join(root, ".venv/bin/python"), []byte("#!/bin/sh\necho 'F at 2s overlaps the previous line.' >&2\nexit 1\n"), 0o755)
+	if _, err := s.act(action{Do: "meme-dialogue-preview", Key: testFolder + "/r.mov", Text: draft}); err == nil || err.Error() != "F at 2s overlaps the previous line." {
+		t.Fatalf("python error not shown: %v", err)
+	}
+	if _, err := s.act(action{Do: "meme-dialogue-preview", Key: "config.yaml", Text: draft}); err == nil {
+		t.Fatal("previewed a file that is not a recording")
 	}
 }

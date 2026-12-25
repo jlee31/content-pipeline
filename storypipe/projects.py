@@ -112,7 +112,7 @@ def rank_dir(cfg, video):
 
 
 def _legacy_memes(cfg):
-    return cfg.get("memes_dir", cfg.get("root", ROOT) / "content/gta/memes")
+    return cfg.get("memes_dir", cfg.get("root", ROOT) / "content/gta/unsorted")
 
 
 def memes_dir(cfg, video):

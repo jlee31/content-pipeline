@@ -19,14 +19,14 @@ def test_request_new_then_more_notes(tmp_path):
 
 
 def test_parse_result():
-    log = "blah\nNOTE: hash map trick -> insight beat\nRESULT: animations/two-sum/output/TwoSum.mp4 121.4s\n"
-    assert leet.parse_result(log) == {"video": "animations/two-sum/output/TwoSum.mp4", "seconds": 121.4,
+    log = "blah\nNOTE: hash map trick -> insight beat\nRESULT: content/leetcode/two-sum/output/TwoSum.mp4 121.4s\n"
+    assert leet.parse_result(log) == {"video": "content/leetcode/two-sum/output/TwoSum.mp4", "seconds": 121.4,
                                       "notes": ["hash map trick -> insight beat"]}
     assert leet.parse_result("FAILED: render crashed\n")["error"] == "render crashed"
 
 
 def other_video_folder(tmp_path, monkeypatch):
-    """A pretend animations/ dir holding one other video, so the test doesn't rely on local folders."""
+    """A pretend content/leetcode/ dir holding one other video, so the test doesn't rely on local folders."""
     anim = tmp_path / "animations"
     (anim / "carfleet").mkdir(parents=True)
     monkeypatch.setattr(leet, "ANIM", anim)
@@ -37,10 +37,10 @@ def test_agent_is_fenced_in(tmp_path, monkeypatch):
     cmd, _, cli = leet.command({}, "two-sum", revise=False)
     assert cli == "claude"
     denied = cmd[cmd.index("--disallowedTools") + 1:]
-    for path in ("animations/common/**", "animations/GUIDE.md", "storypipe/**", "content/reddit/stories/**", "config.yaml"):
+    for path in ("content/leetcode/common/**", "content/leetcode/GUIDE.md", "storypipe/**", "content/reddit/stories/**", "config.yaml"):
         assert f"Edit({path})" in denied
-    assert "Edit(animations/carfleet/**)" in denied  # other videos are off limits
-    assert "Edit(animations/two-sum/**)" not in denied
+    assert "Edit(content/leetcode/carfleet/**)" in denied  # other videos are off limits
+    assert "Edit(content/leetcode/two-sum/**)" not in denied
     assert not any("storypipe upload" in a or "storypipe posted" in a for a in leet.ALLOWED)
 
 
@@ -51,7 +51,7 @@ def test_run_writes_result_and_clears_marker(tmp_path, monkeypatch):
 
     def fake_run(cmd, cwd, stdout, **kw):
         seen["building"] = (tmp_path / "two-sum" / ".building").exists()
-        stdout.write("RESULT: animations/two-sum/output/TwoSum.mp4 100s\n")
+        stdout.write("RESULT: content/leetcode/two-sum/output/TwoSum.mp4 100s\n")
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(leet.subprocess, "run", fake_run)
@@ -103,6 +103,6 @@ def test_codex_leet_command_gets_the_fences_as_prompt_text(tmp_path, monkeypatch
     other_video_folder(tmp_path, monkeypatch)
     cmd, _, cli = leet.command({"agents": {"provider": "codex"}}, "two-sum", revise=False)
     assert cli == "codex" and cmd[:2] == ["codex", "exec"]
-    for path in ("animations/common/**", "storypipe/**", "animations/carfleet/**"):
+    for path in ("content/leetcode/common/**", "storypipe/**", "content/leetcode/carfleet/**"):
         assert f"Do not create or modify: {path}" in cmd[-1]
-    assert "Do not create or modify: animations/two-sum/**" not in cmd[-1]
+    assert "Do not create or modify: content/leetcode/two-sum/**" not in cmd[-1]

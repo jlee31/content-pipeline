@@ -75,7 +75,7 @@ The default is `legacy` pending the blind review. Scout checks each payoff befor
 For renders it inspects a close-up, checks cut timing and motion, and picks playback, layout, audio and effects.
 It writes five caption options and judges them using the visible events. A close runner-up gets its own meme.
 Use `usage --days 7` for calls, uncached input, cached input, output tokens and reported cost per task.
-Reaction images for memes live in `content/gta/memes/reactions/`.
+Reaction images for memes live in `assets/reactions/`.
 
 
 GTA 6 is console-only, so record through a capture card in OBS:
@@ -93,7 +93,7 @@ Then:
 
 ```sh
 .venv/bin/python -m storypipe scan content/gta/recordings     # moments + dead seconds per recording, frame sheets in work/scan/
-.venv/bin/python -m storypipe memes                # render every content/gta/memes/*.md not in output/review/ yet
+.venv/bin/python -m storypipe memes                # render every project meme (content/gta/projects/*/memes/*.md) not in output/review/ yet
 .venv/bin/python -m storypipe cuts content/gta/recordings     # raw 15s clip of every moment -> output/cuts/, to edit in Palmier
 ```
 
@@ -106,8 +106,27 @@ After uploading, mark videos posted instead of deleting them, or `batch`/`memes`
 Story scripts use the GTA footage with `bg: gta6` in their header (pools are in `config.yaml` under `footage`).
 Scanned recordings also stop story backgrounds from landing on pause menus or loading screens.
 
-Memes: `content/gta/memes/<name>.md` names a clip, in/out times, a top caption, and optional punchline text
+Memes: `content/gta/projects/<slug>/memes/<name>.md` names a clip, in/out times, a top caption, and optional punchline text
 (format in `AGENTS.md`). Output goes to `output/review/` like stories: `.mp4`, `.jpg`, `.txt`.
+
+### Two-player dialogue
+
+In Storydesk, open a clip to edit and use **AI dialogue** beside the player. Choose M (Michael)
+or F (Heart). Start typing during playback to capture the time, then press Enter to add the
+line and switch speakers. **Use playhead** resets the time. Edit the seconds, voice or text
+directly in each row. **Preview dialogue** plays the voices and colored subtitles with the
+gameplay for clips up to 90 seconds. **Save draft** keeps the script. Rendering mixes the voices
+over the other audio, lowering it during speech.
+
+The same lines can go below `---` in a meme draft. Times are output seconds after applying speed.
+
+```text
+0.25 | M: What are you doing...
+2.00 | F: I'm trying
+```
+
+Each line takes up to 120 characters. If speech overlaps or runs past the end, adjust its time
+or shorten the text. Kokoro uses the male and female voice aliases in `config.yaml`.
 
 ## Trending hashtags
 
@@ -140,11 +159,11 @@ Click sounds: a bundled arcade button (`desk/ui/sfx/`) when a job starts, small 
 ## LeetCode explainer videos
 
 ```sh
-uv venv animations/.venv --python 3.11 && uv pip install --python animations/.venv/bin/python -r animations/requirements.txt
+uv venv content/leetcode/.venv --python 3.11 && uv pip install --python content/leetcode/.venv/bin/python -r content/leetcode/requirements.txt
 .venv/bin/python -m storypipe leet "853. Car Fleet" --notes "mention the monotonic stack"
 ```
 
-A headless agent writes a narrated ManimGL video in `animations/<slug>/` (rules in `animations/GUIDE.md`) and stages
+A headless agent writes a narrated ManimGL video in `content/leetcode/<slug>/` (rules in `content/leetcode/GUIDE.md`) and stages
 it as `output/review/leet-<slug>.*`; `upload leet-<slug>` posts it as a normal YouTube video + TikTok.
 
 ## Tests
@@ -226,7 +245,7 @@ The Data API provides views, likes, comments, visibility and duration on existin
    `secrets/youtube_client_secret.json`.
 4. Three accounts share this one client: `stories`, `gta` (memes), `lc` (`leet-*`). Log each in once, picking the
    right Google account/channel each time (add all three as test users):
-   `.venv/bin/python -m storypipe youtube-auth stories` (then `gta`, `lc`). Tokens: `work/youtube_token_<account>.json`.
+   `.venv/bin/python -m storypipe youtube-auth stories` (then `gta`, `lc`). Tokens: `secrets/youtube_token_<account>.json`.
 
 Google forces videos from unverified API apps to **private**. Until you submit the app for verification, uploads
 land private with full title/description/tags, and you flip them to public in YouTube Studio (or use `--at` to
@@ -241,7 +260,7 @@ schedule). Quota is 10,000 units/day; an upload costs ~1,600, so about 6 a day.
    TIKTOK_REDIRECT_URI=https://your-site.example/tiktok
    ```
 3. `.venv/bin/python -m storypipe tiktok-auth` → log in, approve, paste the URL you land on. Token cached in
-   `work/tiktok_token.json` (refreshes itself).
+   `secrets/tiktok_token.json` (refreshes itself).
 4. Optional, for automatic stats: add the `video.list` scope to the same app (app page → **Scopes** → **Add
    Scopes**). In a [sandbox](https://developers.tiktok.com/docs/en/add-a-sandbox), click **Apply changes** and check
    that your account is under **Target users**; no app review is needed. A live app needs a revision and TikTok's
