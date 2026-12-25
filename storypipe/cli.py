@@ -10,7 +10,7 @@
   scan [file|folder] [--force]               -> find good moments + dead seconds in recordings
   find <recording> --notes "..." [--force]   -> find stretches that match a description
   peek <file> <start> <end>                  -> frame sheet of one stretch (to fine-tune a clip)
-  sound <url> <start> <end> [--name x] [--drop T] -> save a YouTube sound with a beat marker
+  sound <url|file> <start> <end> [--name x] [--drop T] -> save a YouTube or local sound with a beat marker
   meme <project>/memes/<name>.md                       -> render one captioned clip
   memes [project-slug]                       -> render unrendered memes across all projects and legacy drafts, or one project's
   automemes <recording> [--flags] [--min-score N]
@@ -163,7 +163,7 @@ def main(argv=None):
         from storypipe import sound
 
         if not args.source or len(args.times) != 2:
-            p.error("sound <url> <start> <end> [--name x] [--drop T] [--force]")
+            p.error("sound <url|file> <start> <end> [--name x] [--drop T] [--force]")
         try:
             start, end = map(meme.seconds, args.times)
         except ValueError:
