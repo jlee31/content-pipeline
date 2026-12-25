@@ -310,6 +310,8 @@ function storyCard(s) {
         ${s.words ? `<span class="chip">${s.words}w</span>` : ""}
         ${len && !s.rendered ? `<span class="chip ${inRange ? "ok" : "bad"}">${len}</span>` : ""}
         ${s.rendered && !inRange ? `<span class="chip bad">${len} off-target</span>` : ""}
+        ${s.details_missing ? `<span class="chip warn">details missing</span>` : ""}
+        ${(s.missing_platforms || []).length && s.status !== "posted" ? `<span class="chip warn">need ${(s.missing_platforms || []).join("/")}</span>` : ""}
         ${probs.length && s.status !== "posted" ? `<span class="chip ${bad ? "bad" : "warn"}">${bad ? "✗" : "!"} ${probs.length}</span>` : ""}
         <span class="status" style="--sc:${STATUS_C[s.status]}">${s.status}</span>
       </div>
@@ -470,6 +472,8 @@ function memeCard(m) {
         ${m.status === "rendered" ? `<button class="btn tiny" data-open="meme" data-key="${esc(m.id)}" data-edit-clip>Edit clip</button>` : ""}
         ${m.beats.length ? `<span class="chip">${m.beats.length} beat${m.beats.length > 1 ? "s" : ""}</span>` : ""}
         ${m.score != null ? `<span class="chip">Rubric ${m.score}</span>` : ""}
+        ${m.details_missing ? `<span class="chip warn">details missing</span>` : ""}
+        ${(m.missing_platforms || []).length && m.status !== "posted" ? `<span class="chip warn">need ${(m.missing_platforms || []).join("/")}</span>` : ""}
         <span class="status" style="--sc:${STATUS_C[m.status]}">${m.status}</span>
       </div>
     </div>
@@ -648,6 +652,7 @@ function storyPanel(key) {
       <div>
         <div class="block">${media}</div>
         <div class="block"><div class="sec">ACTIONS</div><div class="actions" id="ov-actions"></div></div>
+        ${s.status === "rendered" || s.status === "stale" ? handPostForm(s) : ""}
         ${s.script ? `<div class="block"><div class="sec">${s.video ? "CHANGE IT · THE AGENT REWRITES, RE-RENDERS, PUTS IT BACK IN REVIEW" : "REVISE WITH THE AGENT"}</div>
           <div class="row"><textarea id="rv" rows="2" placeholder="${s.video ? "e.g. the ending drags, cut the last two paragraphs" : "e.g. punchier hook, cut the gym backstory"}"></textarea><button class="btn primary" data-revise>${s.video ? "✎ REVISE + RE-RENDER" : "✎ REVISE"}</button></div></div>` : ""}
         <div class="block" id="ov-log"></div>
@@ -1069,6 +1074,7 @@ function memePanel(id) {
             <div id="meme-ruler" class="timeline"><div id="meme-cues"></div><b id="meme-playhead" class="playhead"></b></div>
           </div>` : ""}</div>
         <div class="block"><div class="sec">ACTIONS</div><div class="actions" id="ov-actions"></div></div>
+        ${m.status === "rendered" ? handPostForm(m) : ""}
         <div class="block" id="ov-log"></div>
       </div>
       <div>
@@ -1117,6 +1123,48 @@ function postButtons(action, live) {
   ).join("");
 }
 
+function trackingLine(item) {
+  const recorded = item.recorded || [];
+  const missing = item.missing_platforms || [];
+  const bits = [];
+  if (recorded.length) bits.push("logged " + recorded.join(", "));
+  if (missing.length) bits.push("missing " + missing.join(", "));
+  if (item.details_missing) bits.push("details missing");
+  return bits.join(" · ");
+}
+
+function handPostForm(item) {
+  const d = new Date();  // datetime-local holds local time, so shift before formatting
+  const now = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const line = trackingLine(item);
+  return `<div class="block hand-post">
+    <div class="sec">LOG HAND POST</div>
+    ${line ? `<p class="hint">${esc(line)}</p>` : `<p class="hint">Record platform, URL or remote id, public time, and who posted. Review files stay until every intended platform is logged.</p>`}
+    <div class="hand-grid">
+      <label>Platform
+        <select id="hp-platform">
+          <option value="youtube">YouTube</option>
+          <option value="tiktok">TikTok</option>
+          <option value="instagram">Instagram</option>
+        </select>
+      </label>
+      <label>Public URL
+        <input id="hp-url" type="url" placeholder="https://…" autocomplete="off">
+      </label>
+      <label>Remote id
+        <input id="hp-remote" placeholder="optional if URL is set" autocomplete="off">
+      </label>
+      <label>Public time
+        <input id="hp-at" type="datetime-local" value="${now}">
+      </label>
+      <label>Who posted
+        <input id="hp-by" placeholder="your name" autocomplete="off">
+      </label>
+    </div>
+    <button class="btn primary" data-hand-post>SAVE HAND POST</button>
+  </div>`;
+}
+
 function armBtn(id, label, cls = "") {
   const armed = S.armed === id;
   return `<button class="btn ${cls}${armed ? " armed" : ""}" data-arm="${esc(id)}">${armed ? "● CLICK AGAIN TO CONFIRM" : label}</button>`;
@@ -1130,7 +1178,7 @@ function renderOverlayLive() {
   const playing = $("#overlay video");
   // don't yank a playing video: rebuild on a later poll, but still refresh the actions, status and log below
   if (sig !== S.open.sig && !(playing && !playing.paused)) { // e.g. a draft wrote the script, or a render finished: rebuild, keep typed text
-    const typed = [...$("#overlay").querySelectorAll("textarea, #fnote, #findq, #clip-floor")].map((t) => [t.id, t.value, t === document.activeElement, t.defaultValue]);
+    const typed = [...$("#overlay").querySelectorAll("textarea, #fnote, #findq, #clip-floor, #hp-platform, #hp-url, #hp-remote, #hp-at, #hp-by")].map((t) => [t.id, t.value, t === document.activeElement, t.defaultValue]);
     const vid = playing;
     S.open.sig = sig;
     const at = vid ? [vid.currentTime, vid.getAttribute("src")] : null;
@@ -1162,7 +1210,7 @@ function renderOverlayLive() {
       (s.status === "stale" || s.status === "scripted") && `<button class="btn ${s.status === "stale" ? "primary" : ""}" data-do="rerender" ${live ? "disabled" : ""} title="render the script as it is now and put it in review">↻ ${s.status === "stale" ? "RE-RENDER EDITS" : "RENDER"}</button>`,
       s.video && `<button class="btn" data-reveal="${esc(s.video)}">⌕ REVEAL</button>`,
       (s.status === "rendered" || s.status === "stale") && postButtons("upload", live),
-      (s.status === "rendered" || s.status === "stale") && armBtn("posted", "✓ MARK POSTED", "danger"),
+      (s.status === "rendered" || s.status === "stale") && armBtn("posted", "✓ MARK POSTED · DETAILS MISSING", "danger"),
     ];
   } else if (type === "footage") {
     const f = S.data.footage.find((x) => x.file === key);
@@ -1190,7 +1238,7 @@ function renderOverlayLive() {
     actions = [
       m.status !== "posted" && `<button class="btn ${m.status === "new" || m.status === "stale" ? "primary" : ""}" data-do="meme-render" ${live ? "disabled" : ""}>▶ ${m.status === "rendered" ? "RE-RENDER" : "MOVE TO REVIEW"}</button>`,
       m.status === "rendered" && postButtons("meme-upload", live),
-      m.status === "rendered" && armBtn("meme-posted", "✓ MARK POSTED", "danger"),
+      m.status === "rendered" && armBtn("meme-posted", "✓ MARK POSTED · DETAILS MISSING", "danger"),
       (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="palmier">PALMIER PRO</button>`,
       (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="open-capcut">CAPCUT</button>`,
       `<button class="btn" data-do="meme-edit">✎ EDIT FILE</button>`,
@@ -1545,7 +1593,7 @@ document.addEventListener("click", async (e) => {
     const count = (S.data.stories || []).filter((x) => ["rendered", "stale"].includes(x.status)).length +
       (S.data.memes || []).filter((x) => x.status === "rendered").length;
     if (!count) return toast("No videos in review");
-    if (!window.confirm(`Mark all ${count} videos in review as posted and remove their review files?`)) return;
+    if (!window.confirm(`Flag all ${count} videos in review as posted with details missing? Review files stay until every intended platform is logged.`)) return;
     return void act({ do: "posted-all" });
   }
   if (t.dataset.reveal) return act({ do: "reveal", key: t.dataset.reveal });
@@ -1558,6 +1606,18 @@ document.addEventListener("click", async (e) => {
     if (draft.value !== saved && !await act({ do: "meme-save", key, text: draft.value })) return;
   }
   if (t.dataset.platform) return act({ do: t.dataset.do, key, platform: t.dataset.platform });
+  if (t.hasAttribute("data-hand-post")) {
+    const platform = $("#hp-platform")?.value;
+    const url = $("#hp-url")?.value.trim();
+    const remote = $("#hp-remote")?.value.trim();
+    const atLocal = $("#hp-at")?.value;
+    const by = $("#hp-by")?.value.trim();
+    if (!platform) return toast("Pick a platform", true);
+    if (!url && !remote) return toast("Enter a public URL or remote id", true);
+    const at = atLocal ? new Date(atLocal).toISOString() : "";
+    const meme = S.open?.type === "meme";
+    return act({ do: meme ? "meme-hand-post" : "hand-post", key, platform, url, remote_id: remote, at, by });
+  }
   if (t.dataset.do === "automemes") {
     const raw = $("#clip-floor")?.value ?? S.clipFloor;
     const minScore = Number(raw);

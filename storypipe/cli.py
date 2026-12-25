@@ -22,11 +22,21 @@
   drives [file|folder] [len] [n]             -> n steady driving clips of len seconds (default 60, 12) -> project cuts/drives/ or legacy output/cuts/<stem>/drives/
   palmier <file> <start> <end> [--look punchy|natural|warm|crisp|none] [--name x]
                                              -> grade + sharpen that stretch in Palmier Pro (must be open), 4K export to output/cuts/palmier/
-  posted <id ...> | posted all               -> mark uploaded: delete from output/review/, never re-render
+  posted <id ...> | posted all               -> flag as posted with details missing; keep review files
+  posted <id> --platform yt|tt|ig --url URL [--remote-id ID] [--at ISO] [--by NAME]
+                                             -> log a hand post; review files leave only after every intended platform
+  posted-check                               -> report mismatches among uploads, published.json, and posted.txt
+  snapshots backfill [--dry-run]             -> one-time publish snapshots for already-posted items
+  snapshots export [--csv PATH]              -> export publish_snapshots_v (default work/publish_snapshots.csv)
+  provenance <id> <legacy|scout|hand>        -> record how a meme draft was created (first write wins)
   schedule                                   -> give every rendered story a spaced YouTube publishAt slot,
                                                 capped at publish.daily_cap/day; TikTok stays manual
   status                                     -> counts per status + the queue, with file state warnings
-  stats [--json] | stats pull | stats link [--dry-run] -> YouTube snapshots, retention and hand-posted links
+  stats [--json] | stats pull [--platform youtube|instagram|tiktok] [--if-due] | stats due [--json]
+  stats schedule [status|off]                -> pull due stats every hour in the background (macOS)
+  stats enter --item ID --platform instagram|tiktok|youtube --views N ...
+  stats import <csv> | stats link [--dry-run] [--platform ...] [--item ID --remote ID]
+
   winners                                    -> rank recent GTA-clip Shorts against each account's median;
                                                 write assets/trending/briefs/<date>.md
   leet "<question>" [--notes "..."]          -> narrated LeetCode animation in animations/<slug>/ (headless agent)
@@ -43,7 +53,8 @@ import time
 from pathlib import Path
 
 from storypipe import background, captions, card, clean, config, ingest, meme, render, scan, voice
-from storypipe import projects, agent, db, fetch, grade, leet, llm, palmier, publish, schedule, stats, winners
+from storypipe import (projects, agent, db, fetch, grade, handpost, leet, llm, palmier, publish, schedule, snapshots, stats,
+                       stats_schedule, winners)
 
 STAGES = {
     "script": clean.run,
@@ -64,10 +75,18 @@ def resolve(cfg, source, text):
     return source
 
 
+def platform_name(raw):
+    name = {"yt": "youtube", "tt": "tiktok", "ig": "instagram"}.get(raw.strip().lower(), raw.strip().lower())
+    if name not in handpost.PLATFORMS:
+        raise argparse.ArgumentTypeError(f"unknown platform '{raw}' (youtube|tiktok|instagram)")
+    return name
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", choices=["project", "add", "make", "batch", *STAGES, "scan", "find", "peek", "sound", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
+                                       "posted-check", "snapshots", "provenance",
                                        "fetch", "auto", "automemes", "finish-memes", "meme-revise", "meme-caption-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "winners", "usage", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
@@ -75,12 +94,19 @@ def main(argv=None):
     p.add_argument("--force", action="store_true", help="scan: rescan files already scanned | youtube-auth: sign in again even if logged in")
     p.add_argument("--yt", action="store_true", help="upload: YouTube only")
     p.add_argument("--keep-review-until-both", action="store_true", help="upload: keep the review files until every platform succeeds")
+    p.add_argument("--stats", action="store_true", help="tiktok-auth: also ask for video stats (the app needs video.list)")
     p.add_argument("--tt", action="store_true", help="upload: TikTok only")
     p.add_argument("--ig", action="store_true", help="upload: Instagram (public, not in the default; must be asked for)")
     p.add_argument("--notes", help="leet or meme-revise: instructions for the agent")
     p.add_argument("--draft", help="meme-revise: current draft text, including unsaved edits")
     p.add_argument("--stage", action="store_true", help="leet: just stage an existing render for upload")
-    p.add_argument("--at", help="upload: YouTube scheduled publish time, ISO 8601 UTC (e.g. 2026-11-20T18:00:00Z)")
+    p.add_argument("--at", help="upload/posted: ISO 8601 UTC time (YouTube publishAt, or hand-post public time)")
+    p.add_argument("--platform", action="append", dest="platforms", type=platform_name,
+                   help="posted/stats: the platform (youtube|tiktok|instagram, or yt|tt|ig)")
+    p.add_argument("--url", help="posted / stats link: public URL")
+    p.add_argument("--remote-id", dest="remote_id", help="posted: remote video id when the URL is not handy")
+    p.add_argument("--by", help="posted: who hand-posted the video")
+    p.add_argument("--csv", help="snapshots export: output CSV path (default work/publish_snapshots.csv)")
     p.add_argument("--mode", choices=["legacy", "scout"], help="automemes: override the editing mode")
     p.add_argument("--drafts-only", action="store_true", help="automemes: save editable clip drafts")
     p.add_argument("--min-score", type=int, help="automemes: draft saved moments at or above this rubric score (0-100; default memes.min_score)")
@@ -92,7 +118,20 @@ def main(argv=None):
     p.add_argument("--seconds", type=float, help="grade: only the first N seconds of each clip")
     p.add_argument("--llm", help="auto/automemes/leet: claude | codex | openrouter | <provider>:<model> (default: config.yaml agents:)")
     p.add_argument("--json", action="store_true", help="stats: print the report as JSON")
-    p.add_argument("--dry-run", action="store_true", help="stats link: preview matches")
+    p.add_argument("--dry-run", action="store_true", help="stats link / snapshots backfill: preview only")
+    p.add_argument("--if-due", action="store_true", help="stats pull: only platforms with a new snapshot due or an old pull")
+    p.add_argument("--item", help="stats enter/link: pipeline item id")
+    p.add_argument("--remote", help="stats link: platform video or media id")
+    p.add_argument("--public-at", help="stats enter/link: ISO 8601 time the video became public")
+    p.add_argument("--views", type=float, help="stats enter: views")
+    p.add_argument("--likes", type=float, help="stats enter: likes")
+    p.add_argument("--comments", type=float, help="stats enter: comments")
+    p.add_argument("--shares", type=float, help="stats enter: shares")
+    p.add_argument("--saves", type=float, help="stats enter: saves")
+    p.add_argument("--reach", type=float, help="stats enter: reach")
+    p.add_argument("--avg-view-seconds", type=float, help="stats enter: average watch seconds")
+    p.add_argument("--avg-view-pct", type=float, help="stats enter: average percent viewed")
+    p.add_argument("--privacy", help="stats enter: public or private")
     p.add_argument("--days", type=float, default=7, help="usage: lookback in days")
     args = p.parse_args(argv)
     cfg = config.load()
@@ -141,7 +180,8 @@ def main(argv=None):
     # Storydesk calls these helpers for configuration, previews and account checks.
     if args.command not in ("llm", "llm-env", "flag-window", "meme-caption-preview",
                             "youtube-auth", "youtube-status", "tiktok-auth",
-                            "instagram-status", "schedule", "stats", "winners"):
+                            "instagram-status", "schedule", "stats", "winners", "posted-check",
+                            "snapshots", "provenance"):
         db.check_files(cfg)
     if args.command == "flag-window":
         from storypipe import flag_window
@@ -153,24 +193,64 @@ def main(argv=None):
     if args.command == "status":
         return print(db.report(cfg))
     if args.command == "stats":
-        if args.source not in (None, "pull", "link") or args.times:
-            p.error("stats [--json] | stats pull | stats link [--dry-run]")
+        if args.source not in (None, "pull", "link", "due", "enter", "import", "schedule"):
+            p.error("stats [--json] | stats pull | stats schedule | stats due | stats enter | stats import <csv> | stats link")
+        if len(args.platforms or []) > 1:
+            p.error("stats takes one --platform")
+        platform = args.platforms[0] if args.platforms else None
         if args.source == "pull":
-            if not stats.pull(cfg):
+            if args.times:
+                p.error("stats pull [--platform youtube|instagram|tiktok] [--if-due]")
+            if not stats.pull(cfg, platform=platform, if_due=args.if_due):
                 raise SystemExit(1)
             return
-        if args.source == "link":
-            stats.link(cfg, args.dry_run)
+        if args.source == "schedule":
+            if len(args.times) > 1:
+                p.error("stats schedule [status|off]")
+            return stats_schedule.run(args.times[0] if args.times else None)
+        if args.source == "due":
+            rows = stats.due(cfg)
+            if args.json:
+                return print(json.dumps(rows))
+            if not rows:
+                print("No snapshots are due.")
+                return
+            print(f"{'ID':<42} {'PLATFORM':<10} {'SNAP':<5} {'AGE H':>7} {'STATE'}")
+            for row in rows:
+                state = "overdue" if row["overdue"] else "due"
+                age = "—" if row["age_hours"] is None else f"{row['age_hours']:.1f}"
+                print(f"{row['item_id']:<42} {row['platform']:<10} {row['snapshot']:<5} {age:>7} {state}")
             return
+        if args.source == "enter":
+            if not args.item or not platform:
+                p.error("stats enter --item ID --platform youtube|instagram|tiktok [--views N ...]")
+            stats.record_manual(cfg, args.item, platform, {
+                "views": args.views, "likes": args.likes, "comments": args.comments, "shares": args.shares,
+                "saves": args.saves, "reach": args.reach, "avg_view_seconds": args.avg_view_seconds,
+                "avg_view_pct": args.avg_view_pct, "privacy": args.privacy,
+            }, public_at=args.public_at)
+            return
+        if args.source == "import":
+            if len(args.times) != 1:
+                p.error("stats import <csv>")
+            stats.import_csv(cfg, Path(args.times[0]))
+            return
+        if args.source == "link":
+            stats.link(cfg, args.dry_run, platform, args.item, args.remote, args.url, args.public_at)
+            return
+        if args.times:
+            p.error("stats [--json] | stats pull | stats schedule | stats due | stats enter | stats import <csv> | stats link")
         report = stats.report(cfg)
         if args.json:
             return print(json.dumps(report))
-        print(f"{'ID':<42} {'PRIVACY':<9} {'AGE':>4} {'LEN':>5} {'VIEWS':>8} {'ENGAGED':>8} {'AVG %':>6} {'LIKES':>6} {'COMMENTS':>8}")
+        print(f"{'ID':<32} {'PLAT':<9} {'PRIVACY':<9} {'AGE':>4} {'VIEWS':>8} {'24H':>7} {'72H':>7} {'7D':>7} {'LIKES':>6}")
         for row in report["rows"]:
-            values = [row.get(key) for key in ("age_days", "duration_s", "views", "engaged_views", "avg_view_pct", "likes", "comments")]
+            values = [row.get(key) for key in ("age_days", "views", "views_24h", "views_72h", "views_7d", "likes")]
             values = ["—" if v is None else f"{v:g}" for v in values]
-            print(f"{row['item_id']:<42} {row.get('privacy') or '—':<9} " + " ".join(
-                f"{value:>{width}}" for value, width in zip(values, (4, 5, 8, 8, 6, 6, 8))))
+            print(f"{row['item_id']:<32} {row.get('platform') or '—':<9} {row.get('privacy') or '—':<9} " + " ".join(
+                f"{value:>{width}}" for value, width in zip(values, (4, 8, 7, 7, 7, 6))))
+        if report["due"]:
+            print(f"{len(report['due'])} snapshots due. Run `stats due` for the list.")
         return
     if args.command == "batch":
         return batch(cfg)
@@ -229,7 +309,7 @@ def main(argv=None):
             return print("schedule: nothing rendered and waiting")
         return print("\n".join(f"  scheduled  {i}  {at}" for i, at in scheduled))
     if args.command == "tiktok-auth":
-        return publish.tiktok_auth(cfg)
+        return publish.tiktok_auth(cfg, stats=args.stats)
     if args.command == "instagram-status":  # for storydesk: {status, message}
         return print(json.dumps(publish.instagram_account_status(cfg)))
     if args.command == "scan":
@@ -251,14 +331,54 @@ def main(argv=None):
         return grade.run(cfg, args.source, args.look.split(",") if args.look else None, args.seconds)
     if args.command == "drives":
         return scan.drives(cfg, args.source, *(int(x) for x in args.times[:2]))
+    if args.command == "posted-check":
+        return print(handpost.format_check(handpost.check(cfg)))
+    if args.command == "snapshots":
+        if args.source == "backfill":
+            result = snapshots.backfill(cfg, dry_run=args.dry_run)
+            planned = result["planned"]
+            if args.dry_run:
+                print(f"snapshots backfill: would write {len(planned)} row(s)")
+            else:
+                print(f"snapshots backfill: wrote {len(result['written'])} of {len(planned)} planned")
+            for item_id, platform in planned:
+                print(f"  {item_id}  {platform}")
+            return
+        if args.source == "export":
+            dest = Path(args.csv) if args.csv else cfg["work_dir"] / "publish_snapshots.csv"
+            n = snapshots.export_csv(cfg, dest)
+            return print(f"snapshots export: {n} row(s) -> {dest}")
+        p.error("snapshots backfill [--dry-run] | snapshots export [--csv PATH]")
+    if args.command == "provenance":
+        if not args.source or not args.times:
+            p.error("provenance <id> <legacy|scout|hand>")
+        mode = args.times[0]
+        if mode not in snapshots.MODES:
+            p.error(f"provenance mode must be one of {', '.join(snapshots.MODES)}")
+        provider = model = None
+        if mode in ("legacy", "scout"):
+            provider, model = llm.choice(cfg, "automemes", args.llm)
+        row = snapshots.set_provenance(cfg, args.source, mode, provider=provider, model=model)
+        return print(f"provenance: {args.source} -> {row['mode']}"
+                     + (f" ({row['provider']}/{row['model']})" if row.get("provider") else ""))
     if args.command == "posted":
         ids = [args.source, *args.times] if args.source else []
         if ids == ["all"]:
             ids = sorted(f.stem for f in cfg["review_dir"].glob("*.mp4"))
         if not ids:
             p.error("posted <id ...> | posted all")
-        new = config.mark_posted(cfg, ids)
-        return print(f"posted: {len(new)} marked, output/review/ cleared for {', '.join(ids)}")
+        if args.platforms or args.url or args.remote_id:
+            if len(ids) != 1:
+                p.error("hand-post logs one id at a time: posted <id> --platform ... --url ...")
+            if len(args.platforms or []) != 1:
+                p.error("hand-post needs exactly one --platform youtube|tiktok|instagram (each platform has its own URL)")
+            result = handpost.record(cfg, ids[0], args.platforms[0], url=args.url or "",
+                                     remote_id=args.remote_id or "", at=args.at, by=args.by)
+            missing = handpost.missing_platforms(cfg, ids[0])
+            extra = f"; still missing {', '.join(missing)}" if missing else "; review files cleared"
+            return print(f"posted: {ids[0]} {args.platforms[0]} {result.get('id')} {result.get('url')}{extra}")
+        flagged = handpost.flag_missing(cfg, ids)
+        return print(f"posted: {len(flagged)} marked details missing, review files kept for {', '.join(ids)}")
     if args.command == "palmier":
         if not args.source or len(args.times) != 2:
             p.error("palmier <file> <start> <end> [--look punchy] [--name x]")

@@ -240,8 +240,11 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
   on every caption-less draft (or only that recording's). It does not render. Run `memes` after to move them to review.
 - `cuts [file|folder]`: raw 16:9 clip (30s initially, source quality) of every scanned moment -> `content/gta/projects/<slug>/cuts/` (legacy `output/cuts/<stem>/`),
   for the user to edit in Palmier Pro
-- `posted <id ...>` | `posted all`: user uploaded these: deletes their `output/review/` files and adds the ids to
-  `posted.txt` so `batch`/`memes` never re-render them. Tell the user to use this instead of deleting review files.
+- `posted <id ...>` | `posted all`: flag these as posted with details missing. Review files stay, and the ids are
+  not added to `posted.txt` yet. Log each hand post with
+  `posted <id> --platform youtube|tiktok|instagram --url URL` (or `--remote-id`), optional `--at` and `--by`.
+  Review files leave and the id is added to `posted.txt` only after every `publish.intended` platform is recorded.
+  `posted-check` reports mismatches among SQLite uploads, `work/published.json`, and `posted.txt`.
 - `schedule`: gives every `rendered` story (fetch-scored stories already filtered by `auto.min_score`) a
   spaced YouTube `publishAt` slot, capped at `publish.daily_cap`/day (default 10, window `publish.window`).
   Safe to re-run; never exceeds the cap or double-books a slot. Only YouTube has API scheduling; TikTok and
@@ -254,6 +257,9 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
   One-time setup per platform in README. Instagram needs `cloudflared` (`brew install cloudflared`) — it serves
   the mp4 over a temporary Cloudflare tunnel because Instagram pulls the video from a public URL. TikTok's
   `mode: direct` posts to the account at `publish.tiktok.privacy` (unaudited apps only allow `SELF_ONLY`).
+- `stats schedule [status|off]`: launchd job (macOS) that runs `stats pull --if-due` hourly, so 24h/72h/7d snapshots
+  are on time with Storydesk closed. `--if-due` skips platforms with nothing new to record; tries are kept in
+  `work/stats-pull.json`. One job per Mac: installing from another checkout replaces it
 - Tests: `.venv/bin/python -m pytest -q tests`
 
 ## Layout

@@ -1,8 +1,9 @@
+import sqlite3
 import sys
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-from storypipe import cli, config, db, publication, publish, stats
+from storypipe import cli, config, db, handpost, publication, publish, snapshots, stats
 
 
 def setup(tmp_path):
@@ -60,10 +61,14 @@ def test_pull_and_report_shorts_snapshots(tmp_path, monkeypatch):
     assert row["content_type"] == "SHORTS" and row["avg_view_pct"] == 75
     assert abs(row["kept_3s"] - 1) < 1e-6 and len(row["retention"]) == 2
     assert (row["hook"], row["words"], row["voice"], row["age_days"]) == ("The hook", 5, "am_michael", 5)
+    assert row["platform"] == "youtube" and row["views_24h"] == 100 and row["views_72h"] == 100
+    assert row["views_7d"] is None
     assert by_id["50"]["privacy"] == "gone"
     assert data["groups"]["kind"][0]["n"] == 1
     with db.connect(cfg) as con:
-        assert con.execute("SELECT COUNT(*) FROM stats").fetchone()[0] == 51
+        assert con.execute("SELECT COUNT(*) FROM stats WHERE snapshot='latest'").fetchone()[0] == 51
+        buckets = {r[0] for r in con.execute("SELECT snapshot FROM stats WHERE item_id='reddit'")}
+        assert buckets == {"latest", "24h", "72h"}
 
 
 def test_link_matches_unique_titles_only_and_dry_run_leaves_no_link(tmp_path, monkeypatch):
@@ -145,7 +150,8 @@ def test_analytics_access_error_and_empty_data_keep_counts_and_null_retention(tm
     fail_retention = True
     assert stats.pull(cfg)
     assert playback == ["video==forbidden,fresh"] * 2
-    forbidden, fresh = stats.report(cfg)["rows"]
+    by_id = {row["item_id"]: row for row in stats.report(cfg)["rows"]}
+    forbidden, fresh = by_id["forbidden"], by_id["fresh"]
     assert forbidden["analytics_status"] == "HTTP 403"
     assert fresh["analytics_status"] == "pending"
     for row in (forbidden, fresh):
@@ -208,3 +214,313 @@ def test_link_rechecks_upload_log_after_matching(tmp_path, monkeypatch):
 
     assert stats.link(cfg) == {}
     assert list(publication.read(cfg)) == ["other"]
+
+
+def test_youtube_pull_failure_prints_real_error(tmp_path, monkeypatch, capsys):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "youtube", {"id": "yt1"})
+
+    def boom(*_a, **_k):
+        raise RuntimeError("quota exceeded for videos.list")
+
+    monkeypatch.setattr(publish, "youtube_client", boom)
+    assert stats.pull(cfg) is False
+    assert "quota exceeded for videos.list" in capsys.readouterr().out
+
+
+def test_instagram_and_tiktok_posts_appear_in_report(tmp_path):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "instagram", {"id": "ig1", "at": "2026-12-20T10:00:00+00:00"})
+    db.record_upload(cfg, "clip", "tiktok", {"publish_id": "v_pub_1", "privacy": "SELF_ONLY",
+                                            "at": "2026-12-20T10:00:00+00:00"})
+    rows = {(row["item_id"], row["platform"]): row for row in stats.report(cfg)["rows"]}
+    assert ("clip", "instagram") in rows and ("clip", "tiktok") in rows
+    assert rows[("clip", "instagram")]["remote_id"] == "ig1"
+    assert rows[("clip", "tiktok")]["remote_id"] == "v_pub_1"
+
+
+def test_missing_instagram_credentials_do_not_invent_numbers(tmp_path, capsys):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "instagram", {"id": "ig1", "at": "2026-12-20T10:00:00+00:00"})
+    stats.pull(cfg, platform="instagram")
+    assert "IG_USER_ID" in capsys.readouterr().out
+    with db.connect(cfg) as con:
+        assert con.execute("SELECT COUNT(*) FROM stats").fetchone()[0] == 0
+
+
+def test_manual_and_csv_entry_write_platform_rows(tmp_path):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "instagram", {"id": "ig1", "at": "2026-12-20T00:00:00+00:00"})
+    db.record_upload(cfg, "clip", "tiktok", {"id": "tt1", "privacy": "public",
+                                            "public_at": "2026-12-20T00:00:00+00:00"})
+    when = datetime(2026, 12, 21, 6, tzinfo=timezone.utc)
+    stats.record_manual(cfg, "clip", "instagram", {"views": 40, "likes": 3, "reach": 30}, when)
+    csv_path = tmp_path / "tiktok.csv"
+    csv_path.write_text("item_id,platform,views,likes,comments,shares,saves,public_at\n"
+                        "clip,tiktok,90,8,2,1,4,2026-12-20T00:00:00+00:00\n")
+    stats.import_csv(cfg, csv_path, when)
+    with db.connect(cfg) as con:
+        rows = {(r["platform"], r["snapshot"]): dict(r) for r in con.execute("SELECT * FROM stats")}
+    assert rows[("instagram", "latest")]["views"] == 40
+    assert rows[("instagram", "latest")]["source"] == "manual"
+    assert rows[("instagram", "24h")]["views"] == 40
+    assert rows[("tiktok", "latest")]["views"] == 90
+    assert rows[("tiktok", "latest")]["source"] == "import"
+    report = {(r["item_id"], r["platform"]): r for r in stats.report(cfg, when)["rows"]}
+    assert report[("clip", "instagram")]["views"] == 40
+    assert report[("clip", "tiktok")]["views"] == 90
+
+
+def test_late_pull_fills_reached_age_buckets_with_actual_age(tmp_path):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "instagram", {"id": "ig1", "at": "2026-12-20T00:00:00+00:00"})
+    first = datetime(2026, 12, 23, 12, tzinfo=timezone.utc)  # 84 hours later
+    stats.record_manual(cfg, "clip", "instagram", {"views": 12}, first)
+    with db.connect(cfg) as con:
+        rows = {r["snapshot"]: dict(r) for r in con.execute("SELECT * FROM stats WHERE platform='instagram'")}
+    assert set(rows) == {"latest", "24h", "72h"}
+    assert abs(rows["24h"]["age_hours"] - 84) < 1e-6
+    assert abs(rows["72h"]["age_hours"] - 84) < 1e-6
+    later = datetime(2026, 12, 27, 1, tzinfo=timezone.utc)  # 169 hours
+    stats.record_manual(cfg, "clip", "instagram", {"views": 20}, later)
+    with db.connect(cfg) as con:
+        rows = {r["snapshot"]: dict(r) for r in con.execute("SELECT * FROM stats WHERE platform='instagram'")}
+    assert rows["24h"]["views"] == 12
+    assert rows["7d"]["views"] == 20
+    assert abs(rows["7d"]["age_hours"] - 169) < 1e-6
+    due = stats.due(cfg, later)
+    assert due == []
+
+
+def test_due_view_lists_missing_buckets(tmp_path):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "instagram", {"id": "ig1", "at": "2026-12-20T00:00:00+00:00"})
+    when = datetime(2026, 12, 21, 12, tzinfo=timezone.utc)  # 36 hours
+    due = stats.due(cfg, when)
+    assert [(row["platform"], row["snapshot"], row["overdue"]) for row in due] == [("instagram", "24h", False)]
+    overdue = stats.due(cfg, datetime(2026, 12, 22, 12, tzinfo=timezone.utc))  # 60 hours
+    assert overdue[0]["snapshot"] == "24h" and overdue[0]["overdue"] is True
+
+
+def test_platform_keys_do_not_overwrite(tmp_path):
+    cfg = setup(tmp_path)
+    when = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    db.record_upload(cfg, "clip", "youtube", {"id": "yt1", "privacy": "public",
+                                             "at": "2026-12-20T00:00:00+00:00"})
+    db.record_upload(cfg, "clip", "instagram", {"id": "ig1", "at": "2026-12-20T00:00:00+00:00"})
+    stats.record_manual(cfg, "clip", "youtube", {"views": 5, "privacy": "public"}, when,
+                        public_at="2026-12-20T00:00:00+00:00")
+    stats.record_manual(cfg, "clip", "instagram", {"views": 50}, when)
+    with db.connect(cfg) as con:
+        views = {(r["platform"], r["snapshot"]): r["views"] for r in con.execute("SELECT * FROM stats")}
+    assert views[("youtube", "latest")] == 5
+    assert views[("instagram", "latest")] == 50
+    assert views[("youtube", "24h")] == 5
+    assert views[("instagram", "24h")] == 50
+
+
+def test_manual_link_records_instagram_remote_id(tmp_path):
+    cfg = setup(tmp_path)
+    assert stats.link(cfg, platform="instagram", item_id="clip", remote_id="ig99",
+                      public_at="2026-12-20T00:00:00+00:00") == {"clip": "ig99"}
+    assert db.uploads(cfg, "clip")[0]["remote_id"] == "ig99"
+    assert publication.read(cfg)["clip"]["instagram"]["public_at"] == "2026-12-20T00:00:00+00:00"
+
+
+def test_private_youtube_has_no_public_age(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "youtube", {"id": "yt1", "at": "2026-12-20T00:00:00+00:00"})
+    yt = SimpleNamespace(videos=lambda: endpoint(lambda **_: {"items": [
+        {"id": "yt1", "status": {"privacyStatus": "private"}, "statistics": {"viewCount": "0"},
+         "snippet": {"publishedAt": "2026-12-20T00:00:00Z"}}]}))
+    monkeypatch.setattr(publish, "youtube_client", lambda *a, **k: yt)
+    monkeypatch.setattr(publish, "youtube_analytics_client", lambda *a: None)
+    when = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    assert stats.pull(cfg, when)
+    row = stats.report(cfg, when)["rows"][0]
+    assert row["privacy"] == "private" and row["public_at"] is None
+    assert stats.due(cfg, when) == []
+
+
+def test_hand_post_starts_the_stats_clock_and_a_correction_moves_it(tmp_path):
+    cfg = setup(tmp_path)
+    when = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    with publication.locked(cfg) as log:
+        publication.record(cfg, log, "clip", "tiktok", {"publish_id": "v_pub_1", "privacy": "SELF_ONLY"})
+    assert stats.due(cfg, when) == []  # uploaded, but not public yet
+    handpost.record(cfg, "clip", "tiktok", remote_id="7123", at="2026-12-20T12:00:00Z")
+    assert [(d["snapshot"], d["age_hours"]) for d in stats.due(cfg, when)] == [("24h", 36)]
+    handpost.record(cfg, "clip", "tiktok", remote_id="7123", at="2026-12-21T12:00:00Z")
+    assert stats.due(cfg, when) == []
+
+
+def test_youtube_pull_records_public_time_on_the_publish_snapshot(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    with publication.locked(cfg) as log:
+        publication.record(cfg, log, "clip", "youtube", {"id": "yt1", "privacy": "private"})
+    yt = SimpleNamespace(videos=lambda: endpoint(lambda **_: {"items": [
+        {"id": "yt1", "status": {"privacyStatus": "public"}, "statistics": {"viewCount": "7"},
+         "snippet": {"publishedAt": "2026-12-20T00:00:00Z"}}]}))
+    monkeypatch.setattr(publish, "youtube_client", lambda *a, **k: yt)
+    monkeypatch.setattr(publish, "youtube_analytics_client", lambda *a: None)
+    when = datetime(2026, 12, 21, 6, tzinfo=timezone.utc)
+    assert stats.pull(cfg, when, platform="youtube")
+    assert snapshots.latest_snapshot(cfg, "clip", "youtube")
+    assert snapshots.list_snapshots(cfg, "clip")[0]["public_at"] == "2026-12-20T00:00:00Z"
+    assert stats.report(cfg, when)["rows"][0]["views_24h"] == 7
+
+
+def test_link_by_hand_waits_for_every_intended_platform(tmp_path):
+    cfg = {**setup(tmp_path), "publish": {"intended": ["youtube", "instagram"]}}
+    (cfg["review_dir"] / "clip.mp4").write_bytes(b"x")
+    stats.link(cfg, platform="instagram", item_id="clip", remote_id="ig99")
+    assert (cfg["review_dir"] / "clip.mp4").exists() and config.posted(cfg) == set()
+    assert db.uploads(cfg, "clip")[0]["method"] == "hand"
+    stats.link(cfg, platform="youtube", item_id="clip", remote_id="yt9999")
+    assert not (cfg["review_dir"] / "clip.mp4").exists() and config.posted(cfg) == {"clip"}
+
+
+def old_database(cfg, stats_sql, extra=()):
+    path = cfg["work_dir"] / "pipeline.db"
+    path.parent.mkdir(parents=True)
+    with sqlite3.connect(path) as con:
+        con.executescript("""
+            CREATE TABLE items (id TEXT PRIMARY KEY, kind TEXT, status TEXT, error TEXT, created TEXT, updated TEXT);
+            CREATE TABLE uploads (item_id TEXT NOT NULL, platform TEXT NOT NULL, remote_id TEXT, url TEXT,
+                privacy TEXT, at TEXT, publish_at TEXT, PRIMARY KEY (item_id, platform));
+            INSERT INTO uploads VALUES ('clip', 'youtube', 'yt1', 'u', 'public', '2026-12-20T00:00:00Z', NULL);""")
+        con.executescript(stats_sql)
+        for statement in extra:
+            con.execute(statement)
+        con.execute("PRAGMA user_version = 2")
+
+
+def check_migrated(cfg):
+    assert stats.report(cfg)["rows"][0]["views"] == 11
+    handpost.record(cfg, "clip", "tiktok", remote_id="7123", by="alex")
+    assert snapshots.list_snapshots(cfg, "clip")[0]["posted_by"] == "alex"
+    with db.connect(cfg) as con:
+        assert con.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION
+        assert con.execute("SELECT snapshot FROM retention WHERE snapshot='latest'").fetchall()
+
+
+def test_version_2_database_from_main_migrates(tmp_path):
+    cfg = setup(tmp_path)
+    old_database(cfg, """
+        CREATE TABLE stats (item_id TEXT NOT NULL, day TEXT NOT NULL, views INTEGER, avg_view_seconds REAL,
+            avg_view_pct REAL, likes INTEGER, privacy TEXT, pulled_at TEXT, PRIMARY KEY (item_id, day));
+        CREATE TABLE retention (item_id TEXT, day TEXT, ratio REAL, watch REAL, PRIMARY KEY (item_id, day, ratio));
+        INSERT INTO stats (item_id, day, views) VALUES ('clip', '2026-12-21', 5), ('clip', '2026-12-22', 11);
+        INSERT INTO retention VALUES ('clip', '2026-12-22', 0.5, 0.8);""", db.SCHEMA_V2)
+    db.connect(cfg).close()
+    check_migrated(cfg)
+
+
+def test_version_2_database_from_the_stats_branch_migrates(tmp_path):
+    cfg = setup(tmp_path)
+    schema = [s for s in db.SCHEMA.split(";") if "EXISTS stats" in s or "EXISTS retention" in s]
+    old_database(cfg, ";".join(schema) + """;
+        INSERT INTO stats (item_id, platform, snapshot, views) VALUES ('clip', 'youtube', 'latest', 11);
+        INSERT INTO retention VALUES ('clip', 'youtube', 'latest', 0.5, 0.8);""")
+    db.connect(cfg).close()
+    check_migrated(cfg)
+
+
+def scheduled_pulls(cfg, monkeypatch, results=None):
+    """Replace the network pulls; returns the list of platforms pulled. results: platform -> success."""
+    calls = []
+    for name in stats.PLATFORMS:
+        monkeypatch.setattr(stats, f"pull_{name}", lambda c, stamp, times, name=name: (
+            calls.append(name), (results or {}).get(name, True))[1])
+    return calls
+
+
+def test_scheduled_pull_runs_when_a_mark_passes_and_otherwise_daily(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "instagram", {"id": "ig1", "at": "2026-12-20T12:00:00Z"})
+    calls = scheduled_pulls(cfg, monkeypatch)
+
+    def run(day, hour, minute=7):
+        calls.clear()
+        assert stats.pull(cfg, datetime(2026, 12, day, hour, minute, tzinfo=timezone.utc), if_due=True)
+        return list(calls)
+
+    assert run(20, 20) == ["youtube", "instagram", "tiktok"]  # never pulled
+    assert run(20, 21) == []
+    assert run(21, 11) == []  # 23h old, last pull 15h ago
+    assert run(21, 12) == ["instagram"]  # the 24h mark passed; the others are still fresh
+    assert run(21, 13) == []  # still due (the fake stored nothing) but already tried
+    assert run(21, 16) == ["youtube", "tiktok"]  # 20h since their last pull
+
+
+def test_scheduled_pull_retries_failures_with_backoff(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    results = {"tiktok": False}
+    calls = scheduled_pulls(cfg, monkeypatch, results)
+    tried = []
+    for hour in range(16):
+        calls.clear()
+        # the job starts a few seconds earlier each hour, as launchd's can
+        stats.pull(cfg, datetime(2026, 12, 20, hour, 7, 30 - hour, tzinfo=timezone.utc), if_due=True)
+        tried += [hour] if "tiktok" in calls else []
+    assert tried == [0, 1, 3, 7, 15]
+    results["tiktok"] = True
+    stats.pull(cfg, datetime(2026, 12, 20, 16, tzinfo=timezone.utc))
+    assert stats.read_pull_log(cfg)["tiktok"]["failures"] == 0
+
+
+def test_scheduled_pull_stores_the_24h_snapshot_within_the_hour(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "instagram", {"id": "ig1", "at": "2026-12-20T12:00:00Z"})
+    monkeypatch.setattr(publish, "instagram_creds", lambda: ("token", "user"))
+    monkeypatch.setattr(stats, "instagram_insights", lambda media_id, token: {"views": 50, "privacy": "public"})
+    for day, hour in [(20, 13), *[(21, h) for h in range(8, 16)]]:
+        cli_when = datetime(2026, 12, day, hour, 7, tzinfo=timezone.utc)
+        stats.pull(cfg, cli_when, if_due=True)
+    row = stats.report(cfg, cli_when)["rows"][0]
+    assert 24 <= row["snapshots"]["24h"]["age_hours"] < 25
+    assert stats.due(cfg, cli_when) == []
+
+
+def test_cli_passes_if_due(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(stats, "pull", lambda cfg, **kwargs: seen.update(kwargs) or True)
+    cli.main(["stats", "pull", "--if-due"])
+    assert seen == {"platform": None, "if_due": True}
+
+
+def tiktok_token(cfg, monkeypatch, scope):
+    monkeypatch.setattr(publish, "tiktok_token", lambda c: "token")
+    cfg["work_dir"].mkdir(exist_ok=True)
+    config.write_json(cfg["work_dir"] / "tiktok_token.json", {"access_token": "token", "scope": scope})
+
+
+def test_tiktok_pull_without_the_stats_permission_says_what_to_run(tmp_path, monkeypatch, capsys):
+    cfg = setup(tmp_path)
+    db.record_upload(cfg, "clip", "tiktok", {"id": "7123", "at": "2026-12-20T12:00:00Z"})
+    tiktok_token(cfg, monkeypatch, "user.info.basic,video.upload,video.publish")
+    monkeypatch.setattr(stats.requests, "post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no call")))
+    assert stats.pull(cfg, platform="tiktok") is False
+    assert "tiktok-auth --stats" in capsys.readouterr().out
+
+
+def test_tiktok_pull_leaves_out_ids_that_would_fail_the_batch(tmp_path, monkeypatch, capsys):
+    cfg = setup(tmp_path)
+    for item_id, remote in (("good", "7123"), ("short", "ZMabc12")):
+        handpost.record(cfg, item_id, "tiktok", remote_id=remote, at="2026-12-20T12:00:00Z")
+    tiktok_token(cfg, monkeypatch, "user.info.basic,video.list,video.upload,video.publish")
+    asked = []
+
+    def post(url, json, headers, timeout):
+        asked.append(json["filters"]["video_ids"])
+        return SimpleNamespace(json=lambda: {"error": {"code": "ok"}, "data": {"videos": [
+            {"id": "7123", "view_count": 900, "like_count": 5, "comment_count": 1, "share_count": 2,
+             "create_time": 1797768000}]}})
+
+    monkeypatch.setattr(stats.requests, "post", post)
+    when = datetime(2026, 12, 21, 13, tzinfo=timezone.utc)
+    stats.pull(cfg, when, platform="tiktok")
+    assert asked == [["7123"]]
+    assert "'ZMabc12' is not a video id" in capsys.readouterr().out
+    rows = {row["item_id"]: row for row in stats.report(cfg, when)["rows"]}
+    assert rows["good"]["views_24h"] == 900 and rows["short"].get("views") is None

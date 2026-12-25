@@ -323,7 +323,7 @@ def test_meme_batch_skips_caption_less_drafts(tmp_path, monkeypatch):
     ran = []
     monkeypatch.setattr(meme, "done", lambda cfg, stem: False)
     monkeypatch.setattr(meme, "run", lambda cfg, f: ran.append(f.name) or 8.0)
-    meme.batch({**CFG, "memes_dir": tmp_path})
+    meme.batch({**CFG, "memes_dir": tmp_path, "projects_dir": tmp_path / "projects"})
     assert ran == ["done.md"]
 
 

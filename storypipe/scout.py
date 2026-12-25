@@ -268,6 +268,12 @@ def finish(cfg, video, keeper, use=None, *, draft=False, sound_files=None, top_e
                 path.unlink(missing_ok=True)
                 results.append(("SKIPPED", f"{peak}: rendering {path.name} failed: {exc}"))
                 continue
+            try:
+                from storypipe import snapshots
+                provider, model = llm.choice(cfg, "automemes", use)
+                snapshots.set_provenance(cfg, path.stem, "scout", provider=provider, model=model)
+            except (Exception, SystemExit):
+                pass  # the render already succeeded; provenance can be recorded later
             results.append(("RESULT", f"{path.stem} {duration:.1f}s"))
         return results
     except (ValueError, SystemExit, OSError, subprocess.SubprocessError) as exc:
@@ -300,6 +306,7 @@ def examples(cfg, n=5):
     except (sqlite3.Error, KeyError):
         return []
     rows = [r for r in report_rows if r.get("kind") == "meme" and r.get("privacy") == "public"
+            and r.get("platform") in (None, "youtube")
             and r.get("caption") and (r.get("views") is not None or r.get("kept_3s") is not None)]
     if len(rows) < 5:
         return []

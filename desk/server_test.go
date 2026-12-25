@@ -351,12 +351,34 @@ func TestWriteFlagsCleansAndSorts(t *testing.T) {
 	}
 }
 
+// stubStorypipePython installs a fake .venv/bin/python that records provenance calls and,
+// when flagWindow is non-empty, answers flag-window with that JSON array.
+func stubStorypipePython(t *testing.T, root, flagWindow string) string {
+	t.Helper()
+	bin := filepath.Join(root, ".venv", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	logPath := filepath.Join(root, "provenance.log")
+	script := "#!/bin/sh\n"
+	if flagWindow != "" {
+		script += fmt.Sprintf(`[ "$3" = flag-window ] && { echo '%s'; exit 0; }`+"\n", flagWindow)
+	}
+	script += `[ "$3" = provenance ] && { echo "$@" >> "` + logPath + `"; echo "provenance: $4 -> $5"; exit 0; }` + "\n"
+	script += "exit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "python"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return logPath
+}
+
 func TestMemeMakeKeepsSelectedMoment(t *testing.T) {
 	root := t.TempDir()
 	clip := "content/gta/recordings/test.mp4"
 	path := filepath.Join(root, clip)
 	os.MkdirAll(filepath.Dir(path), 0o755)
 	os.WriteFile(path, []byte("recording"), 0o644)
+	logPath := stubStorypipePython(t, root, "")
 	s := &server{root: root, durs: map[string]float64{fmt.Sprintf("%s@%d", path, mtime(path)): 100}}
 	if _, err := s.act(action{Do: "meme-make", Key: clip, Text: `{"t":60,"end":96,"pad":true}`}); err != nil {
 		t.Fatal(err)
@@ -365,6 +387,10 @@ func TestMemeMakeKeepsSelectedMoment(t *testing.T) {
 	if len(got) != 1 || got[0].Start != "60.00" || got[0].End != "96.00" {
 		t.Fatalf("expected the selected range, got %+v", got)
 	}
+	b, _ := os.ReadFile(logPath)
+	if !strings.Contains(string(b), "provenance") || !strings.Contains(string(b), "hand") {
+		t.Fatalf("expected hand provenance, got %q", b)
+	}
 }
 
 func TestMemeMakeFromFlag(t *testing.T) {
@@ -372,6 +398,7 @@ func TestMemeMakeFromFlag(t *testing.T) {
 	os.MkdirAll(filepath.Join(root, recordingsDir), 0o755)
 	os.MkdirAll(filepath.Join(root, memesDir), 0o755)
 	os.WriteFile(filepath.Join(root, recordingsDir, "test.mp4"), []byte("x"), 0o644)
+	logPath := stubStorypipePython(t, root, "")
 	// an sfx flag inside the chosen range (should fold into a beat line, offset from the clip's start)
 	// and the triggering flag itself, at 20-28, with a "punchy" preset.
 	writeFlags(root, "test", []Flag{{T: 22, Note: "sfx: vine-boom.mp3"}, {T: 20, End: f64(28), Note: "nice crash", Preset: "punchy"}})
@@ -401,6 +428,10 @@ func TestMemeMakeFromFlag(t *testing.T) {
 	if len(drafts) != 1 || drafts[0].Status != "new" || len(s.jobs) != 0 {
 		t.Fatalf("expected an unrendered draft and no render job, got %+v", drafts)
 	}
+	prov, _ := os.ReadFile(logPath)
+	if !strings.Contains(string(prov), drafts[0].ID) || !strings.Contains(string(prov), "hand") {
+		t.Fatalf("expected provenance for %s, got %q", drafts[0].ID, prov)
+	}
 	edited := strings.Replace(body, "caption: nice crash", "caption: edited", 1)
 	if _, err := s.act(action{Do: "meme-save", Key: drafts[0].ID, Text: edited}); err != nil {
 		t.Fatal(err)
@@ -417,9 +448,7 @@ func TestMemeMakeNoEndUsesReviewedFlagRange(t *testing.T) {
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, recordingsDir), 0o755)
 	os.WriteFile(filepath.Join(root, recordingsDir, "test.mp4"), []byte("x"), 0o644)
-	bin := filepath.Join(root, ".venv/bin")
-	os.MkdirAll(bin, 0o755)
-	os.WriteFile(filepath.Join(bin, "python"), []byte("#!/bin/sh\necho '[75,105]'\n"), 0o755)
+	stubStorypipePython(t, root, "[75,105]")
 	s := &server{root: root}
 	if _, err := s.act(action{Do: "meme-make", Key: "content/gta/recordings/test.mp4", Text: `{"t":120,"note":"crash"}`}); err != nil {
 		t.Fatal(err)
@@ -530,6 +559,7 @@ func TestInstantToolsWorkWhileRecordingHasAJob(t *testing.T) {
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, recordingsDir), 0o755)
 	os.WriteFile(filepath.Join(root, recordingsDir, "test.mp4"), []byte("x"), 0o644)
+	stubStorypipePython(t, root, "")
 	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
 	s.start("agent memes: test.mp4", "content/gta/recordings/test.mp4", "automemes")
 	_, err := s.act(action{Do: "meme-make", Key: "content/gta/recordings/test.mp4", Text: `{"t":20,"end":28}`})
@@ -624,6 +654,31 @@ esac
 	}
 	if pulls, err := os.ReadFile(filepath.Join(root, "pulls")); string(pulls) != "pull\n" || err != nil {
 		t.Fatalf("expected one refresh, got %q, %v", pulls, err)
+	}
+}
+
+func TestStatsEnterRunsPython(t *testing.T) {
+	root := t.TempDir()
+	bin := filepath.Join(root, ".venv", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	py := `#!/bin/sh
+[ "$3" = stats ] && [ "$4" = enter ] || exit 1
+echo "$@" > entered
+echo stored
+`
+	if err := os.WriteFile(filepath.Join(bin, "python"), []byte(py), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{root: root}
+	msg, err := s.act(action{Do: "stats-enter", Text: `{"item_id":"clip","platform":"instagram","views":12}`})
+	if err != nil || msg != "stored" {
+		t.Fatalf("stats enter = %q, %v", msg, err)
+	}
+	got, err := os.ReadFile(filepath.Join(root, "entered"))
+	if err != nil || !strings.Contains(string(got), "--item clip") || !strings.Contains(string(got), "--platform instagram") {
+		t.Fatalf("python args = %q, %v", got, err)
 	}
 }
 

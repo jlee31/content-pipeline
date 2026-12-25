@@ -1,4 +1,10 @@
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlparse
+
+import pytest
 
 from storypipe import config, publish
 
@@ -403,18 +409,72 @@ def test_explain_redacts_access_token():
 # ---- #23.5: cleanup doesn't require Instagram when it's not configured -------------------------------------
 
 def test_keep_review_marks_posted_without_instagram_when_unconfigured(tmp_path, monkeypatch):
-    """#23.5: posting YouTube + TikTok via the per-platform buttons must mark posted even if IG_* is unset."""
+    """Review files stay until every intended platform is recorded, including Instagram."""
     monkeypatch.delenv("IG_USER_ID", raising=False)
     monkeypatch.delenv("IG_ACCESS_TOKEN", raising=False)
     cfg = review(tmp_path, "vid", "Title\n")
     cfg["work_dir"].mkdir()
     monkeypatch.setattr(publish, "upload_youtube", lambda c, i, at=None: {"id": "y1"})
     monkeypatch.setattr(publish, "upload_tiktok", lambda c, i: {"publish_id": "t1"})
+    monkeypatch.setattr(publish, "upload_instagram", lambda c, i, g=None: {"id": "i1"})
 
     publish.run(cfg, ["vid"], tt=False, ig=False, keep_review_until_both=True)  # YouTube button
     assert (cfg["review_dir"] / "vid.mp4").exists()  # still waiting on TikTok
     assert not cfg["posted_file"].exists()
 
     publish.run(cfg, ["vid"], yt=False, ig=False, keep_review_until_both=True)  # TikTok button
-    assert "vid" in cfg["posted_file"].read_text()   # posted without Instagram
+    assert (cfg["review_dir"] / "vid.mp4").exists()  # Instagram is still intended
+    assert not cfg["posted_file"].exists()
+
+    publish.run(cfg, ["vid"], yt=False, tt=False, keep_review_until_both=True)  # Instagram button
+    assert "vid" in cfg["posted_file"].read_text()
     assert not (cfg["review_dir"] / "vid.mp4").exists()
+
+
+def tiktok_login(tmp_path, monkeypatch, scope, stats):
+    """Run tiktok-auth with TikTok granting `scope`. Returns the scopes it asked for."""
+    for key in ("TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET", "TIKTOK_REDIRECT_URI"):
+        monkeypatch.setenv(key, "https://example.com/tiktok")
+    opened = []
+    monkeypatch.setattr(publish.webbrowser, "open", opened.append)
+    monkeypatch.setattr("builtins.input", lambda prompt: "https://example.com/tiktok?code=abc")
+    monkeypatch.setattr(publish.requests, "post", lambda *a, **k: SimpleNamespace(
+        json=lambda: {"access_token": "new", "refresh_token": "r2", "expires_in": 86400, "scope": scope}))
+    try:
+        publish.tiktok_auth({"work_dir": tmp_path}, stats=stats)
+    finally:
+        asked = parse_qs(urlparse(opened[0]).query)["scope"][0]
+    return asked.split(",")
+
+
+def test_tiktok_login_asks_for_stats_only_when_told_to(tmp_path, monkeypatch):
+    posting = ["user.info.basic", "video.upload", "video.publish"]
+    assert tiktok_login(tmp_path, monkeypatch, ",".join(posting), stats=False) == posting
+    assert tiktok_login(tmp_path, monkeypatch, ",".join([*posting, "video.list"]), stats=True) == [*posting, "video.list"]
+    assert config.read_json(tmp_path / "tiktok_token.json")["access_token"] == "new"
+
+
+def test_stats_login_that_cannot_post_keeps_the_saved_one(tmp_path, monkeypatch):
+    saved = tmp_path / "tiktok_token.json"
+    saved.write_text('{"access_token": "old"}')
+    with pytest.raises(SystemExit, match="missing video.publish"):
+        tiktok_login(tmp_path, monkeypatch, "user.info.basic,video.upload,video.list", stats=True)
+    assert config.read_json(saved) == {"access_token": "old"}
+
+
+def test_tiktok_refresh_waits_for_another_process_and_reuses_its_token(tmp_path, monkeypatch):
+    for key in ("TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET", "TIKTOK_REDIRECT_URI"):
+        monkeypatch.setenv(key, "x")
+    cfg = {"work_dir": tmp_path}
+    config.write_json(tmp_path / "tiktok_token.json", {"access_token": "old", "refresh_token": "r1", "expires_at": 0})
+    refreshed = []
+
+    def post(url, data, timeout):
+        refreshed.append(data["refresh_token"])
+        time.sleep(0.2)
+        return SimpleNamespace(json=lambda: {"access_token": "new", "refresh_token": "r2", "expires_in": 86400})
+
+    monkeypatch.setattr(publish.requests, "post", post)
+    with ThreadPoolExecutor() as pool:
+        assert list(pool.map(lambda _: publish.tiktok_token(cfg), range(2))) == ["new", "new"]
+    assert refreshed == ["r1"]

@@ -6,7 +6,7 @@ must be asked for with --ig. Each result is recorded in work/published.json.
 YouTube: a Google OAuth desktop client at secrets/youtube_client_secret.json; the first run opens a browser,
 one token per account (stories, gta, lc) in work/youtube_token_<account>.json. Videos from an unverified API app are forced private by Google.
 TikTok: TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET / TIKTOK_REDIRECT_URI in .env; run `tiktok-auth` once (it
-needs a terminal). `mode: direct` posts to the account at `tiktok.privacy` (unaudited apps only allow
+needs a terminal; `--stats` also asks for video stats). `mode: direct` posts to the account at `tiktok.privacy` (unaudited apps only allow
 SELF_ONLY; the post lands private and you flip it public in-app). `mode: inbox` only sends an expiring
 app notification.
 Instagram: a Meta app with an Instagram-login configuration (no Facebook Page needed) and a
@@ -14,6 +14,7 @@ professional/Creator account added as an Instagram Tester. Generate the account'
 in the app's "Create an access token" step and put it with the account id in .env as IG_ACCESS_TOKEN /
 IG_USER_ID (no auth command, no refresh). The mp4 is uploaded to Instagram directly. A public URL fetch
 fails container processing with error 2207077."""
+import fcntl
 import os
 import re
 import time
@@ -36,6 +37,7 @@ YT_ANALYTICS_SCOPES = ["https://www.googleapis.com/auth/yt-analytics.readonly",
                        "https://www.googleapis.com/auth/youtube.readonly"]
 TT_API = "https://open.tiktokapis.com/v2"
 TT_SCOPES = "user.info.basic,video.upload,video.publish"
+TT_STATS_SCOPE = "video.list"  # opt-in (tiktok-auth --stats), so a login for posting never depends on the app having it
 IG_API = "https://graph.facebook.com/v22.0"  # Instagram-login config publishes via the Facebook Graph
 
 
@@ -215,9 +217,9 @@ def tiktok_env():
     return key, secret, redirect
 
 
-def auth_url(key, redirect, state):
+def auth_url(key, redirect, state, scopes=TT_SCOPES):
     return "https://www.tiktok.com/v2/auth/authorize/?" + urlencode(
-        {"client_key": key, "scope": TT_SCOPES, "response_type": "code", "redirect_uri": redirect, "state": state})
+        {"client_key": key, "scope": scopes, "response_type": "code", "redirect_uri": redirect, "state": state})
 
 
 def code_from(pasted):
@@ -233,11 +235,17 @@ def save_token(cfg, data):
     return data
 
 
-def tiktok_auth(cfg):
-    """One-time login: open the consent page, paste the redirect URL back. Needs a terminal."""
+def token_scopes(data):
+    return {s.strip() for s in (data.get("scope") or "").split(",") if s.strip()}
+
+
+def tiktok_auth(cfg, stats=False):
+    """One-time login: open the consent page, paste the redirect URL back. Needs a terminal.
+
+    stats=True also asks for video.list. Its login replaces the saved one only if it can still post."""
     key, secret, redirect = tiktok_env()
     state = str(int(time.time()))
-    url = auth_url(key, redirect, state)
+    url = auth_url(key, redirect, state, f"{TT_SCOPES},{TT_STATS_SCOPE}" if stats else TT_SCOPES)
     print("Open this URL, log in to TikTok, approve, then paste the URL you were redirected to:\n\n" + url + "\n")
     webbrowser.open(url)
     code = code_from(input("redirect URL or code: "))
@@ -247,15 +255,31 @@ def tiktok_auth(cfg):
     data = resp.json()
     if "access_token" not in data:
         raise SystemExit(f"TikTok auth failed: {data}")
+    granted = token_scopes(data)
+    if stats and (missing := set(TT_SCOPES.split(",")) - granted):
+        raise SystemExit(f"TikTok: this login can't post (missing {', '.join(sorted(missing))}), so the saved one was "
+                         "kept. Run it again and leave every permission on.")
     save_token(cfg, data)
     print(f"tiktok: logged in as open_id {data.get('open_id', '?')}; token saved")
+    if TT_STATS_SCOPE in granted:
+        print("tiktok: video stats are on")
+    else:
+        print("tiktok: posting only; `tiktok-auth --stats` adds video stats once the TikTok app has video.list")
 
 
 def tiktok_token(cfg):
-    key, secret, _ = tiktok_env()
     path = cfg["work_dir"] / "tiktok_token.json"
     if not path.exists():
+        tiktok_env()  # missing keys come first: the login needs them
         raise SystemExit("TikTok: run `.venv/bin/python -m storypipe tiktok-auth` once in a terminal")
+    # A refresh can replace the refresh token, so a scheduled stats pull and an upload mustn't both do it.
+    with path.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _tiktok_token(cfg, path)
+
+
+def _tiktok_token(cfg, path):
+    key, secret, _ = tiktok_env()
     tok = read_json(path)
     if time.time() < tok.get("expires_at", 0):
         return tok["access_token"]
@@ -314,16 +338,24 @@ def upload_tiktok(cfg, item_id):
     if put.status_code not in (200, 201):
         raise SystemExit(f"TikTok upload failed: HTTP {put.status_code} {put.text[:200]}")
     status = "UNKNOWN"
+    video_ids = []
     for _ in range(12):
         r = requests.post(f"{TT_API}/post/publish/status/fetch/", json={"publish_id": data["publish_id"]},
                           headers=headers, timeout=30).json()
-        status = r.get("data", {}).get("status", status)
+        payload = r.get("data", {})
+        status = payload.get("status", status)
+        video_ids = payload.get("publicaly_available_post_id") or payload.get("publicly_available_post_id") or video_ids
         if status in ("PUBLISH_COMPLETE", "SEND_TO_USER_INBOX", "FAILED"):
             break
         time.sleep(5)
     if status == "FAILED":
         raise SystemExit(f"TikTok publish failed: {r.get('data', {}).get('fail_reason')}")
-    return {"publish_id": data["publish_id"], "status": status, "mode": s["mode"]}
+    result = {"publish_id": data["publish_id"], "status": status, "mode": s["mode"],
+              "privacy": s["privacy"] if s["mode"] == "direct" else None}
+    if video_ids:
+        result["id"] = str(video_ids[0])
+        result["url"] = f"https://www.tiktok.com/@/video/{video_ids[0]}"
+    return result
 
 
 # ---- Instagram -------------------------------------------------------------------------------------------
@@ -508,15 +540,19 @@ def run(cfg, ids, yt=True, tt=True, ig=True, publish_at=None, *, keep_review_unt
                         continue
                     print(f"{item_id}: uploading to {name}...", flush=True)
                     try:
-                        result = publication.record(cfg, log, item_id, name, fn())
+                        result = publication.record(cfg, log, item_id, name, {**fn(), "method": "api"})
                         complete.add(name)
                         summary.append(f"  ok       {item_id} -> {name} {result.get('url') or result.get('status')}")
                     except (Exception, SystemExit) as e:
                         ok = False
                         summary.append(f"  FAIL     {item_id} -> {name}: {explain(e)}")
-                if ok and required.issubset(complete):
+                from storypipe import handpost
+                intended = set(handpost.intended_platforms(cfg))
+                if ok and required.issubset(complete) and intended.issubset(complete):
                     mark_posted(cfg, [item_id])
                     summary.append(f"  posted   {item_id}")
+                elif ok:
+                    handpost.sync_tracking(cfg)
     finally:
         ig_tunnel.close()
     print("\nupload done:\n" + "\n".join(summary))

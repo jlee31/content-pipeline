@@ -234,21 +234,24 @@ func scanTrending(root string) []TrendingSound {
 }
 
 type Meme struct {
-	Project  string   `json:"project"`
-	ID       string   `json:"id"`
-	File     string   `json:"file"`
-	Clip     string   `json:"clip"`
-	Start    string   `json:"start"`
-	End      string   `json:"end"`
-	Caption  string   `json:"caption"`
-	Draft    string   `json:"draft"`
-	Beats    []string `json:"beats"`
-	Seconds  float64  `json:"seconds"`
-	Score    *int     `json:"score,omitempty"` // rubric score copied onto the meme so posts can be compared with it
-	Status   string   `json:"status"`          // new | rendered | stale | posted
-	Video    string   `json:"video,omitempty"`
-	Thumb    string   `json:"thumb,omitempty"`
-	Modified int64    `json:"modified"`
+	Project          string   `json:"project"`
+	ID               string   `json:"id"`
+	File             string   `json:"file"`
+	Clip             string   `json:"clip"`
+	Start            string   `json:"start"`
+	End              string   `json:"end"`
+	Caption          string   `json:"caption"`
+	Draft            string   `json:"draft"`
+	Beats            []string `json:"beats"`
+	Seconds          float64  `json:"seconds"`
+	Score            *int     `json:"score,omitempty"` // rubric score copied onto the meme so posts can be compared with it
+	Status           string   `json:"status"`          // new | rendered | stale | posted
+	Video            string   `json:"video,omitempty"`
+	Thumb            string   `json:"thumb,omitempty"`
+	Modified         int64    `json:"modified"`
+	Recorded         []string `json:"recorded,omitempty"`
+	MissingPlatforms []string `json:"missing_platforms,omitempty"`
+	DetailsMissing   bool     `json:"details_missing,omitempty"`
 }
 
 // clockSecs parses "751.5", "12:31.5" or "1:02:03".
