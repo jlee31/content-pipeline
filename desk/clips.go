@@ -243,6 +243,7 @@ type Meme struct {
 	Caption          string   `json:"caption"`
 	Draft            string   `json:"draft"`
 	Beats            []string `json:"beats"`
+	Parts            []string `json:"parts,omitempty"` // compilation: other meme ids joined end to end (storypipe/meme.py run_compilation)
 	Seconds          float64  `json:"seconds"`
 	Score            *int     `json:"score,omitempty"` // rubric score copied onto the meme so posts can be compared with it
 	Status           string   `json:"status"`          // new | rendered | stale | posted
@@ -287,6 +288,7 @@ func scanMemes(root string) []Meme {
 			m.Project = filepath.Base(filepath.Dir(filepath.Dir(rel)))
 		}
 		speed := 1.0
+		title := ""
 		for _, line := range strings.Split(head, "\n") {
 			k, v, ok := strings.Cut(line, ":")
 			if !ok {
@@ -303,6 +305,14 @@ func scanMemes(root string) []Meme {
 				m.End = v
 			case "caption":
 				m.Caption = v
+			case "title":
+				title = v
+			case "parts":
+				for _, id := range strings.Split(v, ",") {
+					if id = strings.TrimSpace(id); id != "" {
+						m.Parts = append(m.Parts, id)
+					}
+				}
 			case "speed":
 				if f, err := strconv.ParseFloat(v, 64); err == nil && f > 0 {
 					speed = f
@@ -318,7 +328,11 @@ func scanMemes(root string) []Meme {
 				m.Beats = append(m.Beats, strings.TrimSpace(line))
 			}
 		}
-		m.Seconds = (clockSecs(m.End) - clockSecs(m.Start)) / speed
+		if m.Parts == nil {
+			m.Seconds = (clockSecs(m.End) - clockSecs(m.Start)) / speed
+		} else if m.Caption == "" {
+			m.Caption = title
+		}
 		video := filepath.Join(root, reviewDir, m.ID+".mp4")
 		switch {
 		case posted[m.ID]:
@@ -339,7 +353,33 @@ func scanMemes(root string) []Meme {
 		}
 		out = append(out, m)
 	}
+	compilations(root, out)
 	return out
+}
+
+// compilations sums each compilation's length from its parts in the same folder, and marks it stale when
+// a part's draft or render is newer than the compilation's render.
+func compilations(root string, memes []Meme) {
+	byKey := map[string]Meme{}
+	for _, m := range memes {
+		byKey[filepath.Dir(m.File)+"/"+m.ID] = m
+	}
+	for i, m := range memes {
+		if m.Parts == nil {
+			continue
+		}
+		video := mtime(filepath.Join(root, reviewDir, m.ID+".mp4"))
+		for _, id := range m.Parts {
+			part, ok := byKey[filepath.Dir(m.File)+"/"+id]
+			if !ok {
+				continue
+			}
+			memes[i].Seconds += part.Seconds
+			if m.Status == "rendered" && part.Modified > video {
+				memes[i].Status = "stale"
+			}
+		}
+	}
 }
 
 func scanFootage(root string, memes []Meme) []Footage {

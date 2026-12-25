@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 const testFolder = "content/gta/projects/x"
@@ -187,4 +189,43 @@ func TestProjectBackgroundCheck(t *testing.T) {
 		}
 	}
 	t.Fatal("missing GTA background check")
+}
+
+func TestCompilationSumsPartsAndGoesStale(t *testing.T) {
+	root := t.TempDir()
+	dir := projectFixture(t, root)
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(dir, "memes", "a.md"), "clip: "+testVideo+"\nstart: 0\nend: 4\nspeed: 2\n---\n")
+	write(filepath.Join(dir, "memes", "b.md"), "clip: "+testVideo+"\nstart: 1:00\nend: 1:05\n---\n")
+	write(filepath.Join(dir, "memes", "all.md"), "parts: b, a  # play order\ntitle: both of them\n")
+	os.MkdirAll(filepath.Join(root, reviewDir), 0755)
+	video := filepath.Join(root, reviewDir, "all.mp4")
+	write(video, "")
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(filepath.Join(dir, "memes", "all.md"), old, old)
+	os.Chtimes(video, old.Add(time.Minute), old.Add(time.Minute))
+	find := func() Meme {
+		for _, m := range scanMemes(root) {
+			if m.ID == "all" {
+				return m
+			}
+		}
+		t.Fatal("compilation missing")
+		return Meme{}
+	}
+	m := find()
+	if strings.Join(m.Parts, ",") != "b,a" || m.Seconds != 7 || m.Caption != "both of them" || m.Status != "stale" {
+		t.Fatalf("compilation: %+v", m)
+	}
+	for _, name := range []string{"a.md", "b.md"} {
+		os.Chtimes(filepath.Join(dir, "memes", name), old, old)
+	}
+	if m := find(); m.Status != "rendered" {
+		t.Fatalf("status = %s, want rendered", m.Status)
+	}
 }
