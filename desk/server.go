@@ -674,6 +674,7 @@ func (s *server) act(a action) (string, error) {
 			}
 			switch a.Do {
 			case "scan", "cuts", "automemes", "cuts-flags", "automemes-flags", "find-clips", "find", "flag-edit":
+				//lint:ignore ST1005 shown to the user as-is
 				return "", fmt.Errorf("Start a project for this recording first")
 			}
 		}
