@@ -411,7 +411,7 @@ var errBusy = fmt.Errorf("a batch / auto run is already going")
 // quietActs open or write something instead of starting a job, so they still work while the card's
 // recording has a scan / automemes / cuts job running.
 var quietActs = map[string]bool{"edit": true, "meme-edit": true, "leet-folder": true, "reveal": true, "flags": true, "llm": true,
-	"meme-make": true, "meme-save": true, "meme-preview": true, "meme-caption-preview": true, "meme-dialogue-preview": true, "cc-preview": true, "open-capcut": true,
+	"meme-make": true, "meme-merge": true, "meme-save": true, "meme-preview": true, "meme-caption-preview": true, "meme-dialogue-preview": true, "cc-preview": true, "open-capcut": true,
 	"rank-label": true, "youtube-status": true, "instagram-status": true, "stats-enter": true, "stats-import": true}
 
 // llmSwitch is the app-wide LLM choice (work/llm.txt, storypipe/llm.py); "" = config.yaml decides (Claude).
@@ -1323,6 +1323,18 @@ func (s *server) act(a action) (string, error) {
 			return "", closeErr
 		}
 		return "saved " + meme.ID, os.Rename(tmp.Name(), p)
+	case "meme-merge": // join memes end to end, in the order picked, as a compilation draft
+		var ids []string
+		if err := json.Unmarshal([]byte(a.Text), &ids); err != nil {
+			return "", fmt.Errorf("bad meme-merge: %v", err)
+		}
+		s.projectMu.Lock()
+		defer s.projectMu.Unlock()
+		id, err := mergeMemes(s.root, ids)
+		if err != nil {
+			return "", err
+		}
+		return "made " + id + " in Memes: render it to join the clips", nil
 	case "meme-edit":
 		if err := needMeme(); err != nil {
 			return "", err
