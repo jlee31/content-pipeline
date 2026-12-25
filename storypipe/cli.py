@@ -12,7 +12,7 @@
   peek <file> <start> <end>                  -> frame sheet of one stretch (to fine-tune a clip)
   sound <url> <start> <end> [--name x] [--drop T] -> save a YouTube sound with a beat marker
   meme <project>/memes/<name>.md                       -> render one captioned clip
-  memes                                      -> render unrendered memes across all projects and legacy drafts
+  memes [project-slug]                       -> render unrendered memes across all projects and legacy drafts, or one project's
   automemes <recording> [--flags] [--min-score N]
                                              -> a headless agent (claude or codex) writes + renders memes from a scanned and/or
                                                 flagged recording (--flags: only your Storydesk flags).
@@ -240,7 +240,7 @@ def main(argv=None):
         from storypipe.find_clips import find
         return find(cfg, args.source, args.notes, args.llm, force=args.force)
     if args.command == "memes":
-        return meme.batch(cfg)
+        return meme.batch(cfg, args.source)
     if args.command == "meme":
         return meme.run(cfg, args.source)
     if args.command == "cuts":

@@ -768,12 +768,16 @@ def is_draft(path):
     return not fields.get("caption") and not fields.get("format")
 
 
-def batch(cfg):
+def batch(cfg, project=None):
+    """Render every unrendered meme, or only the memes of one project slug."""
     files = projects.canonical_memes(cfg)
+    if project:
+        folder = projects._get(cfg, project).folder / "memes"
+        files = [f for f in files if f.parent == folder]
     todo = [f for f in files if not done(cfg, f.stem)]
     drafts = [f for f in todo if is_draft(f)]  # Storydesk / automemes --drafts-only: no caption written yet
     todo = [f for f in todo if f not in drafts]
-    print(f"memes: {len(todo)} new of {len(files)} across all meme folders"
+    print(f"memes: {len(todo)} new of {len(files)} in " + (f"project {project}" if project else "all meme folders")
           + (f" ({len(drafts)} caption-less drafts skipped: finish them in Storydesk Memes)" if drafts else ""))
     results = []
     for i, f in enumerate(todo, 1):

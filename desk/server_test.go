@@ -124,6 +124,59 @@ func TestFindMissKeepsTheDescription(t *testing.T) {
 	}
 }
 
+func TestPythonRubricReviewAppearsInFootage(t *testing.T) {
+	project, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	py := filepath.Join(project, ".venv", "bin", "python")
+	if _, err := os.Stat(py); err != nil {
+		t.Skip("no storypipe virtual environment")
+	}
+	root := t.TempDir()
+	cmd := exec.Command(py, "-c", `
+import json
+import sys
+from pathlib import Path
+from storypipe import clip_review, llm, scout
+
+root, video_dir, memes_dir = map(Path, sys.argv[1:])
+video = root / video_dir / "rec.mov"
+video.parent.mkdir(parents=True)
+video.touch()
+cfg = {"work_dir": root / "work"}
+sheet = cfg["work_dir"] / "scan/rec/moment.jpg"
+sheet.parent.mkdir(parents=True)
+sheet.touch()
+candidate = dict(peak=20, start=17, end=27, sheet=str(sheet))
+row = dict(peak=20, reason="Car flips.", must_flag=False, category="crash",
+           angle="Show the flip", editing="Open on the turn", confidence="high",
+           points=dict(entertainment=15, surprise=30, visual=12, payoff=15, shareability=10))
+llm.ask = lambda *args: json.dumps([row])
+data = clip_review.review(cfg, video, dict(duration=60, moments=[candidate]))
+draft = root / memes_dir / "rec-20.md"
+draft.parent.mkdir(parents=True)
+moment, = data["moments"]
+scout.write_meme(draft, video, moment["start"], moment["end"], score=moment["clip_score"])
+`, root, recordingsDir, memesDir)
+	cmd.Dir = project
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("python review failed: %v: %s", err, out)
+	}
+	memes := scanMemes(root)
+	if len(memes) != 1 || memes[0].Score == nil || *memes[0].Score != 82 {
+		t.Fatalf("memes: %+v", memes)
+	}
+	footage := scanFootage(root, memes)
+	if len(footage) != 1 || len(footage[0].Moments) != 1 {
+		t.Fatalf("footage: %+v", footage)
+	}
+	moment := footage[0].Moments[0]
+	if moment["clip_score"] != float64(82) || moment["clip_reason"] != "Car flips." || moment["end"] != float64(30) {
+		t.Fatalf("moment: %+v", moment)
+	}
+}
+
 // A web page in the user's browser must not be able to drive the local server (uploads!), and a
 // DNS-rebound hostname must not read the board.
 func TestServerRefusesCrossSite(t *testing.T) {
@@ -795,5 +848,65 @@ func TestScanInsideProjectStarts(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(root, "argv.txt"))
 	if string(b) != "-m\nstorypipe\nscan\n"+testVideo+"\n" {
 		t.Fatalf("%q", b)
+	}
+}
+
+func waitKind(t *testing.T, s *server, kind string) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for s.busy(kind) {
+		if time.Now().After(deadline) {
+			t.Fatal("job never finished")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestRenderOneProjectPassesItsSlug(t *testing.T) {
+	root, s := projectPipeline(t)
+	projectFixture(t, root)
+	if _, err := s.act(action{Do: "memes", Key: filepath.Base(testFolder)}); err != nil {
+		t.Fatal(err)
+	}
+	waitKind(t, s, "memes")
+	b, _ := os.ReadFile(filepath.Join(root, "argv.txt"))
+	if string(b) != "-m\nstorypipe\nmemes\n"+filepath.Base(testFolder)+"\n" {
+		t.Fatalf("%q", b)
+	}
+	if _, err := s.act(action{Do: "memes", Key: "../x"}); err == nil {
+		t.Fatal("bad slug accepted")
+	}
+}
+
+func TestPostAllInProjectPostsOnlyItsRenderedMemes(t *testing.T) {
+	root, s := projectPipeline(t)
+	dir := projectFixture(t, root)
+	os.MkdirAll(filepath.Join(root, memesDir), 0755)
+	for path, id := range map[string]string{filepath.Join(dir, "memes", "mine.md"): "mine", filepath.Join(dir, "memes", "draft.md"): "",
+		filepath.Join(root, memesDir, "legacy.md"): "legacy"} {
+		os.WriteFile(path, []byte("clip: "+testVideo+"\nstart: 0\nend: 8\n---\n"), 0644)
+		if id != "" {
+			os.WriteFile(filepath.Join(root, reviewDir, id+".mp4"), []byte("v"), 0644)
+			os.Chtimes(filepath.Join(root, reviewDir, id+".mp4"), time.Now().Add(time.Hour), time.Now().Add(time.Hour))
+		}
+	}
+	if _, err := s.act(action{Do: "posted-all", Key: filepath.Base(testFolder)}); err != nil {
+		t.Fatal(err)
+	}
+	waitKind(t, s, "posted")
+	b, _ := os.ReadFile(filepath.Join(root, "argv.txt"))
+	if string(b) != "-m\nstorypipe\nposted\nmine\n" {
+		t.Fatalf("%q", b)
+	}
+}
+
+func TestBoardGivesNewFootageItsLength(t *testing.T) {
+	root, s := projectPipeline(t)
+	p := filepath.Join(root, recordingsDir, "new.mov")
+	s.durs[fmt.Sprintf("%s@%d", p, mtime(p))] = 452
+	for _, ft := range s.board()["footage"].([]Footage) {
+		if ft.Project == "" && ft.Duration != 452 {
+			t.Fatalf("%+v", ft)
+		}
 	}
 }

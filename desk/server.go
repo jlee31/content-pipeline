@@ -373,7 +373,7 @@ func (s *server) board() map[string]any {
 	}
 	footage := scanFootage(s.root, memes)
 	for i, ft := range footage {
-		if ft.Project != "" && ft.Duration == 0 {
+		if ft.Duration == 0 {
 			footage[i].Duration = s.duration(filepath.Join(s.root, ft.File))
 		}
 	}
@@ -510,6 +510,18 @@ func (s *server) keyBusy(key string) bool {
 		}
 	}
 	return false
+}
+
+// boardProject looks up a project by slug for actions scoped to one project.
+func (s *server) boardProject(slug string) (Project, error) {
+	if slug == "" || filepath.Base(slug) != slug || strings.HasPrefix(slug, ".") {
+		return Project{}, fmt.Errorf("invalid project %q", slug)
+	}
+	p, ok := readProject(s.root, filepath.Join(projectsDir, slug))
+	if !ok {
+		return Project{}, fmt.Errorf("no project %q", slug)
+	}
+	return p, nil
 }
 
 func (s *server) projectAction(a action) (string, error) {
@@ -767,8 +779,25 @@ func (s *server) act(a action) (string, error) {
 		s.storypipe("posted "+row.ID, a.Key, "posted", "posted", row.ID)
 		return "marked " + row.ID + " posted", nil
 	case "posted-all":
-		s.storypipe("posted all", "", "posted", "posted", "all")
-		return "marking every video in review as posted", nil
+		if a.Key == "" {
+			s.storypipe("posted all", "", "posted", "posted", "all")
+			return "marking every video in review as posted", nil
+		}
+		p, err := s.boardProject(a.Key)
+		if err != nil {
+			return "", err
+		}
+		ids := []string{}
+		for _, m := range scanMemes(s.root) {
+			if m.Project == p.Slug && m.Status == "rendered" {
+				ids = append(ids, m.ID)
+			}
+		}
+		if len(ids) == 0 {
+			return "", fmt.Errorf("no videos in review for %s", p.Name)
+		}
+		s.storypipe("posted "+p.Name, "", "posted", append([]string{"posted"}, ids...)...)
+		return fmt.Sprintf("marking %d %s videos as posted", len(ids), p.Name), nil
 	case "edit":
 		if err := needRow(); err != nil {
 			return "", err
@@ -1143,8 +1172,16 @@ func (s *server) act(a action) (string, error) {
 		if s.busy("memes") {
 			return "", fmt.Errorf("already rendering memes")
 		}
-		s.storypipe("render memes", "", "memes", "memes")
-		return "rendering every new meme", nil
+		if a.Key == "" {
+			s.storypipe("render memes", "", "memes", "memes")
+			return "rendering every new meme", nil
+		}
+		p, err := s.boardProject(a.Key)
+		if err != nil {
+			return "", err
+		}
+		s.storypipe("render memes: "+p.Name, "", "memes", "memes", p.Slug)
+		return "rendering new memes in " + p.Name, nil
 	case "meme-render":
 		if err := needMeme(); err != nil {
 			return "", err

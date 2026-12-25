@@ -105,6 +105,12 @@ def cuts_dir(cfg, video):
     return project.folder / "cuts" if project else cfg["cuts_dir"] / Path(video).stem
 
 
+def rank_dir(cfg, video):
+    """Ranker picks. The notebooks still write work/rank/<stem>/, so readers check both."""
+    project = of_video(cfg, video)
+    return project.folder / "scan/rank" if project else cfg["work_dir"] / "rank" / Path(video).stem
+
+
 def _legacy_memes(cfg):
     return cfg.get("memes_dir", cfg.get("root", ROOT) / "content/gta/memes")
 
@@ -202,6 +208,7 @@ def _legacy(cfg, video):
         find_file(cfg, video).with_suffix(""): "scan/find",
         flags_file(cfg, video): "flags.json",
         cuts_dir(cfg, video): "cuts",
+        rank_dir(cfg, video): "scan/rank",
     }
 
 

@@ -213,3 +213,45 @@ def test_batch_renders_duplicate_id_only_once(cfg, project, monkeypatch):
     monkeypatch.setattr(meme, "run", lambda cfg, path: rendered.append(path) or 1)
     meme.batch(cfg)
     assert rendered == [legacy]
+
+
+def test_batch_can_render_one_project(cfg, project, monkeypatch):
+    from storypipe import meme
+    put(cfg["memes_dir"]/"legacy.md", "caption: a")
+    mine = put(project.folder/"memes/mine.md", "caption: b")
+    other = cfg["projects_dir"]/"other"
+    p.write(p.Project("other", "Other", "o.mov", "active", "2026-12-21", other))
+    put(other/"o.mov")
+    put(other/"memes/theirs.md", "caption: c")
+    rendered = []
+    monkeypatch.setattr(meme, "done", lambda *_: False)
+    monkeypatch.setattr(meme, "run", lambda cfg, path: rendered.append(path) or 1)
+    meme.batch(cfg, project.slug)
+    assert rendered == [mine]
+
+
+def test_batch_unknown_project_raises(cfg, monkeypatch):
+    from storypipe import meme
+    with pytest.raises(SystemExit, match="Unknown project"):
+        meme.batch(cfg, "nope")
+
+
+def test_rank_dir_inside_and_outside_project(cfg, project, recording):
+    assert p.rank_dir(cfg, project.video) == project.folder/"scan/rank"
+    assert p.rank_dir(cfg, recording) == cfg["work_dir"]/"rank"/recording.stem
+
+
+def test_create_moves_rank_picks(cfg, recording):
+    put(cfg["work_dir"]/"rank"/recording.stem/"0-60/picks.json", "[]")
+    item = p.create(cfg, recording)
+    assert (item.folder/"scan/rank/0-60/picks.json").is_file()
+
+
+def test_moved_rank_picks_still_feed_review_candidates(cfg, recording, monkeypatch):
+    from storypipe import clip_review
+    monkeypatch.setattr(clip_review.scan, "contact_sheet", lambda video, start, end, dest, **_: dest)
+    picks = dict(video=str(recording), moments=[dict(peak=40, start=35, end=45)])
+    put(cfg["work_dir"]/"rank"/recording.stem/"0-60/picks.json", json.dumps(picks))
+    item = p.create(cfg, recording)
+    peaks = [m["peak"] for m in clip_review.candidates(cfg, item.video, dict(duration=60, moments=[]))]
+    assert 40 in peaks

@@ -179,7 +179,7 @@ do only the flags; a flagged recording doesn't need a scan.
 
 **Storydesk Clips:** choose **+ PROJECT** beside New footage or open an existing project. Use the
 CLIPS breadcrumb to return home, click the project name to rename it, or archive it to hide it from Active.
-Unsorted holds legacy memes. Inside a project, use Footage to watch recordings, scan, and add flags. **Add to Memes** saves a
+Click a New footage row to watch it before starting a project. Unsorted holds legacy memes. Inside a project, RENDER THIS PROJECT and the Review column's POST ALL act on that project only. use Footage to watch recordings, scan, and add flags. **Add to Memes** saves a
 flag or scan moment as a draft. **AI: Find Clips** scouts the recording and saves its picks as drafts
 using `automemes --drafts-only`. Use Memes to adjust the clip, add captions and timed sound effects,
 preview color correction, or send the selected range to Palmier Pro or CapCut. Set color with
@@ -225,7 +225,7 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
 - `scan [file|folder] [--force]`: find moments in recordings; `peek <file> <start> <end>`: one frame sheet
 - `find <recording> --notes "..."`: search that recording for a described moment (Storydesk: FIND THIS CLIP). The description is text, including a leading dash. A long activity stays one range. The same description on an unchanged file reuses the last result; `--force` searches again. When the OpenRouter switch is a text-only model, frame search uses `agents.openrouter.vision`.
 - `sound <youtube-url> <start> <end> [--name x] [--drop T] [--force]` saves up to 60 seconds in assets/sounds/. Use source video time for the drop. Audio may get Content ID claimed or muted.
-- `memes`: render all new memes; `meme content/gta/projects/<slug>/memes/<name>.md`: one
+- `memes [slug]`: render all new memes, or only one project's; `meme content/gta/projects/<slug>/memes/<name>.md`: one
 - `winners`: rank recent GTA-clip Shorts against each account's own median (`assets/trending/accounts.md`), write `assets/trending/briefs/YYYY-MM-DD.md`. A brief changes captions only after it is applied to "From winners" in `docs/guides/CAPTIONS.md`. TikTok and Instagram handles in the accounts file are seeds, not measured.
 - `automemes <recording> [--min-score N]`: a headless agent does steps 2-5 of "GTA 6 clips" for one scanned recording (reads the
   sheets, peeks, writes `content/gta/projects/<slug>/memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. N is the rubric

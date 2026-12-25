@@ -238,7 +238,9 @@ function renderBar() {
            <button class="btn" data-do="batch" ${busy("batch") || busy("auto") ? "disabled" : ""}>▶ BATCH</button>
            <button class="btn primary" data-do="auto" ${busy("batch") || busy("auto") ? "disabled" : ""}>⚡ AUTO</button>`
         : S.tab === "clips"
-          ? S.project ? "" : `<button class="btn primary" data-do="memes" ${busy("memes") ? "disabled" : ""}>▶ RENDER ALL MEMES</button>`
+          ? S.project && S.project !== UNSORTED
+            ? `<button class="btn primary" data-render-project ${busy("memes") ? "disabled" : ""}>▶ RENDER THIS PROJECT</button>`
+            : `<button class="btn primary" data-do="memes" ${busy("memes") ? "disabled" : ""}>▶ RENDER ALL MEMES</button>`
           : S.tab === "stats"
             ? `<button class="btn primary" data-do="stats-pull" ${busy("stats-pull") ? "disabled" : ""}>${busy("stats-pull") ? "PULLING…" : "PULL NOW"}</button>`
             : `<button class="btn primary" data-new>+ NEW VIDEO <kbd>N</kbd></button>`;
@@ -381,7 +383,8 @@ function projectCard(p) {
 }
 
 function clipsHome({ inbox, projects, active, archived }) {
-  const rows = inbox.map((f) => `<div class="inbox-row"><span>${esc(f.name)}</span>
+  const rows = inbox.map((f) => `<div class="inbox-row"><button class="inbox-open" data-open="footage" data-key="${esc(f.file)}" title="Watch before starting a project">
+      <span class="inbox-len">${f.duration ? hms(f.duration) : "–"}</span><span class="inbox-name">${esc(f.name)}</span></button>
     <div class="inbox-actions">
       <button class="btn tiny" data-reveal="${esc(f.file)}" title="Show ${esc(f.name)} in Finder">OPEN IN FINDER</button>
       <button class="btn tiny" data-project-new="${esc(f.file)}" ${liveJob(f.file) ? "disabled" : ""}>+ PROJECT</button></div></div>`).join("");
@@ -424,6 +427,7 @@ function projectDialog(file, project) {
     const text = name.value.trim();
     if (file) {
       if (await act({ do: "project-new", file, text })) {
+        if (S.open?.key === file) closeOverlay();
         S.archived = false;
         selectProject(null);
         await poll();
@@ -520,7 +524,7 @@ function renderBoard() {
     }
     if (!cards) cards = `<div class="empty">nothing here</div>`;
     return `<section class="col" data-col="${c.id}" style="--c:${c.c}">
-      <div class="col-head"><span class="idx">0${ci + 1}</span><b>${c.title}</b>${c.sub ? `<span class="sub">${c.sub}</span>` : ""}<span class="n">${total}</span>${c.id === "rendered" && S.tab === "stories" ? `<button class="btn tiny" data-post-all title="Mark every video in Review as posted">✓ POST ALL</button>` : ""}</div>
+      <div class="col-head"><span class="idx">0${ci + 1}</span><b>${c.title}</b>${c.sub ? `<span class="sub">${c.sub}</span>` : ""}<span class="n">${total}</span>${c.id === "rendered" && (S.tab === "stories" || (clips && clips.current.slug !== UNSORTED)) ? `<button class="btn tiny" data-post-all title="${clips ? "Mark every video in this project's Review as posted" : "Mark every video in Review as posted"}">✓ POST ALL</button>` : ""}</div>
       <div class="col-cards">${S.tab === "clips" && c.id === "rendered" ? '<button class="btn-new" data-blind-open>Blind comparison</button>' : ""}${cards}${more}</div></section>`;
   }).join("");
   if (board._html !== html) board.innerHTML = board._html = html; // unchanged polls leave the DOM alone
@@ -1164,7 +1168,11 @@ function renderOverlayLive() {
     const f = S.data.footage.find((x) => x.file === key);
     if (!f) return;
     status = f.scanned ? "scanned" : "unscanned";
-    actions = [
+    if (!f.project) actions = [
+      `<button class="btn primary" data-project-new="${esc(f.file)}" ${live ? "disabled" : ""}>+ START PROJECT</button>`,
+      `<button class="btn" data-reveal="${esc(f.file)}">OPEN IN FINDER</button>`,
+    ];
+    else actions = [
       `<button class="btn primary" data-find ${live ? "disabled" : ""}>⌕ FIND THIS CLIP</button>`,
       !f.scanned && `<button class="btn" data-do="scan" ${live ? "disabled" : ""}>◎ SCAN FOR MOMENTS</button>`,
       f.flags.length > 0 && `<button class="btn primary" data-do="automemes-flags" ${live ? "disabled" : ""}>✦ AI: CLIP MY ${f.flags.length} FLAG${f.flags.length > 1 ? "S" : ""}</button>`,
@@ -1524,6 +1532,14 @@ document.addEventListener("click", async (e) => {
   if (t.hasAttribute("data-showall")) {
     S.showAllPosted = true;
     return renderBoard();
+  }
+  if (t.hasAttribute("data-render-project")) return act({ do: "memes", key: S.project });
+  if (t.hasAttribute("data-post-all") && S.tab === "clips" && S.project) {
+    const view = clipView(S.data);
+    const count = view.items.filter((x) => x._t === "m" && x.status === "rendered").length;
+    if (!count) return toast("No videos in review");
+    if (!window.confirm(`Mark all ${count} videos in ${view.current.name}'s review as posted and remove their review files?`)) return;
+    return void act({ do: "posted-all", key: S.project });
   }
   if (t.hasAttribute("data-post-all")) {
     const count = (S.data.stories || []).filter((x) => ["rendered", "stale"].includes(x.status)).length +
