@@ -524,6 +524,7 @@ func (m model) detail(w int) string {
 
 // defaultRoot is baked in at install time: go install -ldflags "-X main.defaultRoot=/path/to/content-pipeline"
 var defaultRoot string
+var version = "dev"
 
 func findRoot() string {
 	dir, _ := os.Getwd()
@@ -541,7 +542,12 @@ func findRoot() string {
 func main() {
 	root := flag.String("root", findRoot(), "storypipe project folder")
 	addr := flag.String("addr", "127.0.0.1:7790", "serve: listen address")
+	showVersion := flag.Bool("version", false, "print the Storydesk build and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
 	if flag.Arg(0) == "serve" { // the Mac app's server (server.go); flags may also come after `serve`
 		flag.CommandLine.Parse(flag.Args()[1:])
 		if err := serve(*root, *addr); err != nil {

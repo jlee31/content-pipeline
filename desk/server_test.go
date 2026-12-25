@@ -28,11 +28,15 @@ func TestServerBoardAndFiles(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "http://127.0.0.1:7790/api/board", nil))
 	var b struct {
+		Version string
 		Stories []storyJSON
 		Leets   []leetJSON
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &b); err != nil {
 		t.Fatal(err)
+	}
+	if b.Version == "" || b.Version != version {
+		t.Error("board must report the running Storydesk build")
 	}
 	if len(b.Stories) != 1 || b.Stories[0].Status != "new" || b.Stories[0].Hook != "My title" {
 		t.Fatalf("stories: %+v", b.Stories)
