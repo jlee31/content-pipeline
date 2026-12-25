@@ -22,6 +22,7 @@ const S = {
   showAllPosted: false,
   momentSort: store.get("momentSort", "score"),
   clipFloor: store.get("clipFloor", "70"),
+  merge: null, // meme ids picked for a merge, in play order; null when not merging
 };
 
 // ---------- api ----------
@@ -346,6 +347,7 @@ const hms = (n) => {
 const UNSORTED = ":unsorted";
 function selectProject(slug) {
   S.project = slug || null;
+  S.merge = null;
   store.set("project", S.project || "");
   S.showAllPosted = false;
   S.q = $("#search").value = "";
@@ -470,10 +472,19 @@ function footageCard(f) {
   </div>`;
 }
 
+// Merge mode: click clip cards in play order, then MERGE writes a compilation draft (parts: a, b, c).
+function mergeButtons() {
+  if (!S.merge) return `<button class="btn tiny" data-merge-start title="Join clips end to end in the order you pick them">⧉ MERGE</button>`;
+  const n = S.merge.length;
+  return `<button class="btn tiny primary" data-merge-go ${n < 2 ? "disabled" : ""}>MERGE ${n}</button><button class="btn tiny" data-merge-cancel>Cancel</button>`;
+}
+
 function memeCard(m) {
   const job = liveJob(m.id);
   const img = m.thumb ? file(m.thumb, m.modified) : "";
-  return `<div class="card story${m.status === "posted" ? " dim" : ""}${job ? " live" : ""}" style="--c:${STATUS_C[m.status]}" data-open="meme" data-key="${esc(m.id)}">
+  const pick = S.merge ? S.merge.indexOf(m.id) + 1 : 0;
+  return `<div class="card story${m.status === "posted" ? " dim" : ""}${job ? " live" : ""}${S.merge ? " merge-pick" : ""}${pick ? " picked" : ""}" style="--c:${STATUS_C[m.status]}" data-open="meme" data-key="${esc(m.id)}">
+    ${pick ? `<span class="merge-order">${pick}</span>` : ""}
     ${frame(img, m.status === "posted" ? "POSTED" : "NO SIGNAL", m.seconds ? secs(m.seconds) : "")}
     <div class="card-text">
       <span class="slug">${esc(m.id)}</span>
@@ -539,7 +550,7 @@ function renderBoard() {
     }
     if (!cards) cards = `<div class="empty">nothing here</div>`;
     return `<section class="col" data-col="${c.id}" style="--c:${c.c}">
-      <div class="col-head"><span class="idx">0${ci + 1}</span><b>${c.title}</b>${c.sub ? `<span class="sub">${c.sub}</span>` : ""}<span class="n">${total}</span>${c.id === "rendered" && (S.tab === "stories" || (clips && clips.current.slug !== UNSORTED)) ? `<button class="btn tiny" data-post-all title="${clips ? "Mark every video in this project's Review as posted" : "Mark every video in Review as posted"}">✓ POST ALL</button>` : ""}</div>
+      <div class="col-head"><span class="idx">0${ci + 1}</span><b>${c.title}</b>${c.sub ? `<span class="sub">${c.sub}</span>` : ""}<span class="n">${total}</span>${clips && c.id === "memes" ? mergeButtons() : ""}${c.id === "rendered" && (S.tab === "stories" || (clips && clips.current.slug !== UNSORTED)) ? `<button class="btn tiny" data-post-all title="${clips ? "Mark every video in this project's Review as posted" : "Mark every video in Review as posted"}">✓ POST ALL</button>` : ""}</div>
       <div class="col-cards">${S.tab === "clips" && c.id === "rendered" ? '<button class="btn-new" data-blind-open>Blind comparison</button>' : ""}${cards}${more}</div></section>`;
   }).join("");
   if (board._html !== html) board.innerHTML = board._html = html; // unchanged polls leave the DOM alone
@@ -1130,7 +1141,11 @@ function memePanel(id) {
   const m = S.data.memes.find((x) => x.id === id);
   if (!m) return `<div class="panel narrow">${head(id)}<div class="panel-body one">gone</div></div>`;
   const editing = m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open?.editClip);
-  const media = m.video && !editing
+  const unjoined = m.parts && !m.clip; // a fresh merge: rendering joins the parts and fills in clip, start and end
+  const media = unjoined
+    ? `<div class="merge-parts"><div class="sec">MERGE · plays in this order</div><ol>${m.parts.map((p) => `<li><button class="btn tiny" data-open="meme" data-key="${esc(p)}">${esc(p)}</button></li>`).join("")}</ol>
+      <p class="hint">Render joins these clips into one video. Reorder by editing the parts line in the draft. After the first render you can trim it and add effects to the joined video.</p></div>`
+    : m.video && !editing
     ? `<video class="tall" src="${file(m.video, m.modified)}" controls preload="metadata" ${m.thumb ? `poster="${file(m.thumb, m.modified)}"` : ""}></video>`
     : `<video class="player" id="meme-preview-player" data-clip="${esc(m.clip)}" data-start="${clockSeconds(m.start)}" data-end="${clockSeconds(m.end)}" controls preload="metadata" playsinline></video>
       <div id="meme-preview-status" role="status">Preparing clip preview…</div>`;
@@ -1138,7 +1153,7 @@ function memePanel(id) {
     <div class="panel-body meme-panel-body">
       <div>
         <div class="block">${media}
-          ${editing ? `<div class="meme-timeline">
+          ${editing && !unjoined ? `<div class="meme-timeline">
             <div class="meme-timeline-heading"><span class="sec">Effects timeline</span><span>Drop sounds or photos · click to seek</span></div>
             <div id="meme-ticks"></div>
             <div id="meme-ruler" class="timeline"><div id="meme-cues"></div><b id="meme-playhead" class="playhead"></b></div>
@@ -1148,7 +1163,7 @@ function memePanel(id) {
         <div class="block" id="ov-log"></div>
       </div>
       <div>
-        ${editing ? dialogueEditor() : ""}
+        ${editing && !unjoined ? dialogueEditor() : ""}
         ${m.score != null ? `<div class="block"><div class="sec">RUBRIC ${m.score}/100</div><p class="moment-score-reason">Kept so this clip's views can be compared with the score. It is not part of the caption.</p></div>` : ""}
         ${m.status !== "posted" ? `<div class="block">
           <label class="sec" for="meme-revision-notes">AI revision notes</label>
@@ -1678,6 +1693,19 @@ document.addEventListener("click", async (e) => {
   }
   if (t.dataset.statsCurve) {
     ST.curve = ST.curve === t.dataset.statsCurve ? null : t.dataset.statsCurve;
+    return renderBoard();
+  }
+  if (t.hasAttribute("data-merge-start")) return S.merge = [], renderBoard();
+  if (t.hasAttribute("data-merge-cancel")) return S.merge = null, renderBoard();
+  if (t.hasAttribute("data-merge-go")) {
+    if (await act({ do: "meme-merge", key: S.merge[0], text: JSON.stringify(S.merge) })) S.merge = null;
+    return renderBoard();
+  }
+  if (S.merge && t.dataset.open === "meme") {
+    const m = S.data.memes.find((x) => x.id === t.dataset.key);
+    if (m?.parts) return toast("That clip is already a merge", true);
+    const i = S.merge.indexOf(t.dataset.key);
+    i < 0 ? S.merge.push(t.dataset.key) : S.merge.splice(i, 1);
     return renderBoard();
   }
   if (t.dataset.open) return openOverlay(t.dataset.open, t.dataset.key, t.hasAttribute("data-edit-clip"));
