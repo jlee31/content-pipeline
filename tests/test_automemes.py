@@ -40,6 +40,41 @@ def test_meme_revision_applies_valid_output_and_preserves_concurrent_edit(tmp_pa
     assert path.read_text().endswith("caption: edited during revision\n")
 
 
+def _revise_with_reply(tmp_path, monkeypatch, files, reply):
+    monkeypatch.setattr(agent, "ROOT", tmp_path)
+    drafts = tmp_path / "memes"
+    drafts.mkdir()
+    for name, text in files.items():
+        (drafts / name).write_text(text)
+    monkeypatch.setattr(agent.subprocess, "run", lambda cmd, **kw: CompletedProcess(cmd, 0, reply))
+    cfg = {"memes_dir": drafts, "work_dir": tmp_path / "work"}
+    agent.revise_meme(cfg, "memes/" + next(iter(files)), "Move the guard clip first", None, "claude")
+    return drafts
+
+
+def test_meme_revision_accepts_text_around_the_draft(tmp_path, monkeypatch):
+    revised = "clip: test.mov\nstart: 1\nend: 10\n"
+    reply = f"I moved the start.\n\n<meme-draft>\n{revised}</meme-draft>\nDone.\n"
+    drafts = _revise_with_reply(tmp_path, monkeypatch, {"test.md": "clip: test.mov\nstart: 0\nend: 10\n"}, reply)
+    assert (drafts / "test.md").read_text() == revised
+
+
+def test_meme_revision_reorders_a_compilation(tmp_path, monkeypatch):
+    part = "clip: test.mov\nstart: 0\nend: 5\n"
+    files = {"all.md": "parts: a, b\ntitle: t\n", "a.md": part, "b.md": part}
+    revised = "parts: b, a\ntitle: t\n"
+    drafts = _revise_with_reply(tmp_path, monkeypatch, files, f"Moved b first.\n\n<meme-draft>\n{revised}</meme-draft>\n")
+    assert (drafts / "all.md").read_text() == revised
+
+
+def test_meme_revision_rejects_a_compilation_with_a_missing_part(tmp_path, monkeypatch):
+    part = "clip: test.mov\nstart: 0\nend: 5\n"
+    files = {"all.md": "parts: a, b\n", "a.md": part, "b.md": part}
+    with pytest.raises(SystemExit, match="Invalid revised draft"):
+        _revise_with_reply(tmp_path, monkeypatch, files, "<meme-draft>\nparts: b, nope\n</meme-draft>\n")
+    assert (tmp_path / "memes" / "all.md").read_text() == "parts: a, b\n"
+
+
 def test_automemes_runs_claude_with_the_meme_prompt(tmp_path, monkeypatch):
     (tmp_path / "scan").mkdir()
     (tmp_path / "scan" / "rec.json").write_text('{"moments":[{"peak":10,"score":3.5}]}')
