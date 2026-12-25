@@ -6,13 +6,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 desk=$(dirname "$here")
 root=$(dirname "$desk")
 version=$(git -C "$root" describe --always --dirty)
-dest=${STORYDESK_APP_DIR:-$HOME/Applications}
 work=$(mktemp -d /tmp/storydesk-app.XXXXXX)
-trap 'rm -rf "$work"' EXIT
 app="$work/Storydesk.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
-(cd "$desk" && go build -ldflags "-X 'main.defaultRoot=$root' -X main.version=$version" -o "$app/Contents/Resources/storydesk" .)
+flags="-X 'main.defaultRoot=$root' -X main.version=$version"
+(cd "$desk" && go build -ldflags "$flags" -o "$app/Contents/Resources/storydesk" .)
 xcrun swiftc -O -parse-as-library -module-name Storydesk -target "$(uname -m)-apple-macos13.0" \
 	-o "$app/Contents/MacOS/Storydesk" "$here/StorydeskApp.swift"
 
@@ -46,10 +45,10 @@ plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Inf
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 codesign --force --deep --sign - "$app"
 
-mkdir -p "$dest"
-rm -rf "$dest/.Storydesk.app.new" && cp -R "$app" "$dest/.Storydesk.app.new"
-rm -rf "$dest/Storydesk.app" && mv "$dest/.Storydesk.app.new" "$dest/Storydesk.app"
-echo "installed $dest/Storydesk.app"
+# Stage the CLI before moving either installed binary.
+(cd "$desk" && GOBIN="$work" go install -ldflags "$flags" .)
+"$root/.venv/bin/python" "$here/install.py" "$work"
+echo "Storydesk $version"
 
 # A running server still has the old code; restart it unless it's in the middle of a job.
 # /api/board is app-only, so send the app's token; if the check fails for any other reason, play it safe.
@@ -63,3 +62,7 @@ if pgrep -f 'storydesk.*serve' >/dev/null; then
 		echo "restarted storydesk serve (the app starts it on launch)"
 	fi
 fi
+
+rm "$work/icon.png" "$work/AppIcon.iconset/"*.png
+if [ -f "$work/board.json" ]; then rm "$work/board.json"; fi
+rmdir "$work/AppIcon.iconset" "$work"
