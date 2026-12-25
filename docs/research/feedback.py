@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 STORE = Path(os.environ.get("RANK_LABELS") or ROOT / "work" / "rank" / "labels.json")
 SAME = 2.0          # labels within this many seconds of each other on one video are the same moment
 SIM_FLOOR = 0.92    # CLIP cosine above which two moments "look alike" (random pairs of one recording: median 0.88)

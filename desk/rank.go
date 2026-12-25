@@ -9,7 +9,7 @@ import (
 )
 
 // Ranker feedback. What the user does here that says "I want this moment" or "I don't" goes to
-// work/rank/events.jsonl, one JSON object per line. The ranker notebooks (notebooks/feedback.py) turn the events
+// work/rank/events.jsonl, one JSON object per line. The ranker notebooks (docs/research/feedback.py) turn the events
 // into keep/skip labels next time they rank that recording. Memes and flags already on disk count as keeps
 // without an event; only things that leave no trace (a deleted draft, K / X in the player) are logged.
 

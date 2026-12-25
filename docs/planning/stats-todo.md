@@ -1,6 +1,6 @@
 # Todo: T9 YouTube stats
 
-Design, acceptance criteria and verification: `tasks/plan.md`.
+Design, acceptance criteria and verification: `docs/planning/stats-plan.md`.
 
 ## Phase 1: numbers we can get today (no re-consent)
 - [x] T9.1 `stats pull`: Data API videos.list → `stats` rows (views, likes, comments, privacy, duration) + `stats` table

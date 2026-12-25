@@ -1,6 +1,6 @@
 # Clip rankings
 
-Rules the ranker notebook (`notebooks/clip_ranker_cl.ipynb`) uses to score every second of a recording.
+Rules the ranker notebook (`docs/research/clip_ranker_cl.ipynb`) uses to score every second of a recording.
 Edit this file, then re-run the notebook from the "Score" cell. No code changes, no re-processing.
 
 One `## <rule name>` section per rule, then `key: value` lines:
