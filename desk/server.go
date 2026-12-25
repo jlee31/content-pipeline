@@ -43,6 +43,10 @@ type Job struct {
 	Started time.Time `json:"started"`
 	Ended   time.Time `json:"ended"`
 	Lines   []string  `json:"lines"`
+	// Canceled: the user stopped it. ctx ends when the job is canceled; its processes run under it.
+	Canceled bool               `json:"canceled"`
+	ctx      context.Context    `json:"-"`
+	cancel   context.CancelFunc `json:"-"`
 }
 
 type server struct {
@@ -67,6 +71,7 @@ func (s *server) start(title, key, kind string) *Job {
 	defer s.mu.Unlock()
 	s.next++
 	j := &Job{ID: s.next, Title: title, Key: key, Kind: kind, Running: true, Started: time.Now(), Lines: []string{}}
+	j.ctx, j.cancel = context.WithCancel(context.Background())
 	s.jobs = append(s.jobs, j)
 	if len(s.jobs) > 40 { // keep the newest; never drop a running one
 		var keep []*Job
@@ -92,7 +97,28 @@ func (s *server) log(j *Job, line string) {
 func (s *server) finish(j *Job, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	j.Running, j.OK, j.Ended = false, ok, time.Now()
+	j.Running, j.OK, j.Ended = false, ok && !j.Canceled, time.Now()
+	if j.cancel != nil {
+		j.cancel()
+	}
+}
+
+// cancelJob stops a running job: its storypipe / agent processes (and their children) are killed.
+func (s *server) cancelJob(id string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, j := range s.jobs {
+		if strconv.Itoa(j.ID) == id {
+			if !j.Running {
+				return "", fmt.Errorf("%s already finished", j.Title)
+			}
+			j.Canceled = true
+			j.Lines = append(j.Lines, "CANCELED by you")
+			j.cancel()
+			return "canceled " + j.Title, nil
+		}
+	}
+	return "", fmt.Errorf("no job %q", id)
 }
 
 // busy checks all running jobs when no kinds are specified.
@@ -125,7 +151,10 @@ func (s *server) storypipe(title, key, kind string, args ...string) *Job {
 // runStorypipe runs `.venv/bin/python -m storypipe <args>` inside job j, streaming its output, and reports
 // whether it exited cleanly. It doesn't finish j, so one job can run several commands.
 func (s *server) runStorypipe(j *Job, args ...string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), maxJob)
+	if j.ctx == nil { // jobs built without start() (tests)
+		j.ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(j.ctx, maxJob)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, filepath.Join(s.root, ".venv/bin/python"), append([]string{"-m", "storypipe"}, args...)...)
 	cmd.Dir = s.root
@@ -163,7 +192,7 @@ func (s *server) draft(r Row, prompt string) *Job {
 	go func() {
 		s.slots <- struct{}{}
 		defer func() { <-s.slots }()
-		file, skip, err := draft(s.root, r.Stem, r.Script, prompt, func(l string) { s.log(j, l) })
+		file, skip, err := draft(j.ctx, s.root, r.Stem, r.Script, prompt, func(l string) { s.log(j, l) })
 		switch {
 		case err != nil:
 			s.log(j, "FAILED "+err.Error())
@@ -207,7 +236,7 @@ func (s *server) reviseRenderSteps(j *Job, r Row, instruction string) bool {
 		if prompt != "" {
 			var skip string
 			var err error
-			if file, skip, err = draft(s.root, r.Stem, r.Script, prompt, log); err != nil || skip != "" || file == "" {
+			if file, skip, err = draft(j.ctx, s.root, r.Stem, r.Script, prompt, log); err != nil || skip != "" || file == "" {
 				log(fmt.Sprintf("FAILED rewriting the script: %v %s", err, skip))
 				return false
 			}
@@ -532,7 +561,8 @@ func (s *server) keyBusy(key string) bool {
 
 // boardProject looks up a project by slug for actions scoped to one project.
 func (s *server) boardProject(slug string) (Project, error) {
-	if slug == "" || filepath.Base(slug) != slug || strings.HasPrefix(slug, ".") {
+	// A leading dash could be parsed as a CLI option, leaving "memes" without a project.
+	if slug == "" || filepath.Base(slug) != slug || strings.HasPrefix(slug, ".") || strings.HasPrefix(slug, "-") {
 		return Project{}, fmt.Errorf("invalid project %q", slug)
 	}
 	p, ok := readProject(s.root, filepath.Join(projectsDir, slug))
@@ -605,6 +635,8 @@ func (s *server) act(a action) (string, error) {
 	switch a.Do {
 	case "project-new", "project-rename", "project-archive", "project-unarchive":
 		return s.projectAction(a)
+	case "cancel":
+		return s.cancelJob(a.Text)
 	case "stats":
 		return s.statsReport()
 	case "stats-pull":
@@ -1232,15 +1264,11 @@ func (s *server) act(a action) (string, error) {
 		if s.busy("memes") {
 			return "", fmt.Errorf("already rendering memes")
 		}
-		if a.Key == "" {
-			s.storypipe("render memes", "", "memes", "memes")
-			return "rendering every new meme", nil
-		}
 		p, err := s.boardProject(a.Key)
 		if err != nil {
 			return "", err
 		}
-		s.storypipe("render memes: "+p.Name, "", "memes", "memes", p.Slug)
+		s.storypipe("render memes: "+p.Name, p.Slug, "memes", "memes", p.Slug)
 		return "rendering new memes in " + p.Name, nil
 	case "meme-render":
 		if err := needMeme(); err != nil {
