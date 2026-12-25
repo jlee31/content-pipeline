@@ -47,3 +47,15 @@ def test_info_accepts_name_with_or_without_extension_and_errors_when_missing(cfg
 def test_end_past_video_length_is_a_clear_error(cfg, fake_download):
     with pytest.raises(SystemExit, match="past the end"):
         sound.fetch(cfg, "u", 8, 12, name="x")
+
+
+def test_local_file_imports_without_downloading(cfg, tmp_path, monkeypatch):
+    import subprocess
+    monkeypatch.setattr(sound, "download", lambda *a: pytest.fail("local file must not download"))
+    src = tmp_path / "Tiki tiki (slowed) - Artist.mp3"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=10", src], check=True)
+    out = sound.fetch(cfg, str(src), 1, 9, drop=3)
+    assert out.stem == "tiki-tiki-slowed-artist"
+    assert abs(meme.media_duration(out) - 8) < 0.15
+    assert json.loads(out.with_suffix(".json").read_text()) == {
+        "url": str(src), "title": "Tiki tiki (slowed) - Artist", "start": 1, "end": 9, "drop": 2}
