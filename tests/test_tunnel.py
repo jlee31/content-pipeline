@@ -1,6 +1,23 @@
+import socket
+from http.server import HTTPServer
+from unittest.mock import Mock
+
 import pytest
 
 from storypipe import tunnel
+
+
+@pytest.fixture(autouse=True)
+def loopback(monkeypatch):
+    # Some local sandboxes deny bind even on localhost. The fake cloudflared
+    # process never connects, so only the handler test needs a transport there.
+    with socket.socket() as probe:
+        try:
+            probe.bind(("127.0.0.1", 0))
+        except PermissionError:
+            monkeypatch.setattr(tunnel, "HTTPServer", lambda address, handler: Mock(server_address=address))
+            return False
+    return True
 
 
 class FakeProc:
@@ -84,23 +101,31 @@ def test_public_url_times_out_when_cloudflared_hangs_silently(tmp_path, monkeypa
     release.set()  # let the daemon reader thread unblock and exit
 
 
-def test_handler_allowlist_hides_other_files_listing_and_head(tmp_path):
+def test_handler_allowlist_hides_other_files_listing_and_head(tmp_path, loopback):
     """#23.2: the tunnel handler serves only the allowlisted files; everything else (other videos, a
     directory listing, HEAD probes) 404s."""
     import http.client
     import threading
-    from http.server import HTTPServer
 
     (tmp_path / "keep.mp4").write_bytes(b"\0" * 5)
     (tmp_path / "secret.mp4").write_bytes(b"\0" * 9)
     handler = tunnel._handler({"keep.mp4"})
-    httpd = HTTPServer(("127.0.0.1", 0), lambda *a: handler(*a, directory=str(tmp_path)))
-    port = httpd.server_address[1]
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    def serve(*args):
+        handler(*args, directory=str(tmp_path))
+
+    if loopback:
+        httpd = HTTPServer(("127.0.0.1", 0), serve)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
 
     def status(method, path):
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port if loopback else 0, timeout=5)
+        if not loopback:
+            conn.sock, peer = socket.socketpair()
+            conn.sock.settimeout(5)
         conn.request(method, path)
+        if not loopback:
+            with peer:
+                serve(peer, ("127.0.0.1", 0), None)
         code = conn.getresponse().status
         conn.close()
         return code
@@ -112,4 +137,6 @@ def test_handler_allowlist_hides_other_files_listing_and_head(tmp_path):
         assert status("HEAD", "/secret.mp4") == 404    # HEAD is guarded too (no exists/size probe)
         assert status("HEAD", "/keep.mp4") == 200
     finally:
-        httpd.shutdown()
+        if loopback:
+            httpd.shutdown()
+            httpd.server_close()
