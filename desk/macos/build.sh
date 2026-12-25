@@ -5,13 +5,14 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 desk=$(dirname "$here")
 root=$(dirname "$desk")
+version=$(git -C "$root" describe --always --dirty)
 dest=${STORYDESK_APP_DIR:-$HOME/Applications}
 work=$(mktemp -d /tmp/storydesk-app.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 app="$work/Storydesk.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
-(cd "$desk" && go build -ldflags "-X main.defaultRoot=$root" -o "$app/Contents/Resources/storydesk" .)
+(cd "$desk" && go build -ldflags "-X 'main.defaultRoot=$root' -X main.version=$version" -o "$app/Contents/Resources/storydesk" .)
 xcrun swiftc -O -parse-as-library -module-name Storydesk -target "$(uname -m)-apple-macos13.0" \
 	-o "$app/Contents/MacOS/Storydesk" "$here/StorydeskApp.swift"
 
@@ -41,6 +42,7 @@ cat >"$app/Contents/Info.plist" <<PLIST
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 PLIST
+plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 codesign --force --deep --sign - "$app"
 

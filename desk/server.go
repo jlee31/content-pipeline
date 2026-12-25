@@ -385,7 +385,7 @@ func (s *server) board() map[string]any {
 			footage[i].Duration = s.duration(filepath.Join(s.root, ft.File))
 		}
 	}
-	return map[string]any{"root": s.root, "pid": os.Getpid(), "stories": stories, "leets": leets, "jobs": jobs,
+	return map[string]any{"root": s.root, "pid": os.Getpid(), "version": version, "stories": stories, "leets": leets, "jobs": jobs,
 		"memes": memes, "footage": footage, "projects": scanProjects(s.root, memes, footage), "trending": scanTrending(s.root), "reactions": scanReactions(s.root), "music": scanMusic(s.root), "llm": s.llmSwitch(),
 		"tracking": tracking, "now": time.Now()}
 }
