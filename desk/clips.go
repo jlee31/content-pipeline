@@ -13,7 +13,7 @@ import (
 )
 
 // Gameplay recordings (content/gta/recordings/ and its clips/, plus legacy videos/<game>/) and the captioned
-// memes made from them (content/gta/memes/*.md -> output/review/<id>.mp4).
+// memes made from them (content/gta/unsorted/*.md -> output/review/<id>.mp4).
 
 type Footage struct {
 	Project   string           `json:"project"`
@@ -132,6 +132,50 @@ func uniqueMemeID(root, base string) string {
 	}
 }
 
+// mergeMemes writes a compilation draft that plays ids in order (storypipe/meme.py compilation_parts).
+// The parts must be single memes in one folder, like meme.py check_parts requires. The draft has no clip yet:
+// rendering it joins the parts into the project's cuts/<id>.mp4 and fills in clip, start and end.
+func mergeMemes(root string, ids []string) (string, error) {
+	if len(ids) < 2 {
+		return "", fmt.Errorf("pick at least two clips to merge")
+	}
+	dir, seen := "", map[string]bool{}
+	for _, id := range ids {
+		if err := plainID(id); err != nil || strings.ContainsAny(id, ",/\\#\n") {
+			return "", fmt.Errorf("refusing id %q", id)
+		}
+		if seen[id] {
+			return "", fmt.Errorf("%s is picked twice", id)
+		}
+		seen[id] = true
+		path := memePath(root, id)
+		if path == "" {
+			return "", fmt.Errorf("no meme %q", id)
+		}
+		if dir == "" {
+			dir = filepath.Dir(path)
+		} else if filepath.Dir(path) != dir {
+			return "", fmt.Errorf("%s is in another project", id)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return "", err
+		}
+		head, _, _ := strings.Cut(string(b), "\n---")
+		for _, line := range strings.Split(head, "\n") {
+			if k, _, ok := strings.Cut(line, ":"); ok && strings.EqualFold(strings.TrimSpace(k), "parts") {
+				return "", fmt.Errorf("%s is already a merge", id)
+			}
+		}
+	}
+	id := uniqueMemeID(root, ids[0]+"-merge")
+	body := "parts: " + strings.Join(ids, ", ") + "\ntitle: \ncaption: \n---\n"
+	if err := os.WriteFile(filepath.Join(dir, id+".md"), []byte(body), 0o644); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
 // memeMarkdown builds a memes/<id>.md body (storypipe/meme.py's format) for a flag turned into a clip
 // straight from the Storydesk UI: sfx lines come from any sfx-noted flags that fall inside [start, end).
 // preset, if set, bakes that color-correction look into the final render (storypipe/meme.py's "cc:" key).
@@ -203,7 +247,7 @@ type TrendingSound struct {
 var soundExtRe = regexp.MustCompile(`(?i)\.(mp3|wav|m4a|ogg)$`)
 var reactionExtRe = regexp.MustCompile(`(?i)\.(png|jpe?g|gif|webp)$`)
 
-const reactionDir = "content/gta/memes/reactions"
+const reactionDir = "assets/reactions"
 
 func scanReactions(root string) []TrendingSound {
 	out := []TrendingSound{}

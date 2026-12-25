@@ -2,7 +2,13 @@ import subprocess
 
 import pytest
 
-from storypipe import config, meme, sound
+from storypipe import config, meme, publish, sound
+
+
+@pytest.fixture(autouse=True)
+def tokens_in_work_dir(monkeypatch):
+    """Keep tests away from the real login tokens in secrets/: each test's tokens go in its own work dir."""
+    monkeypatch.setattr(publish, "token_dir", lambda cfg: cfg["work_dir"])
 
 
 @pytest.fixture

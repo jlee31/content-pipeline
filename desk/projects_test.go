@@ -251,3 +251,46 @@ func TestMemePreviewAcceptsProjectCut(t *testing.T) {
 		t.Fatal("previewed a video outside recordings and project cuts")
 	}
 }
+
+func TestMergeMemesWritesCompilationPythonAccepts(t *testing.T) {
+	root := t.TempDir()
+	dir := projectFixture(t, root)
+	for _, name := range []string{"a", "b", "c"} {
+		os.WriteFile(filepath.Join(dir, "memes", name+".md"), []byte("clip: "+testVideo+"\nstart: 0\nend: 4\n---\n"), 0644)
+	}
+	s := &server{root: root, durs: map[string]float64{}}
+	if _, err := s.act(action{Do: "meme-merge", Key: "c", Text: `["c","a","b"]`}); err != nil {
+		t.Fatal(err)
+	}
+	draft := filepath.Join(dir, "memes", "c-merge.md")
+	var merged Meme
+	for _, m := range scanMemes(root) {
+		if m.ID == "c-merge" {
+			merged = m
+		}
+	}
+	if strings.Join(merged.Parts, ",") != "c,a,b" || merged.Status != "new" || merged.Project != "x" {
+		t.Fatalf("merged draft: %+v", merged)
+	}
+	for _, bad := range []string{`["a"]`, `["a","a"]`, `["a","nope"]`, `["a","c-merge"]`, `["a","../b"]`} {
+		if _, err := s.act(action{Do: "meme-merge", Key: "a", Text: bad}); err == nil {
+			t.Errorf("merged %s", bad)
+		}
+	}
+	repo, _ := filepath.Abs("..")
+	py := filepath.Join(repo, ".venv/bin/python")
+	if _, err := os.Stat(py); err != nil {
+		t.Skip("no storypipe virtual environment")
+	}
+	cmd := exec.Command(py, "-c", `
+import sys
+from storypipe import meme
+ids = meme.compilation_parts(sys.argv[1])
+print(",".join(f.stem for f in meme.check_parts(sys.argv[1], ids)), meme.is_draft(sys.argv[1]))
+`, draft)
+	cmd.Dir = repo
+	out, err := cmd.CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) != "c,a,b False" {
+		t.Fatalf("python read %q: %v", out, err)
+	}
+}

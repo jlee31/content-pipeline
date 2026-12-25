@@ -1,13 +1,13 @@
 """`leet "<question>" [--notes "..."]`: a headless agent (Claude Code or Codex) makes a narrated LeetCode animation in
-animations/<slug>/ following animations/GUIDE.md: writes the narration + ManimGL scene, renders it, reads a
+content/leetcode/<slug>/ following content/leetcode/GUIDE.md: writes the narration + ManimGL scene, renders it, reads a
 contact sheet of the result and fixes it until clean. Notes are tips/tricks/features the video must cover.
 
 Run it again with an existing slug (or the same question) plus --notes to revise that video.
-While it runs, animations/<slug>/.building exists; the result goes to animations/<slug>/result.json and the
+While it runs, content/leetcode/<slug>/.building exists; the result goes to content/leetcode/<slug>/result.json and the
 transcript to work/agent/leet-<slug>.log.
 
 A finished video is staged for upload as output/review/leet-<slug>.mp4 + .jpg (thumbnail) + .txt (caption from
-animations/<slug>/caption.txt), so `upload leet-<slug>` posts it to YouTube (a normal video, not a Short) and
+content/leetcode/<slug>/caption.txt), so `upload leet-<slug>` posts it to YouTube (a normal video, not a Short) and
 TikTok. `leet <slug> --stage` re-stages an existing render without running an agent."""
 import json
 import re
@@ -19,37 +19,37 @@ from datetime import datetime
 from storypipe import db, llm
 from storypipe.config import ROOT, posted
 
-ANIM = ROOT / "animations"
+ANIM = ROOT / "content" / "leetcode"
 SHARED = {"common"}
 
 ALLOWED = [
     "Read", "Glob", "Grep", "Write", "Edit",
-    "Bash(animations/common/build.sh:*)", "Bash(.venv/bin/python animations/common/sheet.py:*)",
+    "Bash(content/leetcode/common/build.sh:*)", "Bash(.venv/bin/python content/leetcode/common/sheet.py:*)",
     "Bash(ffmpeg:*)", "Bash(ffprobe:*)", "Bash(ls:*)", "Bash(cat:*)",
     "WebFetch(domain:leetcode.com)",
 ]
-DENIED = ["Edit(animations/common/**)", "Edit(animations/GUIDE.md)", "Edit(storypipe/**)", "Edit(desk/**)",
+DENIED = ["Edit(content/leetcode/common/**)", "Edit(content/leetcode/GUIDE.md)", "Edit(storypipe/**)", "Edit(desk/**)",
           "Edit(content/reddit/stories/**)", "Edit(content/reddit/scripts/**)", "Edit(config.yaml)", "WebSearch",
           *(f"Bash(.venv/bin/python -m storypipe {c}:*)" for c in ("upload", "posted", "tiktok-auth"))]
 
-NEW = """Make a narrated LeetCode explainer video for animations/{slug}/request.md.
+NEW = """Make a narrated LeetCode explainer video for content/leetcode/{slug}/request.md.
 
-Read animations/GUIDE.md first and follow it exactly, then read animations/palindromes/scene.py and
-animations/carfleet/scene.py as examples. Write animations/{slug}/narration.py, scene.py and (if you draw
+Read content/leetcode/GUIDE.md first and follow it exactly, then read content/leetcode/palindromes/scene.py and
+content/leetcode/carfleet/scene.py as examples. Write content/leetcode/{slug}/narration.py, scene.py and (if you draw
 props) make_images.py. Build, read the contact sheet, fix and rebuild until there are no errors, no timing
 overruns over 0.5s and no layout problems. Every note in request.md must be in the video.
-Only create or edit files inside animations/{slug}/."""
+Only create or edit files inside content/leetcode/{slug}/."""
 
-REVISE = """animations/{slug}/ is a finished narrated LeetCode video. The user added notes at the end of
-animations/{slug}/request.md (the last "## More notes" section). Read animations/GUIDE.md, then apply those
-notes to animations/{slug}/narration.py / scene.py / make_images.py, keeping everything else as it is.
-Rebuild, read the contact sheet, fix until clean. Only edit files inside animations/{slug}/."""
+REVISE = """content/leetcode/{slug}/ is a finished narrated LeetCode video. The user added notes at the end of
+content/leetcode/{slug}/request.md (the last "## More notes" section). Read content/leetcode/GUIDE.md, then apply those
+notes to content/leetcode/{slug}/narration.py / scene.py / make_images.py, keeping everything else as it is.
+Rebuild, read the contact sheet, fix until clean. Only edit files inside content/leetcode/{slug}/."""
 
 TAIL = """
 
-Also write animations/{slug}/caption.txt as GUIDE.md's "Caption" section says (keep it if it's still right).
+Also write content/leetcode/{slug}/caption.txt as GUIDE.md's "Caption" section says (keep it if it's still right).
 End your reply with one line per note: `NOTE: <note> -> <where it shows up>`, then exactly one line:
-`RESULT: animations/{slug}/output/<Scene>.mp4 <seconds>s` or `FAILED: <reason>`."""
+`RESULT: content/leetcode/{slug}/output/<Scene>.mp4 <seconds>s` or `FAILED: <reason>`."""
 
 
 def slugify(text):
@@ -116,7 +116,7 @@ def stage(cfg, slug):
     folder, iid = ANIM / slug, item_id(slug)
     video = find_video(folder)
     if not video:
-        raise SystemExit(f"animations/{slug}: no rendered video to stage")
+        raise SystemExit(f"content/leetcode/{slug}: no rendered video to stage")
     if iid in posted(cfg):
         print(f"stage: {iid} is already posted; not staging it again (remove it from posted.txt to re-upload)")
         return None
@@ -144,7 +144,7 @@ def parse_result(text):
 
 def command(cfg, slug, revise, use=None):
     prompt = (REVISE if revise else NEW).format(slug=slug) + TAIL.format(slug=slug)
-    others = [f"Edit(animations/{n}/**)" for n in existing() if n != slug]
+    others = [f"Edit(content/leetcode/{n}/**)" for n in existing() if n != slug]
     return llm.launch(cfg, "leet", prompt, use, ALLOWED, DENIED, others)
 
 
@@ -157,10 +157,10 @@ def run(cfg, question, notes=None, only_stage=False, use=None):
     folder = ANIM / slug
     revise = (folder / "scene.py").exists()
     if revise and not notes:
-        raise SystemExit(f"animations/{slug} already exists; pass --notes to revise it")
+        raise SystemExit(f"content/leetcode/{slug} already exists; pass --notes to revise it")
     folder.mkdir(parents=True, exist_ok=True)
     write_request(folder, question, notes, revise)
-    print(f"leet: {'revising' if revise else 'making'} animations/{slug} with {llm.label(cfg, 'leet', use)}",
+    print(f"leet: {'revising' if revise else 'making'} content/leetcode/{slug} with {llm.label(cfg, 'leet', use)}",
           flush=True)
 
     opts = cfg.get("leet") or {}

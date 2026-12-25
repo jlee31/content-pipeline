@@ -8,12 +8,12 @@ import (
 	"strings"
 )
 
-// Leet is one narrated LeetCode animation in animations/<Slug>/ (made by `storypipe leet`).
+// Leet is one narrated LeetCode animation in content/leetcode/<Slug>/ (made by `storypipe leet`).
 type Leet struct {
 	Slug     string
 	Title    string  // first line of request.md
 	Request  string  // all of request.md: question + notes
-	Building bool    // animations/<slug>/.building exists: a leet job is running
+	Building bool    // content/leetcode/<slug>/.building exists: a leet job is running
 	Video    string  // absolute path of the rendered mp4, "" if none
 	Seconds  float64 // from result.json
 	Error    string  // last run's failure, from result.json
@@ -41,7 +41,7 @@ func (l Leet) Status() string {
 }
 
 func scanLeet(root string) []Leet {
-	dir := filepath.Join(root, "animations")
+	dir := filepath.Join(root, leetDir)
 	entries, _ := os.ReadDir(dir)
 	posted := map[string]bool{}
 	if b, err := os.ReadFile(filepath.Join(root, "posted.txt")); err == nil {
