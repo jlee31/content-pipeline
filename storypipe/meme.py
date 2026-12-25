@@ -125,7 +125,6 @@ def parse(path, cfg=None):
         "title": human(f.get("title") or f.get("caption", "")),
         "cc": f.get("cc", "").strip().lower(),
         "format": f.get("format", ""),
-        "parts": [p.strip() for p in f.get("parts", "").split(",") if p.strip()],
         "size": int(f["size"]) if f.get("size") else None,
         "score": score_value(path, f.get("score")),
         "beats": [],
@@ -384,9 +383,6 @@ def caption_png(cfg, meme, fg_y, dest):
         # buttons on Instagram, YouTube Shorts, and TikTok. Every style shares it.
         gameplay_end = H // 2 if meme["layout"] == "half" else H
         y = max(int(H * 0.12), fg_y + int((gameplay_end - fg_y) * 0.24))
-        if meme.get("parts"):
-            # A compilation's title sits above its clips' own captions, which use the y above.
-            y, gameplay_end = int(H * 0.08), int(H * 0.22)
         if style in {"white", "badge"}:
             for font_size in range(size, min(size, 36) - 1, -4):
                 font = ImageFont.truetype(mc["font"], font_size)
@@ -412,8 +408,7 @@ def caption_png(cfg, meme, fg_y, dest):
                 font = ImageFont.truetype(mc["font"], size)
                 lines = wrap(draw, meme["caption"], font, W - 2 * PAD)
                 line_h = int(size * 1.22)
-                room = gameplay_end - y if meme.get("parts") else H * 0.30
-                if meme["layout"] == "half" or line_h * len(lines) <= room or size <= 36:
+                if meme["layout"] == "half" or line_h * len(lines) <= H * 0.30 or size <= 36:
                     break
                 size -= 4
             for line in lines:

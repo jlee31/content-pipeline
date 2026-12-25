@@ -47,14 +47,3 @@ def test_compilation_rejects_bad_parts(folder, clip_config, parts):
     with pytest.raises(SystemExit):
         meme.run(clip_config, path)
 
-
-def test_compilation_title_sits_above_the_clip_captions(tmp_path, draft, clip_config):
-    from PIL import Image
-    clip_config["video"].update(width=1080, height=1920)
-    H = 1920
-    boxes = {}
-    for name, head in {"clip": "caption: a fairly long caption line here", "title": "parts: a, b\ncaption: a fairly long caption line here"}.items():
-        parsed = draft(head)
-        meme.caption_png(clip_config, parsed, 0, tmp_path / f"{name}.png")
-        boxes[name] = Image.open(tmp_path / f"{name}.png").getchannel("A").getbbox()
-    assert boxes["title"][3] <= H * 0.24 <= boxes["clip"][1] + 2
