@@ -5,7 +5,7 @@ to be open-source, pipeline to build clips or videos from simple prompts. built 
 ## Setup
 
 ```sh
-brew install ffmpeg espeak-ng
+brew install ffmpeg espeak-ng go shellcheck
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 cp .env.example .env    # optional: Reddit app credentials for URL input
 ```
@@ -146,11 +146,27 @@ prints a reminder to add fresh ideas.
 ## Storydesk (the app)
 
 `storydesk` is a terminal UI over everything below; `Storydesk.app` is the same board as a Mac app, with tabs for
-Reddit stories, LeetCode videos and gameplay clips. Build it with the Command Line Tools + Go:
+Reddit stories, LeetCode videos and gameplay clips. On macOS, install the Command Line Tools and follow
+Setup above. CI uses Python 3.12. Run these commands from the repository root.
 
 ```sh
-desk/macos/build.sh        # -> ~/Applications/Storydesk.app (starts `storydesk serve` on :7790)
+make check       # run the same checks as CI
+make install     # check, build and install the app and terminal binary
+make version     # print the installed app version
+make rollback    # swap both binaries with the previous installation
 ```
+
+The installer stages both builds before replacing `~/Applications/Storydesk.app` and the Go executable
+(`~/go/bin/storydesk` by default). Both use `git describe --always --dirty`, including the `-dirty` suffix
+for uncommitted changes to tracked files. Compare `storydesk --version` with `make version` and hover over
+STORYDESK in the header to see the running server's build. The app restarts an idle server on its next poll
+or launch. If a job is running or the check fails, the existing server stays up. Retry after the job finishes.
+
+The previous pair lives in `~/Library/Application Support/Storydesk/previous/`. Older backups go to Trash.
+Run `make rollback` again to return to the newer build. Rollback restores only the Go server, terminal binary
+and Swift shell. Python runs from the checkout and `work/` data stays in place. If JSON formats changed,
+save local changes and back up the data first, then use `git checkout <sha> && make install` to install a
+compatible revision. Switching revisions does not convert existing data.
 
 Jobs run in the app's background server, so they keep going after the window closes. It's app-only: the server
 holds a secret token only the app reads (`~/Library/Application Support/Storydesk/token`), so a browser is refused.
@@ -168,9 +184,15 @@ it as `output/review/leet-<slug>.*`; `upload leet-<slug>` posts it as a normal Y
 
 ## Tests
 
-```sh
-.venv/bin/python -m pytest -q tests
-```
+`make check` runs `scripts/check.sh`, also used by the Cursor stop hook and the GitHub Actions `ci` job.
+It checks tracked paths for likely secrets, verifies Go formatting, runs vet, Staticcheck and the Go suite,
+then runs Ruff, ShellCheck and pytest. The first run downloads Staticcheck through Go. Keep the project
+virtual environment at `.venv` so Go can exercise Python integration tests.
+
+Pull requests and pushes to `main` also compile Storydesk and type-check the Swift shell on macOS.
+CI uses synthetic test media and performs no production renders, LLM calls, uploads, signing or installation.
+After the first successful run, a repository admin can require the `ci` status check for `main` in GitHub
+branch protection.
 
 ## Notes
 

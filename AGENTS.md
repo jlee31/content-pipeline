@@ -11,14 +11,14 @@ serves "does the viewer keep watching?" but the two formats earn that differentl
   in the first second. There's no narrative patience to spend; it's eye-catching, funny, or a clean failure
   (crash, ragdoll, fail) and nothing else. If it needs setup to land, it's the wrong clip.
 
-  ## Definition of done
-- Run `go test ./...` in desk/ and `.venv/bin/pytest -q` yourself; paste the real output, never a summary count.
+## Definition of done
+- Run `make check` yourself from the repository root. Paste the real output from the Go and Python suites, never a summary count.
 - Any JSON written to work/ must have a test that feeds real Python output through Go's reader. No hand-typed fixtures for cross-layer data.
 - New folder under work/ that the UI displays? Add it to the /file/ allowlist in server.go.
 - Before saying done: change one line the feature depends on, confirm a test goes red, revert.
 - UI changes need the verifier's marked-up screenshot from the running app.
 - List what the tests do NOT cover.
-- A Cursor stop hook (`.cursor/hooks/verify-on-stop.py`) reruns both test suites when an agent finishes and sends it back if they fail.
+- A Cursor stop hook (`.cursor/hooks/verify-on-stop.py`) runs the same `scripts/check.sh` as CI when an agent finishes and sends it back if they fail.
 
 ## Commits
 
@@ -194,6 +194,13 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
 
 ## Commands
 
+- `make check` runs the tracked secret guard, Go formatting, vet, Staticcheck, Go tests, Ruff, ShellCheck and pytest.
+  Install Go, macOS Command Line Tools, ffmpeg, ShellCheck and the Python requirements first.
+- `make install` checks the checkout and installs Storydesk.app and the terminal binary together.
+  `make version` reports the installed app build. Hover over STORYDESK for the running server build.
+- `make rollback` swaps both binaries with the previous pair. Python and work files stay on the current checkout.
+  For incompatible formats, see README before changing versions.
+
 - `fetch [n]`: pull top Reddit self-posts (subreddits in `config.yaml` → `fetch:`), score them, write the best
   `n` into `content/reddit/stories/<MMDD>-NN.md`; picks are remembered in `work/seen.json`
 - `auto [n]`: for each story without a script, run a headless agent (`claude -p` or `codex exec`, your login) to write,
@@ -204,11 +211,10 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
   per-task defaults in config.yaml `agents:` (`draft` = storydesk `w`/`f`). `llm codex` / `llm openrouter` / `llm claude` (or Storydesk's ✦ header button) flips every
   agent at once (work/llm.txt); `--llm` on a run still wins. Code: `storypipe/llm.py`
 - `storydesk` (Go app in `desk/`, installed to `~/go/bin`): terminal UI over all of this: story list with rule
-  checks, `F` fetch, `a` auto, `w` write, `f` fix, `b` batch, `p` posted. Reinstall after changes:
-  `cd desk && go install -ldflags "-X main.defaultRoot=$(cd .. && pwd)" .`
+  checks, `F` fetch, `a` auto, `w` write, `f` fix, `b` batch, `p` posted. Reinstall with `make install`.
 - `Storydesk.app` (`~/Applications`): the same board as a Driver-style Mac app: `storydesk serve` (desk/server.go,
   UI in `desk/ui/`, app-only: a token in ~/Library/Application Support/Storydesk/ keeps browsers out) in a frameless WKWebView (`desk/macos/`). Rebuild after changes to
-  desk/: `desk/macos/build.sh` (also restarts an idle server; jobs run in the server, so they survive closing the app)
+  desk/ with `make install`. The app restarts an idle server. Active jobs survive closing the window.
 - `leet "<question>" [--notes "..."]`: a headless agent makes a narrated LeetCode explainer (ManimGL + Kokoro) in
   `content/leetcode/<slug>/` per `content/leetcode/GUIDE.md`; `leet <slug> --notes "..."` revises one. Video in
   `content/leetcode/<slug>/output/`, result in `result.json`, transcript `work/agent/leet-<slug>.log`. A finished
@@ -260,7 +266,7 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
 - `stats schedule [status|off]`: launchd job (macOS) that runs `stats pull --if-due` hourly, so 24h/72h/7d snapshots
   are on time with Storydesk closed. `--if-due` skips platforms with nothing new to record; tries are kept in
   `work/stats-pull.json`. One job per Mac: installing from another checkout replaces it
-- Tests: `.venv/bin/python -m pytest -q tests`
+- Run `make check` before finishing. For focused debugging use `.venv/bin/python -m pytest -q tests` or run `go test ./...` in `desk/`.
 
 ## Layout
 
