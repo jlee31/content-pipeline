@@ -11,6 +11,7 @@ const (
 	cutsDir       = "output/cuts"            // raw clips (cuts_dir)
 	soundsDir     = "assets/soundeffects"    // sound effects for meme cues
 	trendingDir   = "assets/trending"        // trending sounds + manual.md
+	leetDir       = "content/leetcode"       // narrated LeetCode videos, one folder per problem (storypipe/leet.py)
 	musicDir      = "assets/sounds"          // imported background tracks + drop sidecars (sounds.dir)
 	legacyVideos  = "videos"                 // pre-migration recordings folder, still read if present
 )

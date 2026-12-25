@@ -349,7 +349,7 @@ func (s *server) board() map[string]any {
 	for _, l := range scanLeet(s.root) {
 		out := leetJSON{Slug: l.Slug, ID: l.ID(), Title: l.Title, Request: l.Request, Status: l.Status(),
 			Seconds: l.Seconds, Error: l.Error, Video: s.rel(l.Video),
-			Modified: mtime(filepath.Join(s.root, "animations", l.Slug, "request.md"))}
+			Modified: mtime(filepath.Join(s.root, leetDir, l.Slug, "request.md"))}
 		if l.Video != "" {
 			out.Modified = max(out.Modified, mtime(l.Video))
 			if out.Seconds == 0 {
@@ -359,7 +359,7 @@ func (s *server) board() map[string]any {
 		if l.Staged {
 			out.Thumb = reviewDir + "/" + l.ID() + ".jpg"
 		}
-		if b, err := os.ReadFile(filepath.Join(s.root, "animations", l.Slug, "caption.txt")); err == nil {
+		if b, err := os.ReadFile(filepath.Join(s.root, leetDir, l.Slug, "caption.txt")); err == nil {
 			out.Caption = strings.TrimSpace(string(b))
 		}
 		leets = append(leets, out)
@@ -864,7 +864,7 @@ func (s *server) act(a action) (string, error) {
 		if err := needLeet(); err != nil {
 			return "", err
 		}
-		return "", exec.Command("open", filepath.Join(s.root, "animations", leet.Slug)).Run()
+		return "", exec.Command("open", filepath.Join(s.root, leetDir, leet.Slug)).Run()
 	case "llm": // the header's CLAUDE / CODEX / OPENROUTER button
 		return s.setLLM(a.Text)
 	case "youtube-status": // the header's YouTube panel: a.Text = one account, or "" for all; returns JSON
@@ -1539,7 +1539,7 @@ func (s *server) handler() http.Handler {
 			((strings.HasPrefix(rel, recordingsDir+"/") || strings.HasPrefix(rel, legacyVideos+"/")) && videoExtRe.MatchString(rel)) || // the clips player
 			((strings.HasPrefix(rel, soundsDir+"/") || strings.HasPrefix(rel, trendingDir+"/") || strings.HasPrefix(rel, musicDir+"/")) && soundExtRe.MatchString(rel)) ||
 			(strings.HasPrefix(rel, reactionDir+"/") && reactionExtRe.MatchString(rel)) ||
-			(strings.HasPrefix(rel, "animations/") && strings.Contains(rel, "/output/"))
+			(strings.HasPrefix(rel, leetDir+"/") && strings.Contains(rel, "/output/"))
 		p := s.safe(rel)
 		if !ok || p == "" {
 			http.NotFound(w, r)

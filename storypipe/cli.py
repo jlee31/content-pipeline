@@ -40,7 +40,7 @@
 
   winners                                    -> rank recent GTA-clip Shorts against each account's median;
                                                 write assets/trending/briefs/<date>.md
-  leet "<question>" [--notes "..."]          -> narrated LeetCode animation in animations/<slug>/ (headless agent)
+  leet "<question>" [--notes "..."]          -> narrated LeetCode animation in content/leetcode/<slug>/ (headless agent)
   leet <slug> --notes "..."                  -> revise that animation with more notes
   leet <slug> --stage                        -> copy its render to output/review/leet-<slug>.* so `upload` can post it
   auto|automemes|leet ... --llm openrouter   -> run that agent on OpenRouter (or `--llm codex`) instead of your Claude login

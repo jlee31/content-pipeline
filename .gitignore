@@ -50,8 +50,8 @@ posted.txt
 output/cuts/
 
 # LeetCode animations stay local: only the shared code (common/, GUIDE.md) is in git
-animations/*/
-!animations/common/
+content/leetcode/*/
+!content/leetcode/common/
 
 # storydesk binary; the app's own click sound is kept
 desk/storydesk

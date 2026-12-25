@@ -15,11 +15,11 @@ import (
 
 func TestServerBoardAndFiles(t *testing.T) {
 	root := t.TempDir()
-	for _, d := range []string{storiesDir, scriptsDir, reviewDir, "animations/two-sum/output"} {
+	for _, d := range []string{storiesDir, scriptsDir, reviewDir, "content/leetcode/two-sum/output"} {
 		os.MkdirAll(filepath.Join(root, d), 0o755)
 	}
 	os.WriteFile(filepath.Join(root, storiesDir, "a.md"), []byte("My title\nbody"), 0o644)
-	os.WriteFile(filepath.Join(root, "animations/two-sum/request.md"), []byte("# 1. Two Sum\n"), 0o644)
+	os.WriteFile(filepath.Join(root, "content/leetcode/two-sum/request.md"), []byte("# 1. Two Sum\n"), 0o644)
 	os.WriteFile(filepath.Join(root, reviewDir, "x.jpg"), []byte("jpg"), 0o644)
 	os.WriteFile(filepath.Join(root, "secret.yaml"), []byte("no"), 0o644)
 	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}

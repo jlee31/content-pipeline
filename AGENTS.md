@@ -210,8 +210,8 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
   UI in `desk/ui/`, app-only: a token in ~/Library/Application Support/Storydesk/ keeps browsers out) in a frameless WKWebView (`desk/macos/`). Rebuild after changes to
   desk/: `desk/macos/build.sh` (also restarts an idle server; jobs run in the server, so they survive closing the app)
 - `leet "<question>" [--notes "..."]`: a headless agent makes a narrated LeetCode explainer (ManimGL + Kokoro) in
-  `animations/<slug>/` per `animations/GUIDE.md`; `leet <slug> --notes "..."` revises one. Video in
-  `animations/<slug>/output/`, result in `result.json`, transcript `work/agent/leet-<slug>.log`. A finished
+  `content/leetcode/<slug>/` per `content/leetcode/GUIDE.md`; `leet <slug> --notes "..."` revises one. Video in
+  `content/leetcode/<slug>/output/`, result in `result.json`, transcript `work/agent/leet-<slug>.log`. A finished
   video is staged as `output/review/leet-<slug>.*` (caption from `caption.txt`) so `upload leet-<slug>` posts it as a
   normal YouTube video (not a Short, category Education) + TikTok; `leet <slug> --stage` re-stages. In storydesk:
   `l` switches to the LeetCode view (`n` new question → notes, `i` add notes, `o` open, `s` stage, `u` upload)
@@ -264,7 +264,7 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
 
 ## Layout
 
-- `animations/` narrated LeetCode videos: `common/` shared base/TTS/build (own ManimGL venv in `animations/.venv`), one folder per problem
+- `content/leetcode/` narrated LeetCode videos: `common/` shared base/TTS/build (own ManimGL venv in `content/leetcode/.venv`), one folder per problem
 - `content/reddit/stories/` raw posts (user's) · `content/reddit/scripts/` rewritten scripts (yours) · `content/gta/unsorted/` legacy memes with no project ·
   `content/gta/recordings/` new footage · `content/gta/projects/<slug>/` recording, project.yaml, flags.json, memes/, scan/ and cuts/ · `assets/gameplay/` story backgrounds · `assets/music/` tracks ·
   `assets/soundeffects/` meme sound cues · `assets/trending/manual.md` trending notes
