@@ -46,6 +46,9 @@ type Job struct {
 }
 
 type server struct {
+	actions sync.RWMutex // keep the idle check and shutdown atomic with admitting /api/act
+	stop    chan struct{}
+
 	root  string
 	mu    sync.Mutex
 	jobs  []*Job
@@ -92,11 +95,14 @@ func (s *server) finish(j *Job, ok bool) {
 	j.Running, j.OK, j.Ended = false, ok, time.Now()
 }
 
-// busy reports whether a running job of one of these kinds exists.
+// busy checks all running jobs when no kinds are specified.
 func (s *server) busy(kinds ...string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, j := range s.jobs {
+		if j.Running && len(kinds) == 0 {
+			return true
+		}
 		for _, k := range kinds {
 			if j.Running && j.Kind == k {
 				return true
@@ -1534,10 +1540,39 @@ func (s *server) handler() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(s.board())
 	})
+	mux.HandleFunc("/api/stop-if-idle", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST only", http.StatusMethodNotAllowed)
+			return
+		}
+		if !s.actions.TryLock() {
+			http.Error(w, "action in progress", http.StatusConflict)
+			return
+		}
+		defer s.actions.Unlock()
+		if s.busy() {
+			http.Error(w, "job running", http.StatusConflict)
+			return
+		}
+		select {
+		case <-s.stop:
+		default:
+			close(s.stop)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("/api/act", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST only", http.StatusMethodNotAllowed)
 			return
+		}
+		s.actions.RLock()
+		defer s.actions.RUnlock()
+		select {
+		case <-s.stop:
+			http.Error(w, "server restarting", http.StatusServiceUnavailable)
+			return
+		default:
 		}
 		var a action
 		if err := json.NewDecoder(r.Body).Decode(&a); err != nil {
@@ -1578,7 +1613,17 @@ func serve(root, addr string) error {
 	if err != nil {
 		return fmt.Errorf("app token: %w", err)
 	}
-	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: tok}
+	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: tok, stop: make(chan struct{})}
 	fmt.Printf("storydesk server for %s on %s (Storydesk.app only)\n", root, addr)
-	return http.ListenAndServe(addr, s.handler())
+	srv := &http.Server{Addr: addr, Handler: s.handler()}
+	done := make(chan error, 1)
+	go func() { done <- srv.ListenAndServe() }()
+	select {
+	case err := <-done:
+		return err
+	case <-s.stop:
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return srv.Shutdown(ctx)
+	}
 }
