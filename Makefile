@@ -5,7 +5,6 @@ check:
 
 install: check
 	./desk/macos/build.sh
-	cd desk && go install -ldflags "-X 'main.defaultRoot=$(CURDIR)' -X main.version=$$(git describe --always --dirty)" .
 
 rollback:
 	./scripts/rollback.sh
