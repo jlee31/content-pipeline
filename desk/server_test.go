@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -869,6 +870,7 @@ func TestProjectNewRunsPython(t *testing.T) {
 		{action{Do: "project-rename", Key: "x", Text: "night drive"}, "rename\nx\nnight drive"},
 		{action{Do: "project-archive", Key: "x"}, "archive\nx"},
 		{action{Do: "project-unarchive", Key: "x"}, "unarchive\nx"},
+		{action{Do: "project-delete", Key: "x"}, "delete\nx"},
 	} {
 		msg, err := s.act(tc.a)
 		b, _ := os.ReadFile(filepath.Join(root, "argv.txt"))
@@ -885,6 +887,16 @@ func TestProjectNewRunsPython(t *testing.T) {
 	}
 	if _, err := s.act(action{Do: "project-new", File: reviewDir + "/t1.mp4"}); err == nil {
 		t.Fatal("moved a render")
+	}
+	for _, key := range []string{"x", projectsDir + "/x/memes/a.md"} {
+		j := s.start("busy", key, "memes")
+		if _, err := s.act(action{Do: "project-delete", Key: "x"}); err == nil {
+			t.Fatalf("deleted a project with a running job on %s", key)
+		}
+		s.finish(j, true)
+	}
+	if _, err := s.act(action{Do: "project-delete", Key: "../x"}); err == nil {
+		t.Fatal("deleted outside projects")
 	}
 }
 
@@ -945,6 +957,23 @@ func waitKind(t *testing.T, s *server, kind string) {
 	}
 }
 
+func TestRenderMemesRequiresProject(t *testing.T) {
+	root, s := projectPipeline(t)
+	dir := projectFixture(t, root)
+	if err := os.Rename(dir, filepath.Join(root, projectsDir, "--force")); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"", ":unsorted", "missing", "../x", "--force"} {
+		if _, err := s.act(action{Do: "memes", Key: key}); err == nil {
+			waitKind(t, s, "memes")
+			t.Fatalf("accepted render without a valid project: %q", key)
+		}
+	}
+	if len(s.jobs) != 0 {
+		t.Fatal("invalid project queued a render")
+	}
+}
+
 func TestRenderOneProjectPassesItsSlug(t *testing.T) {
 	root, s := projectPipeline(t)
 	projectFixture(t, root)
@@ -956,8 +985,8 @@ func TestRenderOneProjectPassesItsSlug(t *testing.T) {
 	if string(b) != "-m\nstorypipe\nmemes\n"+filepath.Base(testFolder)+"\n" {
 		t.Fatalf("%q", b)
 	}
-	if _, err := s.act(action{Do: "memes", Key: "../x"}); err == nil {
-		t.Fatal("bad slug accepted")
+	if s.jobs[0].Key != filepath.Base(testFolder) {
+		t.Fatalf("render job has project key %q", s.jobs[0].Key)
 	}
 }
 
@@ -1107,5 +1136,48 @@ func TestInstallerStopsOnlyIdleServer(t *testing.T) {
 	}
 	if code := request("POST", "/api/act", testToken); code != 503 {
 		t.Fatalf("accepted a new action during shutdown: %d", code)
+	}
+}
+
+func TestCancelKillsRunningJob(t *testing.T) {
+	root, s := fakePipeline(t, "", "")
+	// sleep in a child, so the kill must reach the whole process group for the job to end
+	if err := os.WriteFile(filepath.Join(root, ".venv/bin/python"), []byte("#!/bin/sh\necho started\nsleep 30 &\nwait\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	j := s.storypipe("memes", "", "memes", "memes")
+	for i := 0; i < 100; i++ {
+		s.mu.Lock()
+		n := len(j.Lines)
+		s.mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, err := s.act(action{Do: "cancel", Text: strconv.Itoa(j.ID)}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		s.mu.Lock()
+		running := j.Running
+		s.mu.Unlock()
+		if !running {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("job still running after cancel")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if j.OK || !j.Canceled {
+		t.Fatalf("ok=%v canceled=%v", j.OK, j.Canceled)
+	}
+	if _, err := s.act(action{Do: "cancel", Text: strconv.Itoa(j.ID)}); err == nil {
+		t.Fatal("canceled a finished job")
+	}
+	if _, err := s.act(action{Do: "cancel", Text: "999"}); err == nil {
+		t.Fatal("canceled a missing job")
 	}
 }

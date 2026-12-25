@@ -3,6 +3,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -128,7 +129,7 @@ func (m *model) startDraft(r Row, prompt string) {
 	go func() {
 		m.slots <- struct{}{}
 		defer func() { <-m.slots }()
-		file, skip, err := draft(m.root, r.Stem, r.Script, prompt, func(s string) { m.jobs <- logMsg(s) })
+		file, skip, err := draft(context.Background(), m.root, r.Stem, r.Script, prompt, func(s string) { m.jobs <- logMsg(s) })
 		switch {
 		case err != nil:
 			m.jobs <- logMsg(fmt.Sprintf("%s: FAILED %v", key, err))

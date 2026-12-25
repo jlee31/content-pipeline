@@ -57,7 +57,7 @@ async function poll() {
   render();
 }
 
-const QUIET = ["project-new", "project-rename", "project-archive", "project-unarchive", "edit", "meme-edit", "leet-folder", "reveal", "flags", "llm", "open-capcut", "meme-save", "meme-make", "rank-label"]; // actions that don't start a job
+const QUIET = ["cancel", "project-new", "project-rename", "project-archive", "project-unarchive", "project-delete", "edit", "meme-edit", "leet-folder", "reveal", "flags", "llm", "open-capcut", "meme-save", "meme-make", "rank-label"]; // actions that don't start a job
 
 async function act(body) {
   try {
@@ -230,7 +230,8 @@ function renderBar() {
   const d = S.data;
   const busy = (kind) => (d?.jobs || []).some((j) => j.running && j.kind === kind);
   const acts = $("#bb-actions");
-  const want = S.tab === "stories" ? "stories" + busy("batch") + busy("auto") + busy("fetch") : S.tab === "clips" ? "clips" + !!S.project + busy("memes") : S.tab === "stats" ? "stats" + busy("stats-pull") : "leet";
+  const project = d?.projects?.find((p) => p.slug === S.project);
+  const want = S.tab === "stories" ? "stories" + busy("batch") + busy("auto") + busy("fetch") : S.tab === "clips" ? "clips" + (project?.slug || "") + busy("memes") : S.tab === "stats" ? "stats" + busy("stats-pull") : "leet";
   if (acts.dataset.v !== want) {
     acts.dataset.v = want;
     acts.innerHTML =
@@ -240,9 +241,9 @@ function renderBar() {
            <button class="btn" data-do="batch" ${busy("batch") || busy("auto") ? "disabled" : ""}>▶ BATCH</button>
            <button class="btn primary" data-do="auto" ${busy("batch") || busy("auto") ? "disabled" : ""}>⚡ AUTO</button>`
         : S.tab === "clips"
-          ? S.project && S.project !== UNSORTED
-            ? `<button class="btn primary" data-render-project ${busy("memes") ? "disabled" : ""}>▶ RENDER THIS PROJECT</button>`
-            : `<button class="btn primary" data-do="memes" ${busy("memes") ? "disabled" : ""}>▶ RENDER ALL MEMES</button>`
+          ? project
+            ? `<button class="btn primary" data-render-project="${esc(project.slug)}" ${busy("memes") ? "disabled" : ""}>▶ RENDER THIS PROJECT</button>`
+            : ""
           : S.tab === "stats"
             ? `<button class="btn primary" data-do="stats-pull" ${busy("stats-pull") ? "disabled" : ""}>${busy("stats-pull") ? "PULLING…" : "PULL NOW"}</button>`
             : `<button class="btn primary" data-new>+ NEW VIDEO <kbd>N</kbd></button>`;
@@ -423,8 +424,23 @@ function projectHeader(p) {
     <button class="btn primary" data-project="">← BACK TO CLIPS</button>
     ${p.slug === UNSORTED ? "Unsorted" : `<button class="project-name" title="Rename project" data-project-rename>${esc(p.name)} ✎</button>
       <button class="btn" data-reveal="${esc(p.video)}" title="Show the recording in its project folder">OPEN IN FINDER</button>
-      <button class="btn tiny" data-project-status="${archived ? "unarchive" : "archive"}">${archived ? "UNARCHIVE" : "ARCHIVE"}</button>`}
+      <button class="btn tiny" data-project-status="${archived ? "unarchive" : "archive"}">${archived ? "UNARCHIVE" : "ARCHIVE"}</button>
+      <button class="btn tiny danger" data-project-delete title="Move this project folder to the Trash">DELETE</button>`}
   </div>`;
+}
+
+// Moves the whole project folder (recording, scans, memes, cuts) to the Trash; rendered videos in Review stay.
+function deleteDialog(project) {
+  const dialog = $("#delete-dialog");
+  $("#delete-name").textContent = project.name;
+  dialog.onclose = async () => {
+    if (dialog.returnValue !== "delete") return;
+    if (await act({ do: "project-delete", key: project.slug }) && S.project === project.slug) {
+      selectProject(null);
+      await poll();
+    }
+  };
+  dialog.showModal();
 }
 
 // The macOS shell has no WKUIDelegate handler for window.prompt().
@@ -559,9 +575,10 @@ function renderBoard() {
 
 function jobHTML(j, open) {
   const cls = j.running ? "run" : j.ok ? "ok" : "fail";
-  const mark = j.running ? `<span class="spinner"></span>` : j.ok ? "✓" : "✗";
+  const mark = j.running ? `<span class="spinner"></span>` : j.ok ? "✓" : j.canceled ? "⊘" : "✗";
+  const stop = j.running ? `<button class="btn tiny danger" data-cancel-job="${j.id}" title="Stop this job">CANCEL</button>` : "";
   return `<div class="job ${cls}" data-job="${j.id}">
-    <div class="job-top">${mark} <span>${esc(j.title)}</span><span class="last">${esc(j.lines.at(-1) || "")}</span><span class="when">${ago(j.running ? j.started : j.ended)}</span></div>
+    <div class="job-top">${mark} <span>${esc(j.title)}</span><span class="last">${esc(j.lines.at(-1) || "")}</span><span class="when">${ago(j.running ? j.started : j.ended)}</span>${stop}</div>
     ${open ? `<pre class="log">${esc(j.lines.join("\n")) || '<span class="t">no output yet</span>'}</pre>` : ""}
   </div>`;
 }
@@ -1657,6 +1674,10 @@ document.addEventListener("click", async (e) => {
     store.set("dock", S.dock ? "1" : "0");
     return renderDock();
   }
+  if (t.dataset.cancelJob) {
+    await act({ do: "cancel", text: t.dataset.cancelJob });
+    return;
+  }
   if (t.classList.contains("job-top")) {
     const id = +t.closest("[data-job]").dataset.job;
     S.jobOpen.has(id) ? S.jobOpen.delete(id) : S.jobOpen.add(id);
@@ -1677,6 +1698,8 @@ document.addEventListener("click", async (e) => {
     return render();
   }
   if (t.id === "project-cancel") return $("#project-dialog").close();
+  if (t.id === "delete-cancel") return $("#delete-dialog").close();
+  if (t.hasAttribute("data-project-delete")) return deleteDialog(clipView(S.data).current);
   if (t.dataset.projectNew) return projectDialog(t.dataset.projectNew);
   if (t.hasAttribute("data-project-rename")) return projectDialog(null, clipView(S.data).current);
   if (t.dataset.projectStatus) {
@@ -1716,7 +1739,7 @@ document.addEventListener("click", async (e) => {
     S.showAllPosted = true;
     return renderBoard();
   }
-  if (t.hasAttribute("data-render-project")) return act({ do: "memes", key: S.project });
+  if (t.dataset.renderProject) return act({ do: "memes", key: t.dataset.renderProject });
   if (t.hasAttribute("data-post-all") && S.tab === "clips" && S.project) {
     const view = clipView(S.data);
     const count = view.items.filter((x) => x._t === "m" && x.status === "rendered").length;
@@ -1735,7 +1758,7 @@ document.addEventListener("click", async (e) => {
   if (t.id === "accent-toggle" || t.id === "theme-toggle") return toggleSkin(t.id);
 
   const key = S.open?.key || "";
-  if (["meme-render", "memes"].includes(t.dataset.do) && $("#meme-draft")) {
+  if (t.dataset.do === "meme-render" && $("#meme-draft")) {
     const draft = $("#meme-draft");
     const saved = S.data.memes.find((m) => m.id === key)?.draft;
     if (draft.value !== saved && !await act({ do: "meme-save", key, text: draft.value })) return;
@@ -1759,7 +1782,7 @@ document.addEventListener("click", async (e) => {
     if (!Number.isInteger(minScore) || minScore < 0 || minScore > 100) return toast("Score floor must be a whole number from 0 to 100", true);
     return act({ do: "automemes", key, min_score: minScore });
   }
-  if (t.dataset.do) return act({ do: t.dataset.do, key: t.dataset.do === "memes" ? "" : key });
+  if (t.dataset.do) return act({ do: t.dataset.do, key });
   if (t.dataset.arm) {
     if (S.armed !== t.dataset.arm) {
       S.armed = t.dataset.arm;

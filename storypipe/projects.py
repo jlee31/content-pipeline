@@ -185,6 +185,16 @@ def set_status(cfg, slug, status):
     return item
 
 
+def delete(cfg, slug):
+    """Move a project folder to the Trash so a mistaken delete can be undone from Finder."""
+    item = _get(cfg, slug)
+    trash = Path(cfg.get("trash_dir", Path.home() / ".Trash"))
+    trash.mkdir(parents=True, exist_ok=True)
+    taken = {path.name for path in trash.iterdir()}
+    shutil.move(item.folder, trash / _available(item.slug, taken))
+    return item
+
+
 def _memes_by_video(cfg):
     by_video = {}
     for path in meme_files(cfg):

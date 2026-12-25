@@ -9,7 +9,7 @@ from storypipe import projects as p
 def cfg(tmp_path):
     return dict(root=tmp_path, projects_dir=tmp_path/"content/gta/projects",
                 work_dir=tmp_path/"work", cuts_dir=tmp_path/"output/cuts",
-                memes_dir=tmp_path/"content/gta/unsorted")
+                memes_dir=tmp_path/"content/gta/unsorted", trash_dir=tmp_path/"Trash")
 
 
 def put(path, text=""):
@@ -168,6 +168,21 @@ def test_set_status_rejects_unknown(cfg, project):
         p.set_status(cfg, project.slug, "bad")
 
 
+def test_delete_moves_project_to_trash(cfg, project):
+    put(project.folder/"memes/a.md", "clip: x")
+    put(cfg["trash_dir"]/project.slug)
+    assert p.delete(cfg, project.slug).slug == project.slug
+    assert not project.folder.exists() and p.load_all(cfg) == []
+    assert (cfg["trash_dir"]/f"{project.slug}-2/memes/a.md").read_text() == "clip: x"
+
+
+def test_delete_rejects_unknown_or_escaping_slug(cfg, project):
+    for slug in ("nope", "..", "", "../dec-22-02-08"):
+        with pytest.raises(SystemExit):
+            p.delete(cfg, slug)
+    assert project.video.exists()
+
+
 def test_bad_scan_leaves_original_intact(cfg, recording):
     put(p.scan_file(cfg, recording), "{")
     with pytest.raises(SystemExit):
@@ -185,6 +200,8 @@ def test_project_cli(cfg, recording, monkeypatch, capsys):
     assert capsys.readouterr().out.endswith("test-drive\tarchived\tCity\tr.mov\n")
     cli.main(["project", "unarchive", "test-drive"])
     assert p.load_all(cfg)[0].status == "active"
+    cli.main(["project", "delete", "test-drive"])
+    assert capsys.readouterr().out.endswith("Moved City to the Trash\n") and p.load_all(cfg) == []
 
 
 def test_drive_paths_and_peek_follow_project(cfg, recording):

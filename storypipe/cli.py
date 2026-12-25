@@ -6,7 +6,7 @@
   batch                                      -> make every script in content/reddit/scripts/ not rendered yet
 
   project new <recording> [--name N] | list | migrate [--dry-run]
-  project rename <slug> <name> | archive <slug> | unarchive <slug>
+  project rename <slug> <name> | archive <slug> | unarchive <slug> | delete <slug>
   scan [file|folder] [--force]               -> find good moments + dead seconds in recordings
   find <recording> --notes "..." [--force]   -> find stretches that match a description
   peek <file> <start> <end>                  -> frame sheet of one stretch (to fine-tune a clip)
@@ -154,10 +154,13 @@ def main(argv=None):
             item = projects.create(cfg, Path(values[0]), args.name)
         elif action == "rename" and len(values) == 2:
             item = projects.rename(cfg, *values)
+        elif action == "delete" and len(values) == 1:
+            item = projects.delete(cfg, values[0])
+            return print(f"Moved {item.name} to the Trash")
         elif action in ("archive", "unarchive") and len(values) == 1:
             item = projects.set_status(cfg, values[0], "active" if action == "unarchive" else "archived")
         else:
-            p.error("project new <recording> [--name N] | list | migrate [--dry-run] | rename <slug> <name> | archive <slug> | unarchive <slug>")
+            p.error("project new <recording> [--name N] | list | migrate [--dry-run] | rename <slug> <name> | archive <slug> | unarchive <slug> | delete <slug>")
         return print(f"{item.name} ({item.status}) · {item.slug}")
     # Utilities and stats handle their own state. In particular, stats reports must stay read-only.
     if args.command == "sound":
