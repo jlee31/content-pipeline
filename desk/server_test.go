@@ -325,7 +325,7 @@ func TestMemeDelete(t *testing.T) {
 	if _, err := s.act(action{Do: "meme-delete", Key: "bad-clip"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"content/gta/memes/bad-clip.md", "output/review/bad-clip.mp4", "output/review/bad-clip.jpg", "output/review/bad-clip.txt"} {
+	for _, p := range []string{"content/gta/unsorted/bad-clip.md", "output/review/bad-clip.mp4", "output/review/bad-clip.jpg", "output/review/bad-clip.txt"} {
 		if _, err := os.Stat(filepath.Join(root, p)); !os.IsNotExist(err) {
 			t.Errorf("%s should be gone, err=%v", p, err)
 		}

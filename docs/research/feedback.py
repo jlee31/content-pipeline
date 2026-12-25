@@ -242,7 +242,7 @@ def implicit(video, root=ROOT, events=None):
     events = Path(events) if events else root / "work" / "rank" / "events.jsonl"
     posted = set((root / "posted.txt").read_text().split()) if (root / "posted.txt").exists() else set()
     out = []
-    for md in sorted((root / "content" / "gta" / "memes").glob("*.md")):
+    for md in sorted((root / "content" / "gta" / "unsorted").glob("*.md")):
         f = _meme_fields(md.read_text(errors="ignore"))
         if not f.get("clip") or vkey(f["clip"]) != video or not f.get("start"):
             continue

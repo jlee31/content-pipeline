@@ -186,7 +186,7 @@ def effect_library():
     """Filenames Storydesk can drop on a meme: loose files in the sound and reaction folders."""
     sounds = sorted({p.name for directory in ("assets/soundeffects", "assets/trending")
                      for p in (ROOT / directory).glob("*") if p.suffix.lower() in _SOUND_EXT})
-    photos = sorted(p.name for p in (ROOT / "content/gta/memes/reactions").glob("*")
+    photos = sorted(p.name for p in (ROOT / "assets/reactions").glob("*")
                     if p.suffix.lower() in _REACTION_EXT)
     return sounds, photos
 
@@ -513,7 +513,7 @@ def revise_meme(cfg, source, notes, draft=None, use=None):
     current = original.decode() if draft is None else draft
     sounds = sorted({p.name for directory in ("assets/soundeffects", "trending")
                      for p in (ROOT / directory).glob("*") if p.suffix.lower() in {".mp3", ".wav", ".m4a", ".ogg"}})
-    photos = sorted(p.name for p in (ROOT / "content/gta/memes/reactions").glob("*")
+    photos = sorted(p.name for p in (ROOT / "assets/reactions").glob("*")
                     if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".webp"})
     compilation = ""
     if meme.compilation_parts(path) is not None or "parts:" in current:

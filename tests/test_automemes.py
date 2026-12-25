@@ -168,8 +168,8 @@ def test_finish_memes_saves_a_tightened_draft_and_retries_a_bad_one(tmp_path, mo
     memes.mkdir()
     (tmp_path / "assets/soundeffects").mkdir(parents=True)
     (tmp_path / "assets/soundeffects/vine-boom.mp3").write_bytes(b"1")
-    (tmp_path / "content/gta/memes/reactions").mkdir(parents=True)
-    (tmp_path / "content/gta/memes/reactions/this-is-fine.gif").write_bytes(b"1")
+    (tmp_path / "assets/reactions").mkdir(parents=True)
+    (tmp_path / "assets/reactions/this-is-fine.gif").write_bytes(b"1")
     (tmp_path / "rec.mov").write_bytes(b"")
     good = memes / "rec-10.md"
     bad = memes / "rec-80.md"

@@ -22,12 +22,12 @@ scan:
   pre: 20               # seconds before the peak in each candidate window
   post: 10              # seconds after
 
-# Captioned gameplay clips: one file per clip in content/gta/memes/ (format in AGENTS.md); `python -m storypipe memes`.
+# Captioned gameplay clips: one file per clip in content/gta/projects/<slug>/memes/; `dir` holds legacy ones with no project (format in AGENTS.md); `python -m storypipe memes`.
 sounds:
   dir: assets/sounds
 
 memes:
-  dir: content/gta/memes
+  dir: content/gta/unsorted
   min_score: 70         # automemes drafts saved moments at or above this rubric score. 0 keeps every
                         # saved moment, including low scores, so posted performance can be compared with the rubric.
   tags: "#gta6 #gta #gtavi #gaming #fyp"

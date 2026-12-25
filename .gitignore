@@ -31,8 +31,8 @@ content/reddit/scripts/*
 sample_story.md
 
 # captioned clips (meme scripts)
-content/gta/memes/*
-!content/gta/memes/.gitkeep
+content/gta/unsorted/*
+!content/gta/unsorted/.gitkeep
 
 # hand-written trending notes stay local; the research loop commits its account list and briefs
 assets/trending/*
@@ -92,3 +92,6 @@ content/gta/projects/*/*.mp4
 content/gta/projects/*/*.mkv
 content/gta/projects/*/scan/
 content/gta/projects/*/cuts/
+
+# reaction images for memes (yours)
+assets/reactions/
