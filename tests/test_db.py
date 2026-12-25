@@ -43,6 +43,22 @@ def test_set_status_creates_missing_item(cfg):
     assert db.items(cfg)[0]["id"] == "new"
 
 
+def test_stats_schema_migrates_calendar_day_rows(cfg):
+    path = cfg["work_dir"] / "pipeline.db"
+    with sqlite3.connect(path) as con:
+        con.execute("""CREATE TABLE stats (
+            item_id TEXT NOT NULL, day TEXT NOT NULL, views INTEGER, avg_view_seconds REAL, avg_view_pct REAL,
+            likes INTEGER, PRIMARY KEY (item_id, day))""")
+        con.execute("INSERT INTO stats VALUES ('clip', '2026-12-01', 9, NULL, NULL, 1)")
+        con.execute("PRAGMA user_version = 1")
+    with db.connect(cfg) as con:
+        rows = {(r["platform"], r["snapshot"]): r["views"] for r in con.execute("SELECT * FROM stats")}
+        pk = [row["name"] for row in con.execute("PRAGMA table_info(stats)") if row["pk"]]
+    assert pk == ["item_id", "platform", "snapshot"]
+    assert rows[("youtube", "2026-12-01")] == 9
+    assert rows[("youtube", "latest")] == 9
+
+
 def test_record_upload(cfg):
     db.record_upload(cfg, "a", "youtube", {"id": "y1", "url": "https://youtu.be/y1", "privacy": "private"})
     (up,) = db.uploads(cfg, "a")
