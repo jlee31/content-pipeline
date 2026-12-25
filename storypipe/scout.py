@@ -13,7 +13,7 @@ from storypipe.background import probe_duration
 from storypipe.config import ROOT, posted
 
 
-def keepers(cfg, video, use=None, only_flags=False):
+def keepers(cfg, video, use=None, only_flags=False, floor=70):
     video = Path(video)
     flag_errors = {}
     moments = []
@@ -35,10 +35,12 @@ def keepers(cfg, video, use=None, only_flags=False):
         except (OSError, ValueError, SystemExit, subprocess.SubprocessError) as exc:
             flag_errors[peak] = str(exc)
             continue
-        picks.append(dict(peak=peak, start=start, end=end, reason=(match or {}).get("clip_reason", ""), note=flag["note"]))
+        picks.append(dict(peak=peak, start=start, end=end, reason=(match or {}).get("clip_reason", ""),
+                          note=flag["note"], score=(match or {}).get("clip_score")))
     for m in sorted(moments, key=lambda m: -m["clip_score"]):
-        if m["clip_score"] >= 70:
-            picks.append(dict(peak=int(m["peak"]), start=m["start"], end=m["end"], reason=m.get("clip_reason", ""), note=""))
+        if m["clip_score"] >= floor:
+            picks.append(dict(peak=int(m["peak"]), start=m["start"], end=m["end"], reason=m.get("clip_reason", ""),
+                              note="", score=m["clip_score"]))
     unique = []
     for p in picks:
         p["start"], p["end"] = max(0, p["start"]), min(duration, p["end"])
@@ -81,11 +83,13 @@ def covered(cfg, video, start, end):
     return False
 
 
-def write_meme(path, video, start, end, caption="", beats=(), options=None):
+def write_meme(path, video, start, end, caption="", beats=(), options=None, *, score=None):
     clip = video.resolve()
     if clip.is_relative_to(ROOT):
         clip = clip.relative_to(ROOT)
     lines = [f"clip: {clip}", f"start: {flags.clock(start)}", f"end: {flags.clock(end)}", f"caption: {caption}"]
+    if score is not None:
+        lines.append(f"score: {score}")
     options = options or {}
     lines.extend(f"{k}: {options[k]}" for k in ("speed", "layout", "zoom", "audio") if k in options)
     lines.append("---")
@@ -254,7 +258,7 @@ def finish(cfg, video, keeper, use=None, *, draft=False, sound_files=None, top_e
         results = []
         for caption in lines:
             path = free_path(cfg, draft_name(video, peak), video)
-            write_meme(path, video, start, end, caption, beats, cut)
+            write_meme(path, video, start, end, caption, beats, cut, score=keeper.get("score"))
             try:
                 duration = end-start if draft else meme.run(cfg, path)
             except (SystemExit, OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -270,9 +274,9 @@ def finish(cfg, video, keeper, use=None, *, draft=False, sound_files=None, top_e
         return [("SKIPPED", f"{peak}: {exc}")]
 
 
-def run(cfg, video, use=None, only_flags=False, *, draft=False):
+def run(cfg, video, use=None, only_flags=False, floor=70, *, draft=False):
     results = []
-    picks = keepers(cfg, video, use, only_flags)
+    picks = keepers(cfg, video, use, only_flags, floor)
     resources = {}
     if picks and not draft:
         resources = dict(sound_files=sounds(), top_examples=examples(cfg))
@@ -284,8 +288,8 @@ def run(cfg, video, use=None, only_flags=False, *, draft=False):
     return results or [("SKIPPED", "No reviewed clips reached editing priority.")]
 
 
-def drafts(cfg, video, use=None, only_flags=False):
-    return run(cfg, video, use, only_flags, draft=True)
+def drafts(cfg, video, use=None, only_flags=False, floor=70):
+    return run(cfg, video, use, only_flags, floor, draft=True)
 
 
 def examples(cfg, n=5):

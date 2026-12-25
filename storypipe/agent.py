@@ -388,11 +388,12 @@ def memes(cfg, video, use=None, only_flags=False, *, drafts_only=False, min_scor
     if not scanned and not marked:
         raise SystemExit(f"{video.name} isn't scanned or flagged yet: run `scan` on it, or flag moments in Storydesk")
     mode = mode or (cfg.get("agents") or {}).get("automemes_mode", "legacy")
+    floor = edit_floor(cfg, min_score)
     if mode == "scout":
         from storypipe import scout
         pick = scout.drafts if drafts_only else scout.run
         with usage.attribute_to("automemes-scout"):
-            results = pick(cfg, video, use, only_flags)
+            results = pick(cfg, video, use, only_flags, floor)
         for kind, rest in results:
             print(f"  {kind}: {rest}", flush=True)
         return results
@@ -434,7 +435,6 @@ Report RESULT: <name> <seconds>s for each draft or SKIPPED: <reason>."""
             f"Bash(.venv/bin/python -m storypipe {command}:*)"
             for command in ("meme", "memes", "render", "batch", "make")
         )]
-    floor = edit_floor(cfg, min_score)
     scored_moments = []
     if scanned and not only_flags:
         from storypipe.clip_review import review

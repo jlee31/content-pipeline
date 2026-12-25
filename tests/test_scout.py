@@ -41,6 +41,8 @@ def test_keepers_prefer_flags_and_high_scores(ctx, monkeypatch):
     monkeypatch.setattr(scout, "probe_duration", lambda v: 600)
     picks = scout.keepers(cfg, video)
     assert len(picks) == 3 and picks[0]["note"] == "lol"
+    assert [(p["peak"], p.get("score")) for p in scout.keepers(cfg, video, floor=0)] == [
+        (11, 84), (50, 60), (100, 72), (500, None)]
     assert [p["peak"] for p in scout.keepers(cfg, video, only_flags=True)] == [11,500]
 
 
@@ -96,12 +98,14 @@ def test_invalid_cut(patch):
 
 def test_drafts_locate_once_per_keeper(ctx, monkeypatch):
     cfg, video = ctx
-    monkeypatch.setattr(scout, "keepers", lambda *a: [KEEPER,dict(KEEPER,peak=40,start=30,end=60)])
+    monkeypatch.setattr(scout, "keepers", lambda *a: [KEEPER,dict(KEEPER,peak=40,start=30,end=60,score=61)])
     answers = iter([dict(keep=False,why="no payoff"),dict(LOCATED,payoff=40)])
     monkeypatch.setattr(scout.llm, "ask", lambda *a: json.dumps(next(answers)))
     monkeypatch.setattr(scout.scan, "contact_sheet", lambda *a, **kw: None)
     results = scout.drafts(cfg,video)
     assert results[0] == ("SKIPPED", "15: no payoff") and results[1][0] == "RESULT"
+    draft, = cfg["memes_dir"].glob("*.md")
+    assert "score: 61\n" in draft.read_text()
 
 
 def test_caption_judge_and_examples(ctx, monkeypatch):

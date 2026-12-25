@@ -202,8 +202,12 @@ def test_scout_routing(tmp_path, monkeypatch, draft):
     cfg = {"work_dir": tmp_path, "agents": {"automemes_mode": "scout" if draft else "legacy"}}
     (tmp_path / "scan").mkdir()
     (tmp_path / "scan/rec.json").touch()
-    monkeypatch.setattr(scout, "drafts" if draft else "run", lambda *args: [("RESULT", "ok")])
-    assert agent.memes(cfg, tmp_path / "rec.mov", drafts_only=draft, mode=None if draft else "scout") == [("RESULT","ok")]
+    def pick(cfg, video, use, only_flags, floor):
+        assert floor == 0
+        return [("RESULT", "ok")]
+    monkeypatch.setattr(scout, "drafts" if draft else "run", pick)
+    assert agent.memes(cfg, tmp_path / "rec.mov", drafts_only=draft, min_score=0,
+                       mode=None if draft else "scout") == [("RESULT","ok")]
 
 
 def test_scout_usage_attribution(tmp_path,monkeypatch):
