@@ -398,6 +398,23 @@ textarea:focus, .field input:focus { border-color: var(--ac); box-shadow: var(--
 #meme-ruler { height: 38px; margin: 4px 0 0; background-image: repeating-linear-gradient(to right, var(--border) 0 1px, transparent 1px 25%); }
 .meme-cue { position: absolute; top: 6px; width: 8px; height: 10px; border-radius: 2px; background: var(--info); }
 .meme-cue.reaction { top: 21px; background: var(--ac); }
+.meme-cue.m, .meme-cue.f { top: 0; height: 100%; width: 4px; background: #75dcff; }
+.meme-cue.f { background: #ff9bc9; }
+.dialogue-heading, .dialogue-row { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
+.dialogue-heading { justify-content: space-between; }
+.dialogue-controls { flex-wrap: wrap; }
+.dialogue-heading .sec { margin: 0; }
+.dialogue-row label { font: 11px var(--mono); color: var(--body); white-space: nowrap; }
+.dialogue-row input { min-width: 0; flex: 1; background: var(--b0); border: 1px solid var(--border-strong); color: var(--fg); font: 500 13px var(--ui); padding: 8px; border-radius: var(--r); }
+.dialogue-row input:focus { outline: 1px solid var(--ac); }
+.dialogue-row input[type=number] { width: 6.5em; flex: none; font: 12px var(--mono); }
+.dialogue-row select:has(option:first-child:checked) { color: #75dcff; }
+.dialogue-row select:has(option:last-child:checked) { color: #ff9bc9; }
+#dialogue-lines { max-height: 200px; overflow: auto; padding: 2px; margin-top: 8px; }
+#dialogue-status { color: var(--warn); font-size: 12px; overflow-wrap: anywhere; }
+#dialogue-preview { background: var(--b1); border: 1px solid var(--border-strong); border-radius: 10px; color: var(--fg); }
+#dialogue-preview::backdrop { background: var(--scrim); }
+#dialogue-preview video { display: block; height: 76vh; max-width: 86vw; aspect-ratio: 9/16; }
 .reaction-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; }
 .reaction-item { display: grid; gap: 4px; justify-items: center; min-width: 0; cursor: grab; }
 .reaction-item img { width: 100%; height: 45px; object-fit: contain; }
