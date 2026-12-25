@@ -288,7 +288,6 @@ func scanMemes(root string) []Meme {
 			m.Project = filepath.Base(filepath.Dir(filepath.Dir(rel)))
 		}
 		speed := 1.0
-		title := ""
 		for _, line := range strings.Split(head, "\n") {
 			k, v, ok := strings.Cut(line, ":")
 			if !ok {
@@ -305,8 +304,6 @@ func scanMemes(root string) []Meme {
 				m.End = v
 			case "caption":
 				m.Caption = v
-			case "title":
-				title = v
 			case "parts":
 				for _, id := range strings.Split(v, ",") {
 					if id = strings.TrimSpace(id); id != "" {
@@ -328,11 +325,7 @@ func scanMemes(root string) []Meme {
 				m.Beats = append(m.Beats, strings.TrimSpace(line))
 			}
 		}
-		if m.Parts == nil {
-			m.Seconds = (clockSecs(m.End) - clockSecs(m.Start)) / speed
-		} else if m.Caption == "" {
-			m.Caption = title
-		}
+		m.Seconds = (clockSecs(m.End) - clockSecs(m.Start)) / speed
 		video := filepath.Join(root, reviewDir, m.ID+".mp4")
 		switch {
 		case posted[m.ID]:
@@ -357,8 +350,7 @@ func scanMemes(root string) []Meme {
 	return out
 }
 
-// compilations sums each compilation's length from its parts in the same folder, and marks it stale when
-// a part's draft or render is newer than the compilation's render.
+// compilations marks a compilation stale when one of its parts (same folder) has a newer draft or render.
 func compilations(root string, memes []Meme) {
 	byKey := map[string]Meme{}
 	for _, m := range memes {
@@ -374,7 +366,6 @@ func compilations(root string, memes []Meme) {
 			if !ok {
 				continue
 			}
-			memes[i].Seconds += part.Seconds
 			if m.Status == "rendered" && part.Modified > video {
 				memes[i].Status = "stale"
 			}

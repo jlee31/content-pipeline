@@ -667,7 +667,9 @@ func (s *server) act(a action) (string, error) {
 			return "", fmt.Errorf("no recording %q", a.Key)
 		}
 		if projectOf(s.root, p) == nil {
-			if !strings.HasPrefix(rel, recordingsDir+"/") && !strings.HasPrefix(rel, legacyVideos+"/") {
+			// A project's cuts/ video is a valid clip source too: compilations use their joined parts from there.
+			cut := projectMedia(rel) && strings.Contains(rel, "/cuts/")
+			if !cut && !strings.HasPrefix(rel, recordingsDir+"/") && !strings.HasPrefix(rel, legacyVideos+"/") {
 				return "", fmt.Errorf("no recording %q", a.Key)
 			}
 			switch a.Do {
