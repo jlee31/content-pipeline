@@ -8,7 +8,7 @@ from tempfile import NamedTemporaryFile
 
 import numpy as np
 
-from storypipe import flags, llm, projects, scan
+from storypipe import flags, llm, parallel, projects, scan
 from storypipe.config import ROOT, read_json, write_json
 
 GUIDE = ROOT / "docs/guides/SCORING.md"
@@ -179,7 +179,8 @@ def review(cfg, video, data, use=None, flag_errors=None):
             pending.append(m)
         else:
             reviewed.append(previous)
-    for offset in range(0, len(pending), 8):
+
+    def score_batch(offset):
         batch = pending[offset:offset + 8]
         sheets = "\n".join(f"{m['peak']} {m['sheet']}" for m in batch)
         prompt = REVIEW_PROMPT.format(sheets=sheets, guide=guide)
@@ -190,14 +191,15 @@ def review(cfg, video, data, use=None, flag_errors=None):
         for attempt in range(2):
             answer = llm.ask(cfg, "automemes", prompt, [m["sheet"] for m in batch], use)
             try:
-                reviewed.extend(grade(batch, loads_review(answer)))
-                break
+                return grade(batch, loads_review(answer))
             except (ValueError, KeyError, TypeError) as exc:
                 error = exc
                 if attempt == 0:
                     print(f"Incomplete rubric review of peaks {peaks}: {exc}; retrying", flush=True)
-        else:
-            raise SystemExit(f"Incomplete rubric review of peaks {peaks}: {error}")
-        # A later batch can still fail. Keep finished scores so the next run skips them.
+        raise SystemExit(f"Incomplete rubric review of peaks {peaks}: {error}")
+
+    for _, scored in parallel.each(score_batch, range(0, len(pending), 8), parallel.limit(cfg)):
+        reviewed = sorted([*reviewed, *scored], key=lambda m: m["peak"])
+        # Another batch can still fail. Keep finished scores so the next run skips them.
         save_review(scan.scan_path(cfg, video), data, reviewed, fingerprint, ranges)
     return save_review(scan.scan_path(cfg, video), data, reviewed, fingerprint, ranges)
