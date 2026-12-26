@@ -34,8 +34,8 @@ def record(cfg, log, item_id, platform, result):
     result = {"at": db.now(), **result}
     result["method"] = method = result.get("method") or "api"
     prior = log.get(item_id, {}).get(platform) or {}
-    if prior.get("id") and prior["id"] == result.get("id"):  # recorded again: keep who posted it and when
-        result = {**{k: prior[k] for k in ("posted_by", "public_at") if prior.get(k)}, **result}
+    if prior.get("id") and prior["id"] == result.get("id"):  # recorded again: keep who posted it, when and where
+        result = {**{k: prior[k] for k in ("posted_by", "public_at", "account") if prior.get(k)}, **result}
     posted_by = result.get("posted_by")
     already_posted = item_id in posted(cfg)
     had_receipt = any(row["platform"] == platform and row.get("remote_id")

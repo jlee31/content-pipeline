@@ -482,6 +482,40 @@ def test_scheduled_pull_stores_the_24h_snapshot_within_the_hour(tmp_path, monkey
     assert stats.due(cfg, cli_when) == []
 
 
+def test_clip_keeps_its_youtube_account_after_the_draft_is_gone(tmp_path, monkeypatch):
+    """Uploads from before the account was recorded, each with a different trace left behind."""
+    cfg = setup(tmp_path)
+    (cfg["memes_dir"] / "draft.md").write_text("")
+    (cfg["work_dir"] / "memes" / "rendered").mkdir(parents=True)  # its items row says 'story'
+    db.upsert_item(cfg, "kind", kind="meme")
+    snapshots.set_provenance(cfg, "provenance", "hand")
+    snapshots.capture(cfg, "snapshot", "youtube", result={"id": "yt", "account": "gta"})
+    clips = ["draft", "rendered", "kind", "provenance", "snapshot"]
+    for item_id in [*clips, "story", "leet-two-sum"]:
+        db.record_upload(cfg, item_id, "youtube", {"id": f"yt-{item_id}", "privacy": "private"})
+    logins = {}
+
+    def client(c, account, interactive):
+        def videos(**params):
+            logins[account] = sorted(params["id"].split(","))
+            return {"items": []}
+        return SimpleNamespace(videos=lambda: endpoint(videos))
+
+    monkeypatch.setattr(publish, "youtube_client", client)
+    monkeypatch.setattr(publish, "youtube_analytics_client", lambda *a: None)
+    stats.pull(cfg, platform="youtube")
+    assert logins == {"gta": sorted(f"yt-{i}" for i in clips), "stories": ["yt-story"], "lc": ["yt-leet-two-sum"]}
+
+
+def test_recorded_account_survives_losing_every_other_trace(tmp_path):
+    cfg = setup(tmp_path)
+    with publication.locked(cfg) as log:
+        publication.record(cfg, log, "clip", "youtube", {"id": "yt1234", "privacy": "private", "account": "gta"})
+    handpost.record(cfg, "clip", "youtube", remote_id="yt1234", at="2026-12-20T12:00:00Z")  # made public by hand
+    (cfg["work_dir"] / "pipeline.db").unlink()
+    assert publish.yt_account(cfg, "clip") == "gta"
+
+
 def test_cli_passes_if_due(monkeypatch):
     seen = {}
     monkeypatch.setattr(stats, "pull", lambda cfg, **kwargs: seen.update(kwargs) or True)
