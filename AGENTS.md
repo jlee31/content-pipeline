@@ -196,6 +196,8 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
 
 - `make check` runs the tracked secret guard, Go formatting, vet, Staticcheck, Go tests, Ruff, pytest and ShellCheck.
   Install Go, macOS Command Line Tools, ffmpeg, ShellCheck and the Python requirements first.
+- `make ci` runs what GitHub Actions runs (`make check`, the Go build and the Swift type-check) on this Mac, against a clean
+  checkout of the last commit. Commit first, then `make ci && git push`.
 - `make install` checks the checkout and installs Storydesk.app and the terminal binary together.
   `make version` reports the installed app build. Hover over STORYDESK for the running server build.
 - `make rollback` swaps both binaries with the previous pair. Python and work files stay on the current checkout.
