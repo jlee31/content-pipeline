@@ -230,6 +230,8 @@ In **Clips → Review → Blind comparison**, choose one recording, mark the mom
 
 Open **Stats** in Storydesk to sort posts by views and compare public YouTube videos by format, voice, speed, word count, or length. Instagram and TikTok posts appear in the same table. Select a YouTube video with retention data to see its curve. The tab pulls on opening when the last pull is at least 20 hours old. **Pull now** refreshes YouTube, then tries Instagram and TikTok.
 
+YouTube covers every video on each signed-in channel, whoever posted it and from whichever computer. A video with no upload record here is listed by its YouTube title, and its 24h, 72h and 7d snapshots stay empty for marks more than a day in the past when it is first seen. Instagram and TikTok cover only posts recorded here.
+
 Each video × platform keeps a latest pull plus write-once snapshots at 24h, 72h and 7d. Age is measured from the actual public time, not the upload clock. Private YouTube videos are stored with `privacy = private` and do not start that clock. TikTok `SELF_ONLY` posts likewise wait until you record `public_at` after flipping them public. PR #41's publish snapshots are not on `main`; until that lands, public time comes from YouTube `publishedAt` when the video is public, Instagram upload receipts, and any `public_at` you record.
 
 To take those snapshots on time while Storydesk is closed, turn on the hourly background pull (macOS):
