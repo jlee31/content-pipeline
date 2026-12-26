@@ -3,6 +3,8 @@ import sys
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import pytest
+
 from storypipe import cli, config, db, handpost, publication, publish, snapshots, stats
 
 
@@ -13,6 +15,15 @@ def setup(tmp_path):
     for key in ("scripts_dir", "memes_dir", "review_dir"):
         cfg[key].mkdir()
     return cfg
+
+
+REAL_CHANNEL_UPLOADS = stats.channel_uploads
+
+
+@pytest.fixture(autouse=True)
+def channel_without_a_fake_is_empty(monkeypatch):
+    """Tests about recorded uploads fake only videos.list; the listing is real for a client that has channels."""
+    monkeypatch.setattr(stats, "channel_uploads", lambda yt: REAL_CHANNEL_UPLOADS(yt) if hasattr(yt, "channels") else [])
 
 
 def endpoint(answer):
@@ -558,3 +569,78 @@ def test_tiktok_pull_leaves_out_ids_that_would_fail_the_batch(tmp_path, monkeypa
     assert "'ZMabc12' is not a video id" in capsys.readouterr().out
     rows = {row["item_id"]: row for row in stats.report(cfg, when)["rows"]}
     assert rows["good"]["views_24h"] == 900 and rows["short"].get("views") is None
+
+
+def fake_channel(monkeypatch, videos):
+    """A signed-in gta channel. videos: id -> (title, publishedAt), changeable between pulls; two per page."""
+    monkeypatch.setattr(publish, "yt_token", lambda cfg, account: SimpleNamespace(exists=lambda: account == "gta"))
+
+    def playlist(pageToken=None, **params):
+        assert params["playlistId"] == "UU1"
+        ids, start = list(videos), int(pageToken or 0)
+        return {"items": [{"snippet": {"title": videos[i][0]}, "contentDetails": {"videoId": i}} for i in ids[start:start + 2]],
+                **({"nextPageToken": str(start + 2)} if start + 2 < len(ids) else {})}
+
+    def details(**params):
+        return {"items": [{"id": i, "statistics": {"viewCount": "100"}, "status": {"privacyStatus": "public"},
+                           "contentDetails": {"duration": "PT12S"},
+                           "snippet": {"title": videos[i][0], "publishedAt": videos[i][1]}}
+                          for i in params["id"].split(",") if i in videos]}
+
+    def client(cfg, account, interactive):
+        assert account == "gta"
+        return SimpleNamespace(
+            channels=lambda: endpoint(lambda **k: {"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "UU1"}}}]}),
+            playlistItems=lambda: endpoint(playlist), videos=lambda: endpoint(details))
+
+    monkeypatch.setattr(publish, "youtube_client", client)
+    monkeypatch.setattr(publish, "youtube_analytics_client", lambda *a: None)
+
+
+def test_youtube_pull_covers_videos_posted_from_elsewhere(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    (cfg["work_dir"] / "memes" / "mine").mkdir(parents=True)
+    db.record_upload(cfg, "mine", "youtube", {"id": "vid-mine", "privacy": "private"})
+    videos = {"vid-mine": ("Mine", "2026-12-20T00:00:00Z"), "vid-old": ("Old one", "2026-12-01T00:00:00Z"),
+              "vid-new": ("New one", "2026-12-19T22:00:00Z")}
+    fake_channel(monkeypatch, videos)
+    when = datetime(2026, 12, 21, 1, tzinfo=timezone.utc)
+    assert stats.pull(cfg, when, platform="youtube")
+    report = stats.report(cfg, when)
+    rows = {row["item_id"]: row for row in report["rows"]}
+    assert set(rows) == {"mine", "vid-old", "vid-new"}  # vid-mine is not listed twice
+    assert {(row["account"], row["views"]) for row in rows.values()} == {("gta", 100)}
+    assert rows["vid-old"]["youtube_title"] == "Old one" and rows["vid-old"]["kind"] == "meme"
+    assert rows["vid-new"]["views_24h"] == 100
+    # 20 days old when first seen: today's total isn't its 24h number, and it isn't owed one
+    assert [rows["vid-old"][k] for k in ("views_24h", "views_72h", "views_7d")] == [None] * 3
+    assert report["due"] == []
+
+    del videos["vid-old"]
+    stats.pull(cfg, when, platform="youtube")
+    rows = {row["item_id"]: row for row in stats.report(cfg, when)["rows"]}
+    assert rows["vid-old"]["privacy"] == "gone"
+
+
+def test_linking_a_channel_video_moves_its_stats_to_the_item(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    fake_channel(monkeypatch, {"vid-new": ("New one", "2026-12-20T00:00:00Z")})
+    stats.pull(cfg, datetime(2026, 12, 21, 1, tzinfo=timezone.utc), platform="youtube")
+    (cfg["work_dir"] / "memes" / "clip").mkdir(parents=True)
+    stats.link_manual(cfg, "clip", "youtube", "vid-new")
+    later = datetime(2026, 12, 21, 9, tzinfo=timezone.utc)
+    assert {row["item_id"] for row in stats.report(cfg, later)["rows"]} == {"clip"}
+    stats.pull(cfg, later, platform="youtube")
+    row, = stats.report(cfg, later)["rows"]
+    assert row["item_id"] == "clip" and row["snapshots"]["24h"]["age_hours"] == 25  # kept from the first pull
+
+
+def test_channel_listing_failure_still_pulls_recorded_uploads(tmp_path, monkeypatch, capsys):
+    cfg = setup(tmp_path)
+    (cfg["work_dir"] / "memes" / "mine").mkdir(parents=True)
+    db.record_upload(cfg, "mine", "youtube", {"id": "vid-mine", "privacy": "private"})
+    fake_channel(monkeypatch, {"vid-mine": ("Mine", "2026-12-20T00:00:00Z")})
+    monkeypatch.setattr(stats, "channel_uploads", lambda yt: (_ for _ in ()).throw(RuntimeError("quota")))
+    assert stats.pull(cfg, platform="youtube") is False
+    assert "could not list channel uploads" in capsys.readouterr().out
+    assert stats.report(cfg)["rows"][0]["views"] == 100

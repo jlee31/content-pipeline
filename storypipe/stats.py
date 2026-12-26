@@ -18,11 +18,12 @@ METRICS = ("views", "avg_view_seconds", "avg_view_pct", "engaged_views", "kept_3
 PLAYBACK_METRICS = "engagedViews,averageViewDuration,averageViewPercentage"
 PLATFORMS = ("youtube", "instagram", "tiktok")
 AGE_BUCKETS = (("24h", 24), ("72h", 72), ("7d", 168))
+OVERDUE_HOURS = 24  # past a mark by this much, a pull no longer says what the video had at that age
 REFRESH_HOURS = 20  # same as statsRefreshInterval in desk/stats.go
 STAT_FIELDS = (
     "views", "avg_view_seconds", "avg_view_pct", "likes", "comments", "privacy", "duration_s",
     "pulled_at", "published_at", "youtube_title", "engaged_views", "content_type", "kept_3s",
-    "analytics_status", "reach", "shares", "saves", "age_hours", "public_at", "source", "day",
+    "analytics_status", "reach", "shares", "saves", "age_hours", "public_at", "source", "day", "account",
 )
 IG_INSIGHT_METRICS = "views,reach,likes,comments,shares,saved,ig_reels_avg_watch_time,total_interactions"
 
@@ -189,21 +190,25 @@ def write_retention(con, item_id, platform, snapshot, curve, overwrite=True):
                     [(item_id, platform, snapshot, ratio, watch) for ratio, watch in curve])
 
 
-def store_snapshot(con, item_id, platform, metrics, stamp, public_at, curve=None, source="api"):
-    """Write the latest pull and the first observation of each reached age bucket."""
+def store_snapshot(con, item_id, platform, metrics, stamp, public_at, curve=None, source="api", skip_overdue=False):
+    """Write the latest pull and the first observation of each reached age bucket.
+
+    skip_overdue leaves long-past buckets empty instead of filing today's totals under them."""
     age = hours_between(public_at, stamp)
     row = {**metrics, "item_id": item_id, "platform": platform, "pulled_at": stamp,
            "public_at": public_at, "age_hours": age, "source": source, "day": stamp[:10]}
     existing = existing_snapshots(con, item_id, platform)
+    buckets = [name for name in due_buckets(age, existing)
+               if not (skip_overdue and age >= dict(AGE_BUCKETS)[name] + OVERDUE_HOURS)]
     with con:
         write_stat(con, {**row, "snapshot": "latest"}, overwrite=True)
         if curve is not None:
             write_retention(con, item_id, platform, "latest", curve, overwrite=True)
-        for bucket in due_buckets(age, existing):
+        for bucket in buckets:
             write_stat(con, {**row, "snapshot": bucket}, overwrite=False)
             if curve is not None:
                 write_retention(con, item_id, platform, bucket, curve, overwrite=False)
-    return due_buckets(age, existing)
+    return buckets
 
 
 def report_rows(analytics, remote_ids, day, dimension, metrics, **kwargs):
@@ -282,11 +287,49 @@ def youtube_metrics(remote, analytics, remote_id, playback, playback_error, day)
     return row, curve
 
 
+def channel_uploads(yt):
+    """(video id, title) of every upload on the signed-in channel, private ones included."""
+    response = yt.channels().list(part="contentDetails", mine=True).execute()
+    channels = response.get("items", [])
+    if len(channels) != 1:
+        raise ValueError("expected one signed-in YouTube channel")
+    playlist = channels[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    videos = []
+    token = None
+    while True:
+        page = yt.playlistItems().list(part="snippet,contentDetails", playlistId=playlist,
+                                       maxResults=50, pageToken=token).execute()
+        for row in page.get("items", []):
+            if remote := row.get("contentDetails", {}).get("videoId"):
+                videos.append((remote, row.get("snippet", {}).get("title")))
+        token = page.get("nextPageToken")
+        if not token:
+            return videos
+
+
+def adopt_channel_video(con, item_id, remote_id):
+    """A channel video was linked to an item: move the stats kept under its video id to the item."""
+    if item_id == remote_id or not con.execute(
+            "SELECT 1 FROM stats WHERE item_id=? AND platform='youtube' AND account IS NOT NULL", (remote_id,)).fetchone():
+        return
+    with con:
+        for table in ("stats", "retention"):
+            con.execute(f"UPDATE OR IGNORE {table} SET item_id=? WHERE item_id=? AND platform='youtube'", (item_id, remote_id))
+            con.execute(f"DELETE FROM {table} WHERE item_id=? AND platform='youtube'", (remote_id,))
+        con.execute("UPDATE stats SET account=NULL WHERE item_id=? AND platform='youtube'", (item_id,))
+
+
 def pull_youtube(cfg, stamp, snapshot_times):
+    """Stats for every recorded upload, plus every other video on each signed-in channel."""
     total = 0
     failed = False
+    recorded = upload_accounts(cfg)
+    linked = {u["remote_id"] for uploads in recorded.values() for u in uploads.values()}
     with closing(db.connect(cfg)) as con:
-        for account, uploads in upload_accounts(cfg).items():
+        for account in publish.ACCOUNTS:
+            uploads = dict(recorded.get(account, {}))
+            if not uploads and not publish.yt_token(cfg, account).exists():
+                continue
             try:
                 yt = publish.youtube_client(cfg, account, interactive=False)
             except (Exception, SystemExit) as exc:
@@ -298,6 +341,18 @@ def pull_youtube(cfg, stamp, snapshot_times):
                 analytics = publish.youtube_analytics_client(cfg, account)
             except (Exception, SystemExit) as exc:
                 print(f"{account}: Analytics API unavailable ({api_error(exc)})", flush=True)
+            for item_id, upload in uploads.items():
+                adopt_channel_video(con, item_id, upload["remote_id"])
+            # Seen on an earlier pull: ask again even if it left the channel, so it shows as gone.
+            others = {row["item_id"] for row in con.execute(
+                "SELECT DISTINCT item_id FROM stats WHERE platform='youtube' AND account=?", (account,))}
+            try:
+                others.update(remote_id for remote_id, _title in channel_uploads(yt))
+            except Exception as exc:
+                failed = True
+                print(f"{account}: could not list channel uploads ({api_error(exc)})", flush=True)
+            others -= linked
+            uploads.update((remote_id, {"remote_id": remote_id}) for remote_id in others)
             remote_ids = sorted({u["remote_id"] for u in uploads.values()})
             remote = {}
             completed = set()
@@ -320,7 +375,9 @@ def pull_youtube(cfg, stamp, snapshot_times):
                                                      playback.get(remote_id, []), errors.get(remote_id), stamp[:10])
                     post = {**upload, "item_id": item_id, "platform": "youtube"}
                     public_at = public_time(cfg, post, metrics.get("privacy"), metrics.get("published_at"), snapshot_times)
-                    store_snapshot(con, item_id, "youtube", metrics, stamp, public_at, curve, "api")
+                    channel_only = remote_id in others
+                    store_snapshot(con, item_id, "youtube", {**metrics, "account": account if channel_only else None},
+                                   stamp, public_at, curve, "api", skip_overdue=channel_only)
                     if metrics.get("privacy") == "public" and metrics.get("published_at"):
                         try:
                             snapshots.record_public_time(cfg, item_id, "youtube", metrics["published_at"])
@@ -665,7 +722,7 @@ def due(cfg, when=None):
     latest = {}
     with db.reader(cfg) as con:
         if con is not None and db.has_table(con, "stats") and not _legacy_stats(con):
-            for row in con.execute("SELECT item_id, platform, snapshot, privacy, published_at, public_at FROM stats"):
+            for row in con.execute("SELECT * FROM stats"):
                 taken[(row["item_id"], row["platform"])].add(row["snapshot"])
                 if row["snapshot"] == "latest":
                     latest[(row["item_id"], row["platform"])] = dict(row)
@@ -673,7 +730,8 @@ def due(cfg, when=None):
             for row in con.execute("SELECT item_id FROM stats"):
                 taken[(row["item_id"], "youtube")].add("latest")
     rows = []
-    keys = set(posts) | set(latest)
+    linked = {post["remote_id"] for post in posts.values()}
+    keys = set(posts) | {key for key, row in latest.items() if not (row.get("account") and key[0] in linked)}
     for item_id, platform in sorted(keys):
         post = posts.get((item_id, platform), {"item_id": item_id, "platform": platform})
         pulled = latest.get((item_id, platform), {})
@@ -685,7 +743,9 @@ def due(cfg, when=None):
                 continue
             if age is None or age < hours:
                 continue
-            overdue = age >= hours + 24
+            overdue = age >= hours + OVERDUE_HOURS
+            if overdue and pulled.get("account"):
+                continue  # pull_youtube leaves these empty
             rows.append({
                 "item_id": item_id, "platform": platform, "snapshot": bucket, "public_at": public_at,
                 "age_hours": age, "due_after_hours": hours, "overdue": overdue,
@@ -705,12 +765,16 @@ def report(cfg, when=None):
             con.execute("BEGIN")
         latest, buckets, curves = load_stat_rows(con)
     posts = platform_posts(cfg)
-    keys = set(posts) | set(latest) | set(buckets)
+    linked = {post["remote_id"] for post in posts.values()}
+    keys = {key for key in set(posts) | set(latest) | set(buckets)
+            if not (latest.get(key, {}).get("account") and key[0] in linked)}  # moves to the item on the next pull
     for item_id, platform in keys:
         post = posts.get((item_id, platform), {"item_id": item_id, "platform": platform})
         pulled = latest.get((item_id, platform), {})
         row = {"item_id": item_id, "platform": platform, **pulled}
         kind_default = "leet" if platform == "youtube" and publish.yt_account(cfg, item_id) == "lc" else "unknown"
+        if channel := pulled.get("account"):
+            kind_default = {"gta": "meme", "lc": "leet"}.get(channel, "story")
         row.update(source.get(item_id, {"kind": kind_default}))
         public_at = public_time(cfg, post, row.get("privacy") or post.get("privacy"),
                                 row.get("published_at"), snapshot_times)
@@ -721,7 +785,7 @@ def report(cfg, when=None):
             age_days = None
         snaps = buckets.get((item_id, platform), {})
         row.update(
-            account=publish.yt_account(cfg, item_id) if platform == "youtube" else platform,
+            account=(channel or publish.yt_account(cfg, item_id)) if platform == "youtube" else platform,
             remote_id=post.get("remote_id"), age_days=age_days, age_hours=age, public_at=public_at,
             retention=curves[(item_id, platform)],
             snapshots={name: snaps.get(name) for name, _hours in AGE_BUCKETS},
@@ -802,24 +866,11 @@ def normalized_title(value):
 
 
 def channel_titles(yt):
-    response = yt.channels().list(part="contentDetails", mine=True).execute()
-    channels = response.get("items", [])
-    if len(channels) != 1:
-        raise ValueError("expected one signed-in YouTube channel")
-    playlist = channels[0]["contentDetails"]["relatedPlaylists"]["uploads"]
     titles = defaultdict(set)
-    token = None
-    while True:
-        page = yt.playlistItems().list(part="snippet,contentDetails", playlistId=playlist,
-                                       maxResults=50, pageToken=token).execute()
-        for row in page.get("items", []):
-            title = normalized_title(row.get("snippet", {}).get("title"))
-            remote = row.get("contentDetails", {}).get("videoId")
-            if title and remote:
-                titles[title].add(remote)
-        token = page.get("nextPageToken")
-        if not token:
-            return titles
+    for remote, title in channel_uploads(yt):
+        if title := normalized_title(title):
+            titles[title].add(remote)
+    return titles
 
 
 def caption_titles(cfg, item_id, fallback):

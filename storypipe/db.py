@@ -75,13 +75,15 @@ SCHEMA_V2 = [
         provider TEXT, model TEXT, brief_date TEXT, recorded_at TEXT NOT NULL)""",
 ]
 # 3: uploads.method, posted_by, public_at. 4: stats and retention keyed by item + platform + snapshot.
-SCHEMA_VERSION = 4
+# 5: stats.account, set only for channel videos with no upload record here; their item_id is the video id.
+SCHEMA_VERSION = 5
 STATS_COLUMNS = {
     "comments": "INTEGER", "privacy": "TEXT", "duration_s": "REAL", "pulled_at": "TEXT",
     "published_at": "TEXT", "youtube_title": "TEXT", "engaged_views": "INTEGER",
     "content_type": "TEXT", "kept_3s": "REAL", "analytics_status": "TEXT",
     "platform": "TEXT", "snapshot": "TEXT", "reach": "INTEGER", "shares": "INTEGER",
     "saves": "INTEGER", "age_hours": "REAL", "public_at": "TEXT", "source": "TEXT", "day": "TEXT",
+    "account": "TEXT",
 }
 STATS_V2_COLUMNS = (
     "item_id", "platform", "snapshot", "day", "views", "avg_view_seconds", "avg_view_pct", "likes",
