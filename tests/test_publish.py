@@ -489,3 +489,14 @@ def test_login_tokens_live_in_secrets_not_work():
     cfg = config.load()
     assert REAL_TOKEN_DIR(cfg) == ROOT / "secrets"
     assert cfg["secrets_dir"] != cfg["work_dir"]
+
+
+def test_youtube_upload_records_the_account_it_used(tmp_path, monkeypatch):
+    cfg = {**review(tmp_path, "vid", "A clean crash\n\n#gta6\n"), "memes_dir": tmp_path / "memes"}
+    cfg["memes_dir"].mkdir()
+    (cfg["memes_dir"] / "vid.md").write_text("")
+    used = []
+    insert = SimpleNamespace(insert=lambda **k: SimpleNamespace(next_chunk=lambda: (None, {"id": "yt1"})))
+    monkeypatch.setattr(publish, "youtube_client", lambda c, account: used.append(account) or SimpleNamespace(
+        videos=lambda: insert))
+    assert publish.upload_youtube(cfg, "vid")["account"] == "gta" and used == ["gta"]

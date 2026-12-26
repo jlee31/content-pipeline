@@ -253,16 +253,9 @@ def _published_caption_fields(cfg, item_id, platform, result):
     return caption, (list(tags) if tags else [])
 
 
-def _account_for(cfg, item_id, platform, kind=None):
+def _account_for(cfg, item_id, platform, kind=None, recorded=None):
     if platform == "youtube":
-        if item_id.startswith("leet-") or kind == "leet":
-            return "lc"
-        memes_dir = cfg.get("memes_dir")
-        if kind == "meme" or (memes_dir and (Path(memes_dir) / f"{item_id}.md").exists()):
-            return "gta"
-        if get_provenance(cfg, item_id) or _item_kind(cfg, item_id) == "meme":
-            return "gta"
-        return "stories"
+        return recorded or {"leet": "lc", "meme": "gta"}.get(kind) or publish.yt_account(cfg, item_id)
     if platform == "tiktok":
         return (cfg.get("publish") or {}).get("tiktok", {}).get("account") or "tiktok"
     if platform == "instagram":
@@ -336,7 +329,8 @@ def capture(cfg, item_id, platform, *, method="api", result=None, posted_by=None
         provider=prov.get("provider"),
         model=prov.get("model"),
         brief_date=prov.get("brief_date"),
-        account=_account_for(cfg, item_id, platform, kind=creative.get("kind")),
+        account=_account_for(cfg, item_id, platform, kind=creative.get("kind"),
+                             recorded=result.get("account")),
         method=method,
         remote_id=result.get("id") or result.get("publish_id") or result.get("remote_id"),
         url=result.get("url"),

@@ -279,6 +279,24 @@ def has_table(con, name):
     return con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
 
 
+def has_meme_files(cfg, item_id):
+    """A gameplay clip's draft, or its render folder, which stays after the draft is deleted."""
+    return (projects.meme_path(cfg, item_id) is not None
+            or (Path(cfg["work_dir"]) / "memes" / item_id).is_dir())
+
+
+def is_meme(cfg, item_id):
+    """Whether an item is a gameplay clip, even after its files are gone. items.kind defaults to 'story', so only
+    a 'meme' there means anything."""
+    if has_meme_files(cfg, item_id):
+        return True
+    with reader(cfg) as con:
+        return con is not None and any(
+            has_table(con, table) and con.execute(f"SELECT 1 FROM {table} WHERE {match} LIMIT 1", (item_id,)).fetchone()
+            for table, match in (("items", "id=? AND kind='meme'"), ("meme_provenance", "item_id=?"),
+                                 ("publish_snapshots", "item_id=? AND (kind='meme' OR account='gta')")))
+
+
 def _file_changes(cfg, con):
     """Read the current state and collect any necessary repairs."""
     notices = []
@@ -305,7 +323,7 @@ def _file_changes(cfg, con):
             notices.append(f"missing {review_dir / (item_id + '.mp4')} ({status} in SQLite)")
         if file_status != status:
             kind = "leet" if item_id.startswith("leet-") else (
-                "meme" if projects.meme_path(cfg, item_id) is not None else "story")
+                "meme" if has_meme_files(cfg, item_id) else "story")
             states.append((item_id, kind, file_status))
             notices.append(f"{item_id}: SQLite status updated from {status or 'missing'} to {file_status}")
 
