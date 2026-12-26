@@ -160,6 +160,8 @@ agents:
   provider: claude          # default when this checkout has no work/llm.txt
   # auto: openrouter
   # leet: openrouter:z-ai/glm-5.3
+  parallel: 4               # clip scoring and finish-memes: AI calls open at once. 1 = one at a time.
+                            # Higher finishes sooner but reaches the login's usage limit sooner too.
   automemes_mode: legacy     # legacy | scout, pending blind quality review
   automemes: claude         # sheet review default. The Codex checkout's work/llm.txt overrides this.
   codex:
