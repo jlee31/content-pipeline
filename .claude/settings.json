@@ -28,7 +28,50 @@
       "Bash(rm -rf /Users/josephlee/dev/projects/content-pipeline/review*)",
       "Bash(rm -rf /Users/josephlee/dev/projects/content-pipeline/work*)",
       "Bash(rm -fr /Users/josephlee/dev/projects/content-pipeline/review*)",
-      "Bash(rm -fr /Users/josephlee/dev/projects/content-pipeline/work*)"
+      "Bash(rm -fr /Users/josephlee/dev/projects/content-pipeline/work*)",
+      "Bash(rm -rf output/review/*)",
+      "Bash(rm -fr output/review/*)",
+      "Bash(rm -rf ./output/review/*)",
+      "Bash(rm -fr ./output/review/*)",
+      "Bash(rm -rf output/review)",
+      "Bash(rm -fr output/review)",
+      "Bash(rm -rf ./output/review)",
+      "Bash(rm -fr ./output/review)",
+      "Bash(rm -r -f output/review*)",
+      "Bash(rm -f -r output/review*)",
+      "Bash(rm -r -f ./output/review*)",
+      "Bash(rm -f -r ./output/review*)",
+      "Bash(rm -rf output)",
+      "Bash(rm -rf output/)",
+      "Bash(rm -rf output/*)",
+      "Bash(rm -rf ./output)",
+      "Bash(rm -rf ./output/)",
+      "Bash(rm -rf ./output/*)",
+      "Bash(rm -rf */content-pipeline/output*)",
+      "Bash(rm -fr output)",
+      "Bash(rm -fr output/)",
+      "Bash(rm -fr output/*)",
+      "Bash(rm -fr ./output)",
+      "Bash(rm -fr ./output/)",
+      "Bash(rm -fr ./output/*)",
+      "Bash(rm -fr */content-pipeline/output*)",
+      "Bash(rm -r -f output*)",
+      "Bash(rm -r -f ./output*)",
+      "Bash(rm -f -r output*)",
+      "Bash(rm -f -r ./output*)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/verify-on-stop.py",
+            "timeout": 600
+          }
+        ]
+      }
     ]
   }
 }
