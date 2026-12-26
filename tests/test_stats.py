@@ -250,7 +250,10 @@ def test_instagram_and_tiktok_posts_appear_in_report(tmp_path):
     assert rows[("clip", "tiktok")]["remote_id"] == "v_pub_1"
 
 
-def test_missing_instagram_credentials_do_not_invent_numbers(tmp_path, capsys):
+def test_missing_instagram_credentials_do_not_invent_numbers(tmp_path, capsys, monkeypatch):
+    # Blank, not unset: loading the config refills unset variables from a developer's .env.
+    monkeypatch.setenv("IG_USER_ID", "")
+    monkeypatch.setenv("IG_ACCESS_TOKEN", "")
     cfg = setup(tmp_path)
     db.record_upload(cfg, "clip", "instagram", {"id": "ig1", "at": "2026-12-20T10:00:00+00:00"})
     stats.pull(cfg, platform="instagram")
