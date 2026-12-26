@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from storypipe import usage
+from storypipe import agent, usage
 from storypipe.clip_review import review
 
 POINTS = {"entertainment": 0, "surprise": 0, "visual": 0, "payoff": 0, "shareability": 0}
@@ -90,3 +90,26 @@ def test_failed_batch_keeps_scores_from_the_batches_beside_it(tmp_path, monkeypa
     saved = json.loads(next((cfg["work_dir"] / "scan").glob("*.json")).read_text())
     assert {90, 160} <= {m["peak"] for m in saved["rubric_reviews"]}
     assert len(started) < 6  # batches still waiting are not sent after a failure
+
+
+def test_finish_memes_edits_batches_at_once_and_retries_in_order(tmp_path, monkeypatch):
+    drafts = [tmp_path / f"d{i:02d}.md" for i in range(20)]
+    for d in drafts:
+        d.write_text("caption:\n---\n")
+    monkeypatch.setattr(agent, "unfinished_drafts", lambda *a: drafts)
+    monkeypatch.setattr(agent, "effect_library", lambda: ([], []))
+    together, seen = threading.Barrier(4, timeout=5), []
+
+    def batch(cfg, paths, *rest):
+        if len(seen) < 4:
+            seen.append(paths)
+            together.wait()
+            time.sleep(0.2 if paths[0] == drafts[0] else 0)
+            return [p.stem for p in paths[1:]], [paths[0]]
+        seen.append(paths)
+        return [p.stem for p in paths], []
+
+    monkeypatch.setattr(agent, "_finish_batch", batch)
+    out = agent.finish_memes({"work_dir": tmp_path, "agents": {"parallel": 4}})
+    assert seen[4] == [drafts[0], drafts[5], drafts[10], drafts[15]]
+    assert len(out) == 20 and all("ok" in line for line in out)
