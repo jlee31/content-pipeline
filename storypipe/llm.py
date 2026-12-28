@@ -313,6 +313,11 @@ def ask(cfg, task, prompt, images=(), use=None, *, timeout=900):
         return _ask(cfg, task, prompt, images, backup, timeout=timeout)
 
 
+# One question, one reply. Run from inside an agent session, the call would otherwise look like that agent to the
+# repo's stop hook, which runs the whole test suite and can replace the JSON we asked for. Connectors only add tokens.
+ALONE = ["--settings", '{"disableAllHooks": true}', "--strict-mcp-config"]
+
+
 def _ask(cfg, task, prompt, images=(), use=None, *, timeout=900):
     provider, model = choice(cfg, task, use)
     images = [Path(p).resolve() for p in images]
@@ -328,7 +333,7 @@ def _ask(cfg, task, prompt, images=(), use=None, *, timeout=900):
                    "--json", "-o", str(last), *extra, prompt, *[f"--image={p}" for p in images]]
         else:
             cmd = ["claude", "-p", prompt, "--output-format", "json", "--tools", "Read",
-                   "--allowedTools", "Read", "--system-prompt", SCOUT_SYSTEM, *extra]
+                   "--allowedTools", "Read", "--system-prompt", SCOUT_SYSTEM, *ALONE, *extra]
         try:
             proc = subprocess.run(cmd, cwd=ROOT, env=env, text=True, capture_output=True, timeout=timeout)
             if proc.returncode and (provider == "codex" or not proc.stdout):

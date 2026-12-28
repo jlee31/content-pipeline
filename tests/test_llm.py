@@ -1,3 +1,4 @@
+import json
 import subprocess
 
 import pytest
@@ -68,6 +69,20 @@ def test_empty_deny_does_not_emit_disallowed_tools():
     tools, allowed = cmd.index("--tools"), cmd.index("--allowedTools")
     assert tools < allowed and cmd[tools + 1] == "Read" and cmd[allowed + 1] == "Read"
     assert "Read" not in cmd[allowed + 2:]
+
+
+def test_ask_runs_without_hooks_or_connectors(tmp_path, monkeypatch):
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        reply = {"type": "result", "result": "[1]", "usage": {"input_tokens": 1, "output_tokens": 1}}
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(reply), "")
+
+    monkeypatch.setattr(llm.subprocess, "run", run)
+    assert llm.ask({"work_dir": tmp_path}, "automemes", "score", (), "claude") == "[1]"
+    cmd, = calls
+    assert json.loads(cmd[cmd.index("--settings") + 1]) == {"disableAllHooks": True} and "--strict-mcp-config" in cmd
 
 
 def test_deny_list_is_last_and_does_not_swallow_tools_or_model():
