@@ -395,6 +395,17 @@ def _draw_tweet(img, cfg, meme):
     _tweet_actions(draw, x0 + pad, y + pad * 0.35, max(22, body_px * 0.42), replies, reposts, likes, handle)
 
 
+def _plain(text):
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower().replace("'", "").replace("’", "")))
+
+
+def copies_example(caption):
+    """True when a caption is one of the example lines in CAPTIONS.md, ignoring case, punctuation and emoji."""
+    menu = (Path(__file__).resolve().parents[1] / "docs/guides/CAPTIONS.md").read_text().partition("\n## ")[2].partition("\n## From winners")[0]
+    examples = {_plain(line[2:]) for line in menu.splitlines() if line.startswith("- ") and not line.startswith("- (")}
+    return _plain(caption) in examples
+
+
 def caption_png(cfg, meme, fg_y, dest):
     """Draw the selected caption treatment on a transparent output-sized canvas."""
     W, H, mc = cfg["video"]["width"], cfg["video"]["height"], cfg["memes"]
