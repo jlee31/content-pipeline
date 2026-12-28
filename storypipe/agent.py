@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from storypipe import fetch, llm, projects, trending, usage
+from storypipe import fetch, llm, parallel, projects, trending, usage
 from storypipe.config import ROOT, read_json, write_json
 
 # Headless runs can't answer permission prompts, so the agent gets exactly the tools the workflow needs.
@@ -359,13 +359,16 @@ def finish_memes(cfg, video=None, use=None, batch_size=5):
             break
         if attempt == 2:
             print(f"finish-memes: retrying {len(pending)}", flush=True)
-        still = []
-        for i in range(0, len(pending), batch_size):
+
+        def edit(i):
             batch = pending[i:i + batch_size]
             print(f"\n[{i + 1}-{i + len(batch)}/{len(pending)}] editing", flush=True)
-            done, left = _finish_batch(cfg, batch, sounds, photos, use, timeout)
-            saved.extend(done)
-            still.extend(left)
+            return _finish_batch(cfg, batch, sounds, photos, use, timeout)
+
+        # Batches finish in any order. Sort them back so the retry and the summary follow the draft order.
+        results = sorted(parallel.each(edit, range(0, len(pending), batch_size), parallel.limit(cfg)))
+        still = [path for _, (_, left) in results for path in left]
+        saved += [stem for _, (done, _) in results for stem in done]
         pending = still
     summary = [f"  ok   {stem}" for stem in saved]
     summary += [f"  SKIP {path.stem}" for path in pending]
