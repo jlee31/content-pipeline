@@ -242,7 +242,7 @@ def playback_reports(analytics, remote, day):
         batch = public[start:start + 40]
         try:
             rows = report_rows(analytics, ",".join(batch), day, "video,creatorContentType", PLAYBACK_METRICS,
-                               sort="-views", maxResults=200)
+                               sort="-engagedViews", maxResults=200)  # sorting by a metric not asked for is a 400
             for row in rows:
                 playback[row["video"]].append(row)
         except Exception as exc:
