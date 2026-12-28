@@ -143,6 +143,8 @@ def test_analytics_access_error_and_empty_data_keep_counts_and_null_retention(tm
 
     def query(**params):
         if params["dimensions"] == "video,creatorContentType":
+            if params["sort"].lstrip("-") not in params["metrics"].split(","):  # as the real API does
+                raise HttpError(Response({"status": "400"}), b'{"error":{"message":"sort is not selected in metrics"}}')
             playback.append(params["filters"])
             return {"rows": []}
         if params["filters"] == "video==forbidden" and fail_retention:
