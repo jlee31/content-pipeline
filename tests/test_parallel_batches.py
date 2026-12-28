@@ -70,6 +70,56 @@ def test_review_never_runs_more_than_the_limit(tmp_path, monkeypatch):
     assert most[0] == 2
 
 
+def scored(cmd, scores):
+    """Reply with scores[peak] for each peak listed, all of it in surprise and payoff."""
+    peaks, _ = answer(cmd)
+    rows = [dict(peak=p, reason=f"scored {scores[p]}", must_flag=False, category="Crash", angle="a", editing="e",
+                 confidence="High", points=dict(POINTS, surprise=min(40, scores[p]), payoff=min(15, max(0, scores[p] - 40))))
+            for p in peaks]
+    reply = {"type": "result", "result": json.dumps(rows), "usage": {"input_tokens": 1, "output_tokens": 1}}
+    return peaks, subprocess.CompletedProcess(cmd, 0, json.dumps(reply), "")
+
+
+def test_promising_moments_are_scored_twice_and_averaged(tmp_path, monkeypatch):
+    cfg, video, _ = setup_review(tmp_path, monkeypatch, batches=2, parallel=1)
+    looks = [{10 * i: 5 for i in range(1, 17)} | {30: 51, 90: 36, 100: 34}, {30: 38, 90: 37}]
+    asked = []
+
+    def run(cmd, **kwargs):
+        asked.append(answer(cmd)[0])
+        return scored(cmd, looks[len(asked) > 2])[1]
+
+    monkeypatch.setattr(subprocess, "run", run)
+    data = review(cfg, video, {"moments": [], "duration": 1000, "scan_candidates": []})
+    assert sorted(asked[2]) == [30, 90] and len(asked) == 3   # 34 is too far off to be worth a second look
+    rows = {m["peak"]: m for m in data["rubric_reviews"]}
+    assert rows[30]["clip_score"] == 44 and rows[30]["clip_looks"] == [51, 38]
+    assert rows[90]["clip_score"] == 36 and rows[100]["clip_score"] == 34
+    assert all(sum(m["clip_points"].values()) == m["clip_score"] for m in rows.values())
+    assert rows[30]["clip_reason"] == "scored 51" and rows[30]["priority"] == "Low"
+    assert data["moments"] == []   # one lucky look at 51 no longer saves it
+    assert review(cfg, video, data) == data and len(asked) == 3
+
+
+def test_an_interrupted_second_look_is_picked_up_next_time(tmp_path, monkeypatch):
+    cfg, video, _ = setup_review(tmp_path, monkeypatch, batches=1, parallel=1)
+    scores, asked = {10 * i: 5 for i in range(1, 9)} | {30: 52}, []
+
+    def run(cmd, **kwargs):
+        asked.append(answer(cmd)[0])
+        if len(asked) == 2:
+            return subprocess.CompletedProcess(cmd, 1, "", "network down")
+        return scored(cmd, scores)[1]
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(SystemExit, match="network down"):
+        review(cfg, video, {"moments": [], "duration": 1000, "scan_candidates": []})
+    saved = json.loads(next((cfg["work_dir"] / "scan").glob("*.json")).read_text())
+    data = review(cfg, video, saved)
+    assert asked[2:] == [[30]]
+    assert [m["peak"] for m in data["moments"]] == [30] and data["moments"][0]["clip_looks"] == [52, 52]
+
+
 def test_failed_batch_keeps_scores_from_the_batches_beside_it(tmp_path, monkeypatch):
     cfg, video, _ = setup_review(tmp_path, monkeypatch, batches=6, parallel=2)
     both, started = threading.Barrier(2, timeout=5), []

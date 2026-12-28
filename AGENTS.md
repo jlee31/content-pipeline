@@ -125,8 +125,8 @@ When the user adds OBS recordings to `content/gta/recordings/` (or Replay Buffer
    `.venv/bin/python -m storypipe scan "content/gta/projects/<slug>/<file>"`. Leave other recordings in New footage. Each recording gets
    frame sheets from scan signals, visual activity across the timeline, notebook candidates and hand flags.
    The vision reviewer applies `docs/guides/SCORING.md`. The scan JSON stores the five criterion scores and
-   reasons in `rubric_reviews`. Its `moments` list contains scores of 55+ and confirmed must-flag events.
-   Automatic edits start at `memes.min_score` (default 70). `--min-score 0`, or Storydesk's Edit at score
+   reasons in `rubric_reviews`. A moment scoring 35 or more is scored twice and averaged; `clip_looks` holds both. Its `moments` list contains scores of 45+ and confirmed must-flag events.
+   Automatic edits start at `memes.min_score` (default 45). `--min-score 0`, or Storydesk's Edit at score
    field, drafts every saved moment and writes `score:` on the meme file so posted performance can be
    compared with the rubric. Raw signal values only suggest footage to inspect.
 2. Look at every sheet (Read the .jpg). Keep only moments with a clear payoff: crash, ragdoll, explosion,
@@ -238,7 +238,7 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
 - `winners`: rank recent GTA-clip Shorts against each account's own median (`assets/trending/accounts.md`), write `assets/trending/briefs/YYYY-MM-DD.md`. A brief changes captions only after it is applied to "From winners" in `docs/guides/CAPTIONS.md`. TikTok and Instagram handles in the accounts file are seeds, not measured.
 - `automemes <recording> [--min-score N]`: a headless agent does steps 2-5 of "GTA 6 clips" for one scanned recording (reads the
   sheets, peeks, writes `content/gta/projects/<slug>/memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. N is the rubric
-  floor (default `memes.min_score`, 70). `0` drafts every saved moment, low scores included, and stamps `score:` on
+  floor (default `memes.min_score`, 45). `0` drafts every saved moment, low scores included, and stamps `score:` on
   each file. Storydesk uses `--drafts-only` to hand the selected clips to the Memes column for editing.
   Set `agents.automemes_mode` in config.yaml or use `--mode legacy|scout` for one run.
   The default is `legacy` pending the blind review. Scout checks each payoff before saving a draft.

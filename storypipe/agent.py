@@ -84,7 +84,7 @@ def save_clip_scores(scan_file, transcript):
 
 def edit_floor(cfg, override):
     """Rubric score at or above which a saved moment is drafted. 0 keeps every saved moment."""
-    raw = (cfg.get("memes") or {}).get("min_score", 70) if override is None else override
+    raw = (cfg.get("memes") or {}).get("min_score", 45) if override is None else override
     if isinstance(raw, bool) or isinstance(raw, float):
         raise SystemExit(f"min score must be a whole number from 0 to 100, got {raw!r}")
     try:

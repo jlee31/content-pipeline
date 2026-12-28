@@ -14,6 +14,8 @@ from storypipe.config import ROOT, read_json, write_json
 GUIDE = ROOT / "docs/guides/SCORING.md"
 LIMITS = {"entertainment": 20, "surprise": 40, "visual": 15, "payoff": 15, "shareability": 10}
 SHEETS_AT_ONCE = 4
+SAVE_AT = 45  # moments at or above this score are saved, and any confirmed section 2 event
+LOOK_AGAIN = 35  # one score of the same sheet can be 10 or more points off, so anything this close is scored twice
 REVIEW_PROMPT = """Inspect EVERY listed image directly. Each line gives a peak and a gameplay frame sheet.
 Each sheet samples raw footage, with extra frames around the peak. An editor will cut the best 8-20 seconds out of
 it, so score that cut. Do not take points off for quiet driving, menus or other dead air around the event.
@@ -78,6 +80,11 @@ def candidates(cfg, video, data, ranges=None):
     return sorted(moments.values(), key=lambda m: m["peak"])
 
 
+def priority(score):
+    return next(p for cutoff, p in [(90, "Exceptional"), (80, "Very High"), (70, "High"), (SAVE_AT, "Medium"),
+                                    (40, "Low"), (0, "Very Low")] if score >= cutoff)
+
+
 def grade(batch, rows):
     if not isinstance(rows, list):
         raise ValueError("Expected one rubric review per candidate")
@@ -101,10 +108,8 @@ def grade(batch, rows):
         if type(r["must_flag"]) is not bool or not isinstance(r["reason"], str) or not r["reason"].strip():
             raise ValueError(f"Missing rubric verdict for peak {m['peak']}")
         score = sum(points.values())
-        priority = next(p for cutoff, p in [(90,"Exceptional"), (80,"Very High"), (70,"High"),
-                                            (55,"Medium"), (40,"Low"), (0,"Very Low")] if score >= cutoff)
         details = {}
-        if score >= 55 or r["must_flag"]:
+        if score >= SAVE_AT or r["must_flag"]:
             for key in ("category", "angle", "editing", "confidence"):
                 if not isinstance(r.get(key), str) or not r[key].strip():
                     raise ValueError(f"Missing {key} for peak {m['peak']}")
@@ -113,14 +118,27 @@ def grade(batch, rows):
             details["signal_score"] = m["score"]
         reviewed.append(dict(m, **details, duration=round(m["end"] - m["start"], 2),
                              score=score, clip_score=score, clip_points=points, clip_reason=r["reason"],
-                             must_flag=r["must_flag"], priority=priority))
+                             must_flag=r["must_flag"], priority=priority(score)))
     return reviewed
+
+
+def average(first, second):
+    """One review from two looks at the same sheet: mean points, and the wording of the look that saw more in it."""
+    low, high = sorted((first, second), key=lambda m: m["clip_score"])
+    points = {k: (low["clip_points"][k] + high["clip_points"][k]) // 2 for k in LIMITS}
+    score = (low["clip_score"] + high["clip_score"]) // 2
+    odd = [k for k in LIMITS if (low["clip_points"][k] + high["clip_points"][k]) % 2]
+    for k in odd[:score - sum(points.values())]:  # halves lost to rounding, so the points still add up to the score
+        points[k] += 1
+    return dict(low, **dict(high, score=score, clip_score=score, clip_points=points, priority=priority(score),
+                            must_flag=low["must_flag"] or high["must_flag"],
+                            clip_looks=[first["clip_score"], second["clip_score"]]))
 
 
 def save_review(path, data, reviewed, fingerprint, ranges=None):
     picks = []
     for m in sorted(reviewed, key=lambda m: (-m["clip_score"], m["peak"])):
-        if m["clip_score"] < 55 and not m["must_flag"]:
+        if m["clip_score"] < SAVE_AT and not m["must_flag"]:
             continue
         if any(abs(m["peak"] - p["peak"]) <= 3 for p in picks):
             continue
@@ -165,7 +183,7 @@ def review(cfg, video, data, use=None, flag_errors=None):
     use = llm.vision_route(cfg, "automemes", use)
     route = llm.choice(cfg, "automemes", use)
     use = ":".join(filter(None, route))
-    inputs = (guide, REVIEW_PROMPT, llm.SCOUT_SYSTEM, route, str(video.resolve()), stat.st_mtime_ns, stat.st_size)
+    inputs = (guide, REVIEW_PROMPT, LOOK_AGAIN, llm.SCOUT_SYSTEM, route, str(video.resolve()), stat.st_mtime_ns, stat.st_size)
     fingerprint = hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
     from storypipe.flag_window import resolve
     ranges = {}
@@ -188,12 +206,9 @@ def review(cfg, video, data, use=None, flag_errors=None):
         else:
             reviewed.append(previous)
 
-    def score_batch(offset):
-        batch = pending[offset:offset + 8]
+    def score_batch(batch):
         sheets = "\n".join(f"{m['peak']} {m['sheet']}" for m in batch)
         prompt = REVIEW_PROMPT.format(sheets=sheets, guide=guide)
-        print(f"Reviewing footage {offset + 1}–{offset + len(batch)} of {len(pending)} "
-              f"with {llm.label(cfg, 'automemes', use)}", flush=True)
         peaks = [m["peak"] for m in batch]
         error = None
         for attempt in range(2):
@@ -206,8 +221,25 @@ def review(cfg, video, data, use=None, flag_errors=None):
                     print(f"Incomplete rubric review of peaks {peaks}: {exc}; retrying", flush=True)
         raise SystemExit(f"Incomplete rubric review of peaks {peaks}: {error}")
 
-    for _, scored in parallel.each(score_batch, range(0, len(pending), 8), parallel.limit(cfg)):
-        reviewed = sorted([*reviewed, *scored], key=lambda m: m["peak"])
-        # Another batch can still fail. Keep finished scores so the next run skips them.
-        save_review(scan.scan_path(cfg, video), data, reviewed, fingerprint, ranges)
+    def score_all(moments, title, merge):
+        nonlocal reviewed
+        batches = [moments[i:i + 8] for i in range(0, len(moments), 8)]
+        if batches:
+            print(f"{title}: {len(moments)} moments with {llm.label(cfg, 'automemes', use)}", flush=True)
+        done = 0
+        for _, scored in parallel.each(score_batch, batches, parallel.limit(cfg)):
+            done += len(scored)
+            print(f"{title}: {done} of {len(moments)} done", flush=True)
+            kept = {m["peak"]: m for m in reviewed}
+            kept.update({m["peak"]: merge(kept.get(m["peak"]), m) for m in scored})
+            reviewed = sorted(kept.values(), key=lambda m: m["peak"])
+            # Another batch can still fail. Keep finished scores so the next run skips them.
+            save_review(scan.scan_path(cfg, video), data, reviewed, fingerprint, ranges)
+
+    score_all(pending, "Reviewing footage", lambda _, new: new)
+    windows = {m["peak"]: m for m in items}
+    again = [windows[m["peak"]] for m in reviewed if m["clip_score"] >= LOOK_AGAIN and "clip_looks" not in m]
+    # Sheets scored side by side pull on each other's score, so deal them into different batches this time.
+    step = max(1, -(-len(again) // 8))
+    score_all([m for i in range(step) for m in again[i::step]], "Second look", average)
     return save_review(scan.scan_path(cfg, video), data, reviewed, fingerprint, ranges)

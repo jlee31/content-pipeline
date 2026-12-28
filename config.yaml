@@ -28,7 +28,7 @@ sounds:
 
 memes:
   dir: content/gta/unsorted
-  min_score: 70         # automemes drafts saved moments at or above this rubric score. 0 keeps every
+  min_score: 45         # automemes drafts saved moments at or above this rubric score. 0 keeps every
                         # saved moment, including low scores, so posted performance can be compared with the rubric.
   tags: "#gta6 #gta #gtavi #gaming #fyp"
   font: /System/Library/Fonts/Supplemental/Arial Bold.ttf   # top caption
