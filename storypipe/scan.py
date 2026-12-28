@@ -177,12 +177,38 @@ def frame_at(video, t, width=SHEET_W):
     return Image.open(BytesIO(raw)).convert("RGB")
 
 
-def contact_sheet(video, start, end, dest, n=8):
-    """n frames evenly across [start, end], timestamped, in a 4-wide grid."""
-    times = [start + (end - start) * i / max(1, n - 1) for i in range(n)]
+FOCUS_STEP, FOCUS_FRAMES, SHEET_FRAMES = 1.0, 10, 16
+
+
+def review_times(m, dead=()):
+    """Frame times for scoring one moment: every second around the event, the rest across its window.
+
+    Evenly spaced frames sit about four seconds apart in a 30-second window, so a short crash falls between two
+    of them. Dead seconds (pause menus, loading) are left out unless nothing else is there."""
+    start, end = m["start"], m["end"]
+    dead = set(dead)
+    # A death's peak is the sting over the WASTED screen, so the action is further back.
+    center = m["peak"] - 4 if m.get("kind") == "death" else m["peak"]
+    span = FOCUS_STEP * (FOCUS_FRAMES - 1)
+    first = max(start, min(center - span / 2, end - span))
+    live = lambda t: int(t) not in dead
+    times = [t for i in range(FOCUS_FRAMES) if (t := first + i * FOCUS_STEP) <= end and live(t)]
+    grid = [start + i * 0.5 for i in range(int((end - start) * 2) + 1)]
+    pool = [t for t in grid if live(t)] or grid
+    while len(times) < SHEET_FRAMES:  # fill the widest gap each time
+        t = max(pool, key=lambda t: min((abs(t - u) for u in times), default=end - start))
+        if times and min(abs(t - u) for u in times) < 0.4:
+            break
+        times.append(t)
+    return sorted(round(t, 2) for t in times)
+
+
+def contact_sheet(video, start, end, dest, n=8, times=None):
+    """n frames evenly across [start, end], or the given times, timestamped, in a 4-wide grid."""
+    times = times or [start + (end - start) * i / max(1, n - 1) for i in range(n)]
     frames = [frame_at(video, min(t, end - 0.05)) for t in times]
     fw, fh = frames[0].size
-    rows = (n + SHEET_COLS - 1) // SHEET_COLS
+    rows = (len(times) + SHEET_COLS - 1) // SHEET_COLS
     sheet = Image.new("RGB", (fw * SHEET_COLS, fh * rows), "black")
     draw = ImageDraw.Draw(sheet)
     font = ImageFont.truetype(FONT, 28)
