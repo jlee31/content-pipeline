@@ -284,6 +284,18 @@ def draw_line(img, x, y, text, font, anchor="ma", emoji=True, align="center", **
             cx += draw.textlength(chunk, font=font)
 
 
+def draw_shadow(img, x, lines, font, size):
+    """Soft dark halo behind white caption lines, [(y, text)], so they read over sky, snow and headlights.
+
+    A halo rather than a box: the gameplay still shows through around the words."""
+    halo = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    for y, line in lines:
+        draw_line(halo, x, y, line, font, emoji=False, fill=(0, 0, 0, 255),
+                  stroke_width=size // 5, stroke_fill=(0, 0, 0, 255))
+    alpha = halo.getchannel("A").filter(ImageFilter.GaussianBlur(size // 6)).point(lambda a: int(a * 0.6))
+    img.alpha_composite(Image.merge("RGBA", (*Image.new("RGB", img.size).split(), alpha)))
+
+
 def wrap(draw, text, font, max_w):
     lines, line = [], ""
     for word in text.split():
@@ -413,10 +425,9 @@ def caption_png(cfg, meme, fg_y, dest):
             if style == "badge":
                 x0, y0, x1, y1 = bounds
                 draw.rounded_rectangle((x0 - 26, y0 - 15, x1 + 26, y1 + 15), radius=20, fill="white")
+            else:
+                draw_shadow(img, W / 2, [(y + i * line_h, line) for i, line in enumerate(lines)], font, font_size)
             for i, line in enumerate(lines):
-                if style == "white":
-                    draw_line(img, W / 2, y + 2 + i * line_h, line, font, emoji=False,
-                              fill=(0, 0, 0, 140), stroke_width=2)
                 draw_line(img, W / 2, y + i * line_h, line, font, fill="white" if style == "white" else "black")
         else:
             # fit, crop, and half: white text with a black stroke over the gameplay, no caption bar
@@ -427,9 +438,10 @@ def caption_png(cfg, meme, fg_y, dest):
                 if meme["layout"] == "half" or line_h * len(lines) <= H * 0.30 or size <= 36:
                     break
                 size -= 4
+            draw_shadow(img, W / 2, [(y + i * line_h, line) for i, line in enumerate(lines)], font, size)
             for line in lines:
                 draw_line(img, W / 2, y, line, font, fill="white",
-                          stroke_width=max(4, size // 14), stroke_fill="black")
+                          stroke_width=max(5, size // 9), stroke_fill="black")
                 y += line_h
     img.save(dest)
 
