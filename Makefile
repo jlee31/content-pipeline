@@ -1,7 +1,10 @@
-.PHONY: check install rollback version
+.PHONY: check ci install rollback version
 
 check:
 	./scripts/check.sh
+
+ci:
+	./scripts/ci.sh
 
 install: check
 	./desk/macos/build.sh
