@@ -57,8 +57,24 @@ def youtube_title(cfg, item_id, title):
     return f"{title} #Shorts" if tagged else title
 
 
-def caption_paragraphs(text):
+YOUTUBE_TITLE = "YouTube title: "  # this line of output/review/<id>.txt is only ever the YouTube title
+
+
+def _paragraphs(text):
     return [p.strip() for p in text.split("\n\n") if p.strip()]
+
+
+def caption_paragraphs(text):
+    """The post caption, hashtags and credits. The YouTube title line is left out."""
+    return [p for i, p in enumerate(_paragraphs(text)) if i == 0 or not p.startswith(YOUTUBE_TITLE)]
+
+
+def written_youtube_title(text):
+    """The clip's own YouTube title, or None when it has none."""
+    for p in _paragraphs(text)[1:]:
+        if p.startswith(YOUTUBE_TITLE):
+            return p[len(YOUTUBE_TITLE):].replace("\n", " ").strip() or None
+    return None
 
 
 def metadata(cfg, item_id):
@@ -68,15 +84,15 @@ def metadata(cfg, item_id):
     title = paras[0].replace("\n", " ")
     tags = [w.lstrip("#") for p in paras[1:] for w in p.split() if w.startswith("#")]
     rest = [p for p in paras[1:] if not p.startswith("#")]
-    yt_title = youtube_title(cfg, item_id, title)
+    yt_title = youtube_title(cfg, item_id, written_youtube_title(txt) or title)
     description = "\n\n".join([title, " ".join(f"#{t}" for t in tags), *rest]).strip()
     caption = f"{title} " + " ".join(f"#{t}" for t in tags)
-    return {"title": yt_title, "description": description[:5000], "tags": tags, "caption": caption[:2200]}
+    return {"title": yt_title, "post_title": youtube_title(cfg, item_id, title), "description": description[:5000], "tags": tags, "caption": caption[:2200]}
 
 
 def ig_caption(meta):
-    """Instagram caption: title plus up to 30 hashtags (Instagram's per-post limit), under 2200 chars."""
-    title, tags = meta["title"].replace(" #Shorts", ""), meta["tags"][:30]
+    """Instagram caption: post title plus up to 30 hashtags (Instagram's per-post limit), under 2200 chars."""
+    title, tags = meta["post_title"].replace(" #Shorts", ""), meta["tags"][:30]
     return (f"{title} " + " ".join(f"#{t}" for t in tags)).strip()[:2200]
 
 

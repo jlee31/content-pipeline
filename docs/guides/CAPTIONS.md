@@ -12,10 +12,25 @@ No real people's names, no slurs, nothing about a real tragedy. One caption for 
 
 ## event-hook
 
-A short judgment of the person on screen. Do not narrate the action. Prefer this when someone is the subject of the clip.
+A short judgment of the person on screen. Do not narrate the action. Prefer this when someone is the subject of the clip. Use Jason, Lucia or another character's name instead of he or she when you are sure who it is.
 
 - he does not give warnings
 - she came prepared
+- lucia has never lost an argument
+
+## hidden-detail
+
+Point at one small thing the game does that it did not need to do. Only when that thing is visible in the clip. Do not claim what the developers planned.
+
+- they animated him checking the mirror
+- the game remembers what you did to this guy
+
+## curiosity-warning
+
+A flat warning or "this is why", then the clip shows the consequence. Hold the consequence back.
+
+- never honk at this truck
+- this is why jason isn't allowed to drive
 
 ## what-if
 
@@ -60,6 +75,8 @@ One line over a clip that keeps topping itself.
 - pov: you take your eyes off the road for one second
 
 ## From winners
+
+Added 2026-12-28 from Yejin's title research (`docs/guides/TITLES.md`): hidden-detail, curiosity-warning, and character names in event-hook. The lines measured there are YouTube titles, not captions. Take the shape, never the title.
 
 Applied 2026-12-14 from `assets/trending/briefs/2026-12-14.md`. The measured lines are YouTube titles, not on-screen captions, so the examples above are the shape, not a copied title. Use the format the footage supports. what-if is the biggest breakout, and it is one option, not the caption for every clip.
 

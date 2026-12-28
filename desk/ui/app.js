@@ -1198,6 +1198,9 @@ function memePanel(id) {
                 `<option value="${value}"${value === (memeDraftFields(m.draft).caption_style || "auto").toLowerCase() ? " selected" : ""}>${label}</option>`).join("")}
             </select><button class="btn" data-caption-preview>Preview caption</button></div>
             <div id="meme-caption-preview" aria-live="polite"></div>
+            <label class="sec" for="meme-youtube-title">YOUTUBE TITLE</label>
+            <textarea id="meme-youtube-title" rows="2" maxlength="91" style="width:100%" placeholder="Blank uses the caption">${esc(memeDraftFields(m.draft).youtube_title || "")}</textarea>
+            <p class="hint">YouTube only. TikTok and Instagram keep the caption. On a rendered clip, re-render to apply a change.</p>
             <label class="sec" for="meme-mic">Recorded mic · OBS track 2</label>
             <select id="meme-mic" class="cc-select">
               ${[["off", "Off"], ["normal", "Natural voice"], ["chipmunk", "Chipmunk voice"]].map(([value, label]) =>
@@ -1440,7 +1443,14 @@ document.addEventListener("input", (e) => {
     $("#meme-caption-preview").replaceChildren();
     return;
   }
+  if (e.target.id === "meme-youtube-title") {
+    const draft = $("#meme-draft");
+    draft.value = setMemeHeaderField(draft.value, "youtube_title", e.target.value);
+    return;
+  }
   if (e.target.id === "meme-draft") {
+    const title = $("#meme-youtube-title");
+    if (title) title.value = memeDraftFields(e.target.value).youtube_title || "";
     $("#meme-mic").value = (memeDraftFields(e.target.value).mic || "off").toLowerCase();
     const caption = $("#meme-caption");
     if (caption) caption.value = memeDraftFields(e.target.value).caption || "";

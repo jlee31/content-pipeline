@@ -642,12 +642,13 @@ def features(cfg):
         score = info.get("score")
         band = None if score is None else ("70+" if score >= 70 else "55–69" if score >= 55 else "under 55")
         rows[info["id"]] = {"kind": "meme", "score": score, "score_band": band, "feature_source": "live",
-                            **{k: info[k] for k in ("title", "caption", "layout", "speed", "audio", "cc")}}
+                            **{k: info[k] for k in ("title", "caption", "layout", "speed", "audio", "cc")},
+                            "title_pattern": info["title_pattern"] or None}
     return rows
 
 
 def groups(rows):
-    dims = ("kind", "voice", "speed", "words", "duration_s", "score_band")
+    dims = ("kind", "voice", "speed", "words", "duration_s", "score_band", "title_pattern")
     buckets = {d: defaultdict(list) for d in dims}
     for row in rows:
         if row.get("privacy") != "public":
@@ -877,12 +878,16 @@ def caption_titles(cfg, item_id, fallback):
     for path in (archived_caption(cfg, item_id), cfg["review_dir"] / f"{item_id}.txt"):
         if path.is_file() and (paragraphs := publish.caption_paragraphs(path.read_text())):
             title = paragraphs[0].replace("\n", " ")
+            written = publish.written_youtube_title(path.read_text())
             break
     else:
-        title = human(fallback) if fallback else ""
+        title, written = human(fallback) if fallback else "", None
     if not title:
         return set()
-    return {normalized_title(t) for t in (title, title[:100], publish.youtube_title(cfg, item_id, title))}
+    found = {title, title[:100], publish.youtube_title(cfg, item_id, title)}
+    if written:  # hand posts may use either line
+        found |= {written, publish.youtube_title(cfg, item_id, written)}
+    return {normalized_title(t) for t in found}
 
 
 def linked_ids(cfg, platform):

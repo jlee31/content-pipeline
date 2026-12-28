@@ -76,7 +76,8 @@ SCHEMA_V2 = [
 ]
 # 3: uploads.method, posted_by, public_at. 4: stats and retention keyed by item + platform + snapshot.
 # 5: stats.account, set only for channel videos with no upload record here; their item_id is the video id.
-SCHEMA_VERSION = 5
+# 6: publish_snapshots.title_pattern, the TITLES.md pattern a clip was posted with.
+SCHEMA_VERSION = 6
 STATS_COLUMNS = {
     "comments": "INTEGER", "privacy": "TEXT", "duration_s": "REAL", "pulled_at": "TEXT",
     "published_at": "TEXT", "youtube_title": "TEXT", "engaged_views": "INTEGER",
@@ -165,6 +166,7 @@ def migrate(con):
     _add_columns(con, "stats", STATS_COLUMNS)
     for statement in SCHEMA_V2:
         con.execute(statement)
+    _add_columns(con, "publish_snapshots", {"title_pattern": "TEXT"})
 
 
 def connect(cfg):

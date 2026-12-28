@@ -23,7 +23,7 @@ SNAPSHOT_COLUMNS = (
     "source_clip", "source_start", "source_end", "score", "title", "caption", "hook", "words", "voice",
     "bg", "tts", "part", "is_long", "generator_mode", "provider", "model", "brief_date", "account",
     "method", "remote_id", "url", "privacy", "publish_at", "published_caption", "hashtags_json",
-    "posted_by", "captured_at", "backfilled",
+    "posted_by", "captured_at", "backfilled", "title_pattern",
 )
 
 
@@ -93,6 +93,7 @@ def creative_from_meme(info):
         "score": info.get("score"),
         "title": info.get("title"),
         "caption": info.get("caption"),
+        "title_pattern": info.get("title_pattern") or None,
     }
 
 
@@ -468,7 +469,7 @@ def _feature_row(data):
     # duration_s stays on the snapshot for analysis; stats.report keeps YouTube's measured length.
     for key in ("title", "caption", "layout", "speed", "audio", "cc", "hook", "words", "voice",
                 "bg", "tts", "part", "format", "caption_style", "zoom", "mic",
-                "generator_mode", "provider", "model", "brief_date"):
+                "generator_mode", "provider", "model", "brief_date", "title_pattern"):
         if data.get(key) is not None:
             out[key] = data[key]
     if data.get("is_long") is not None:
