@@ -14,6 +14,7 @@ from storypipe.config import ROOT, read_json, write_json
 GUIDE = ROOT / "docs/guides/SCORING.md"
 LIMITS = {"entertainment": 20, "surprise": 40, "visual": 15, "payoff": 15, "shareability": 10}
 SHEETS_AT_ONCE = 4
+SHEETS_PER_CALL = 4  # eight at a time let twice as many dull moments past SAVE_AT on the 34-clip check
 SAVE_AT = 45  # moments at or above this score are saved, and any confirmed section 2 event
 LOOK_AGAIN = 35  # one score of the same sheet can be 10 or more points off, so anything this close is scored twice
 REVIEW_PROMPT = """Inspect EVERY listed image directly. Each line gives a peak and a gameplay frame sheet.
@@ -88,6 +89,8 @@ def priority(score):
 def grade(batch, rows):
     if not isinstance(rows, list):
         raise ValueError("Expected one rubric review per candidate")
+    if len(batch) == len(rows) == 1 and isinstance(rows[0], dict) and ":" in str(rows[0].get("peak")):
+        rows = [dict(rows[0], peak=batch[0]["peak"])]  # OpenRouter's vision model answers with the clock on the sheet
     indexed = {}
     for r in rows:
         try:
@@ -206,24 +209,38 @@ def review(cfg, video, data, use=None, flag_errors=None):
         else:
             reviewed.append(previous)
 
-    def score_batch(batch):
+    def ask_for(batch, route):
         sheets = "\n".join(f"{m['peak']} {m['sheet']}" for m in batch)
         prompt = REVIEW_PROMPT.format(sheets=sheets, guide=guide)
         peaks = [m["peak"] for m in batch]
         error = None
-        for attempt in range(2):
-            answer = llm.ask(cfg, "automemes", prompt, [m["sheet"] for m in batch], use)
+        attempts = 4 if route.startswith("openrouter") else 2  # its vision model gets the format wrong more often
+        for attempt in range(attempts):
+            answer = llm.ask(cfg, "automemes", prompt, [m["sheet"] for m in batch], route, fallback=False)
             try:
                 return grade(batch, loads_review(answer))
             except (ValueError, KeyError, TypeError) as exc:
                 error = exc
-                if attempt == 0:
+                if attempt < attempts - 1:
                     print(f"Incomplete rubric review of peaks {peaks}: {exc}; retrying", flush=True)
         raise SystemExit(f"Incomplete rubric review of peaks {peaks}: {error}")
 
+    def score_batch(batch):
+        try:
+            return ask_for(batch, use)
+        except SystemExit as exc:
+            if use.startswith("openrouter") or not llm.exhausted(str(exc)):
+                raise
+        backup = llm.backup_model(cfg, vision=True)
+        print(f"usage limit; scoring {len(batch)} moments on {llm.label(cfg, 'automemes', backup)}", flush=True)
+        return [row for m in batch for row in ask_for([m], backup)]
+
+    # Given several sheets at once, OpenRouter's vision model describes one clip under another clip's peak.
+    per_call = 1 if use.startswith("openrouter") else SHEETS_PER_CALL
+
     def score_all(moments, title, merge):
         nonlocal reviewed
-        batches = [moments[i:i + 8] for i in range(0, len(moments), 8)]
+        batches = [moments[i:i + per_call] for i in range(0, len(moments), per_call)]
         if batches:
             print(f"{title}: {len(moments)} moments with {llm.label(cfg, 'automemes', use)}", flush=True)
         done = 0
@@ -240,6 +257,6 @@ def review(cfg, video, data, use=None, flag_errors=None):
     windows = {m["peak"]: m for m in items}
     again = [windows[m["peak"]] for m in reviewed if m["clip_score"] >= LOOK_AGAIN and "clip_looks" not in m]
     # Sheets scored side by side pull on each other's score, so deal them into different batches this time.
-    step = max(1, -(-len(again) // 8))
+    step = max(1, -(-len(again) // per_call))
     score_all([m for i in range(step) for m in again[i::step]], "Second look", average)
     return save_review(scan.scan_path(cfg, video), data, reviewed, fingerprint, ranges)
