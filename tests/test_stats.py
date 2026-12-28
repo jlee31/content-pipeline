@@ -649,3 +649,38 @@ def test_channel_listing_failure_still_pulls_recorded_uploads(tmp_path, monkeypa
     assert stats.pull(cfg, platform="youtube") is False
     assert "could not list channel uploads" in capsys.readouterr().out
     assert stats.report(cfg)["rows"][0]["views"] == 100
+
+
+def test_deleted_instagram_post_is_gone_and_no_longer_due(tmp_path, monkeypatch, capsys):
+    cfg = setup(tmp_path)
+    for item_id in ("kept", "deleted"):
+        db.record_upload(cfg, item_id, "instagram", {"id": f"ig-{item_id}", "at": "2026-12-20T12:00:00Z"})
+    monkeypatch.setattr(publish, "instagram_creds", lambda: ("token", "user"))
+    account = [{"id": "ig-kept"}, {"id": "ig-deleted"}]
+    broken = set()
+
+    def insights(media_id, token):
+        if media_id in broken:
+            raise RuntimeError("Instagram: Object does not exist")
+        return {"views": 50, "privacy": "public"}
+
+    monkeypatch.setattr(stats, "instagram_insights", insights)
+    monkeypatch.setattr(stats, "_ig_get", lambda path, token, **params: {"data": account})
+    assert stats.pull(cfg, datetime(2026, 12, 20, 13, tzinfo=timezone.utc), platform="instagram")
+
+    # still on the account, so the error is something else
+    broken.add("ig-deleted")
+    later = datetime(2026, 12, 21, 13, tzinfo=timezone.utc)
+    assert not stats.pull(cfg, later, platform="instagram")
+    assert [row["item_id"] for row in stats.due(cfg, later)] == ["deleted"]
+
+    # an empty list is no proof of deletion
+    listed, account[:] = list(account), []
+    assert not stats.pull(cfg, later, platform="instagram")
+
+    account[:] = listed[:1]
+    assert stats.pull(cfg, later, platform="instagram")
+    assert "deleted: no longer on the account" in capsys.readouterr().out
+    rows = {row["item_id"]: row for row in stats.report(cfg, later)["rows"]}
+    assert (rows["deleted"]["privacy"], rows["deleted"]["views"]) == ("gone", 50)
+    assert rows["kept"]["privacy"] == "public" and stats.due(cfg, later) == []
