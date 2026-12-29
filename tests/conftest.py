@@ -25,6 +25,7 @@ def fake_download(monkeypatch):
 def clip_config(tmp_path):
     cfg = config.load()
     cfg["video"].update(width=360, height=640, fps=24, crf=23)
+    cfg["memes"]["encoder"] = "software"
     cfg["sounds"]["dir"] = tmp_path
     return cfg
 
