@@ -500,3 +500,42 @@ def test_youtube_upload_records_the_account_it_used(tmp_path, monkeypatch):
     monkeypatch.setattr(publish, "youtube_client", lambda c, account: used.append(account) or SimpleNamespace(
         videos=lambda: insert))
     assert publish.upload_youtube(cfg, "vid")["account"] == "gta" and used == ["gta"]
+
+
+@pytest.mark.parametrize("size, pieces", [
+    (3_000_000, 1),      # under 5 MB: TikTok wants it whole
+    (64_000_000, 1),
+    (64_000_001, 2),     # over 64 MB: TikTok refuses a single piece
+    (150_000_000, 4),
+])
+def test_tiktok_upload_follows_the_chunk_rules(tmp_path, monkeypatch, size, pieces):
+    cfg = review(tmp_path, "vid", "Title\n\n#gta6\n")
+    cfg["publish"] = {"tiktok": {"mode": "inbox"}}
+    video = cfg["review_dir"] / "vid.mp4"
+    with video.open("wb") as f:
+        f.write(b"start")
+        f.truncate(size)
+    sent, declared = [], {}
+
+    def post(url, json, **_):
+        if url.endswith("/init/"):
+            declared.update(json["source_info"])
+            return SimpleNamespace(json=lambda: {"data": {"upload_url": "https://upload", "publish_id": "p"}})
+        return SimpleNamespace(json=lambda: {"data": {"status": "SEND_TO_USER_INBOX"}})
+
+    def put(url, data, headers, **_):
+        first, last = map(int, headers["Content-Range"].split()[1].split("/")[0].split("-"))
+        assert headers["Content-Range"].endswith(f"/{size}")
+        assert len(data) == int(headers["Content-Length"]) == last - first + 1
+        sent.append((first, last))
+        return SimpleNamespace(status_code=201 if last == size - 1 else 206, text="")
+
+    monkeypatch.setattr(publish, "tiktok_token", lambda cfg: "t")
+    monkeypatch.setattr(publish.requests, "post", post)
+    monkeypatch.setattr(publish.requests, "put", put)
+    assert publish.upload_tiktok(cfg, "vid")["status"] == "SEND_TO_USER_INBOX"
+
+    assert len(sent) == pieces == declared["total_chunk_count"] == size // declared["chunk_size"]
+    assert declared["video_size"] == size and declared["chunk_size"] <= 64_000_000
+    assert sent[0][0] == 0 and sent[-1][1] == size - 1
+    assert all(b[0] == a[1] + 1 for a, b in zip(sent, sent[1:]))
