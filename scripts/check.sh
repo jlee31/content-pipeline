@@ -27,10 +27,40 @@ fi
     # Resolve the pinned tool from Go's module cache first, even when offline.
     GOPROXY="file://$(go env GOMODCACHE)/cache/download,$(go env GOPROXY)" \
         go run honnef.co/go/tools/cmd/staticcheck@v0.6.1 ./... # 2025.1.1
-    go test ./...
+    # Fail closed if go test runs zero packages or only "[no test files]" packages.
+    go_out=$(mktemp)
+    trap 'rm -f "$go_out"' EXIT
+    set +e
+    go test ./... >"$go_out" 2>&1
+    go_rc=$?
+    set -e
+    cat "$go_out"
+    if [ "$go_rc" -ne 0 ]; then
+        exit "$go_rc"
+    fi
+    if ! grep -qE '^(ok|FAIL)[[:space:]]' "$go_out"; then
+        echo "go test ran 0 packages with tests (zero-work). Failing closed." >&2
+        exit 1
+    fi
 )
 ruff check --select E9,F storypipe tests
-python -m pytest -q tests
+# Fail closed if pytest collects/runs 0 tests (exit 5 or empty collection).
+pytest_out=$(mktemp)
+trap 'rm -f "$pytest_out"' EXIT
+set +e
+python -m pytest -q tests >"$pytest_out" 2>&1
+pytest_rc=$?
+set -e
+cat "$pytest_out"
+if [ "$pytest_rc" -eq 5 ] || grep -qE 'no tests ran|collected 0 items' "$pytest_out"; then
+    echo "pytest collected 0 tests (zero-work). Failing closed." >&2
+    exit 5
+fi
+if [ "$pytest_rc" -ne 0 ]; then
+    exit "$pytest_rc"
+fi
+rm -f "$pytest_out"
+trap - EXIT
 if ! command -v shellcheck >/dev/null 2>&1; then
     echo "ShellCheck is required. Install it with: brew install shellcheck" >&2
     exit 127
