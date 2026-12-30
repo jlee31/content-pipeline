@@ -44,20 +44,23 @@ fi
     fi
 )
 ruff check --select E9,F storypipe tests
-# Fail closed if pytest collects/runs 0 tests (exit 5 or empty collection).
+# Fail closed if pytest collects/runs 0 tests (exit 5, or exit 0 with no passed tests).
 pytest_out=$(mktemp)
 trap 'rm -f "$pytest_out"' EXIT
 set +e
-python -m pytest -q tests >"$pytest_out" 2>&1
+python -m pytest -q --color=no tests >"$pytest_out" 2>&1
 pytest_rc=$?
 set -e
 cat "$pytest_out"
-if [ "$pytest_rc" -eq 5 ] || grep -qE 'no tests ran|collected 0 items' "$pytest_out"; then
-    echo "pytest collected 0 tests (zero-work). Failing closed." >&2
-    exit 5
-fi
-if [ "$pytest_rc" -ne 0 ]; then
+# Other failures can also print "no tests ran"; keep their own exit code.
+if [ "$pytest_rc" -ne 0 ] && [ "$pytest_rc" -ne 5 ]; then
     exit "$pytest_rc"
+fi
+# Only pytest's closing summary counts: "12 passed, 1 skipped in 3.20s".
+pytest_summary=$(grep -E '^([0-9]+ |no tests ).* in [0-9.]+s' "$pytest_out" | tail -n 1 || true)
+if [ "$pytest_rc" -eq 5 ] || ! printf '%s\n' "$pytest_summary" | grep -qE '(^|, )[1-9][0-9]* passed(,| in )'; then
+    echo "pytest ran 0 passing tests (zero-work). Failing closed." >&2
+    exit 5
 fi
 rm -f "$pytest_out"
 trap - EXIT
