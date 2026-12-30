@@ -1293,10 +1293,10 @@ func (s *server) act(a action) (string, error) {
 			return "", err
 		}
 		if meme.MissingRecording {
-			if p, err := s.boardProject(meme.Project); err == nil && p.Missing {
+			if p, err := s.boardProject(meme.Project); err == nil && (meme.Parts != nil || meme.Clip == p.Video) {
 				return "", p.needsRecording()
 			}
-			return "", fmt.Errorf("recording missing: %s", meme.Clip)
+			return "", fmt.Errorf("recording missing: put %s in %s", filepath.Base(meme.Clip), filepath.Dir(meme.Clip))
 		}
 		s.storypipe("render "+meme.ID, meme.ID, "memes", "meme", meme.File)
 		return "rendering " + meme.ID, nil

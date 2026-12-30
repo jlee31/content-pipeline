@@ -281,6 +281,7 @@ func TestCompilationNeedsRecordingOnlyForUnrenderedParts(t *testing.T) {
 	dir := projectFixture(t, root)
 	for id, body := range map[string]string{
 		"a": "clip: " + testVideo + "\n", "b": "clip: " + testVideo + "\n",
+		"edit":  "clip: " + testFolder + "/cuts/edit.mp4\n",
 		"fresh": "parts: a, b\n", "joined": "parts: a, b\nclip: " + testFolder + "/cuts/joined.mp4\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, "memes", id+".md"), []byte(body), 0644); err != nil {
@@ -298,14 +299,19 @@ func TestCompilationNeedsRecordingOnlyForUnrenderedParts(t *testing.T) {
 		t.Fatalf("recording present: %v", got)
 	}
 	os.Remove(filepath.Join(dir, "r.mov"))
-	if got := missing(); !got["a"] || !got["fresh"] || !got["joined"] {
+	if got := missing(); !got["a"] || !got["edit"] || !got["fresh"] || !got["joined"] {
 		t.Fatalf("recording absent: %v", got)
 	}
 	s := &server{root: root}
-	for _, id := range []string{"fresh", "joined"} {
-		if _, err := s.act(action{Do: "meme-render", Key: id}); err == nil || !strings.Contains(err.Error(), "recording missing: put r.mov") {
+	for id, file := range map[string]string{"edit": "edit.mp4", "fresh": "r.mov", "joined": "r.mov"} {
+		if _, err := s.act(action{Do: "meme-render", Key: id}); err == nil || !strings.Contains(err.Error(), "recording missing: put "+file) {
 			t.Errorf("rendered %s without its recording: %v", id, err)
 		}
+	}
+	os.MkdirAll(filepath.Join(dir, "cuts"), 0755)
+	os.WriteFile(filepath.Join(dir, "cuts/edit.mp4"), nil, 0644)
+	if missing()["edit"] {
+		t.Fatal("an edit whose own video is here doesn't need the recording")
 	}
 	// Parts already rendered are joined as they are, so the compilation no longer needs the recording.
 	for _, id := range []string{"a", "b"} {
