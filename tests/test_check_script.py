@@ -42,8 +42,9 @@ def check(tmp_path):
 PASSING = "def test_a():\n    pass\n"
 
 
-def test_passing_tests_pass(check):
-    result = check(test_a="import warnings\ndef test_a():\n    warnings.warn('no tests ran')\n")
+@pytest.mark.parametrize("addopts", ["", "-v", "-q", "--color=yes"])
+def test_passing_tests_pass(check, addopts):
+    result = check(addopts, test_a="import warnings\ndef test_a():\n    warnings.warn('no tests ran')\n")
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -51,6 +52,8 @@ def test_passing_tests_pass(check):
     ({}, ""),
     ({"test_a": PASSING}, "-k nothing"),
     ({"test_a": PASSING}, "--collect-only"),
+    ({"test_a": PASSING}, "--setup-only"),
+    ({"test_a": "import pytest\n@pytest.mark.xfail\ndef test_a():\n    pass\n"}, ""),
     ({"test_a": "import pytest\ndef test_a():\n    pytest.skip('no')\n"}, ""),
     ({"test_a": PASSING, "conftest": "def pytest_collection_modifyitems(items):\n    items.clear()\n"
       "def pytest_sessionfinish(session):\n    session.exitstatus = 0\n"}, ""),
