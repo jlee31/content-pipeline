@@ -1292,10 +1292,11 @@ func (s *server) act(a action) (string, error) {
 		if err := needMeme(); err != nil {
 			return "", err
 		}
-		if p, err := s.boardProject(meme.Project); err == nil && meme.Clip == p.Video {
-			if err := p.needsRecording(); err != nil {
-				return "", err
+		if meme.MissingRecording {
+			if p, err := s.boardProject(meme.Project); err == nil && p.Missing {
+				return "", p.needsRecording()
 			}
+			return "", fmt.Errorf("recording missing: %s", meme.Clip)
 		}
 		s.storypipe("render "+meme.ID, meme.ID, "memes", "meme", meme.File)
 		return "rendering " + meme.ID, nil
