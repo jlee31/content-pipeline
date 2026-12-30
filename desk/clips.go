@@ -473,6 +473,9 @@ func scanFootage(root string, memes []Meme) []Footage {
 		}
 	}
 	for _, p := range loadProjects(root) {
+		if p.Missing {
+			continue
+		}
 		video := filepath.Join(root, p.Video)
 		if real, err := filepath.EvalSymlinks(video); err == nil && !seen[real] {
 			seen[real] = true

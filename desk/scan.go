@@ -240,7 +240,10 @@ func scan(root string) []Row {
 			posted[id] = true
 		}
 	}
-	hasGTA := len(loadProjects(root)) > 0
+	hasGTA := false
+	for _, p := range loadProjects(root) {
+		hasGTA = hasGTA || !p.Missing
+	}
 	for _, n := range names(j(recordingsDir)) {
 		hasGTA = hasGTA || videoExtRe.MatchString(n)
 	}

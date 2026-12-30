@@ -1283,11 +1283,19 @@ func (s *server) act(a action) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if err := p.needsRecording(); err != nil {
+			return "", err
+		}
 		s.storypipe("render memes: "+p.Name, p.Slug, "memes", "memes", p.Slug)
 		return "rendering new memes in " + p.Name, nil
 	case "meme-render":
 		if err := needMeme(); err != nil {
 			return "", err
+		}
+		if p, err := s.boardProject(meme.Project); err == nil && meme.Clip == p.Video {
+			if err := p.needsRecording(); err != nil {
+				return "", err
+			}
 		}
 		s.storypipe("render "+meme.ID, meme.ID, "memes", "meme", meme.File)
 		return "rendering " + meme.ID, nil
