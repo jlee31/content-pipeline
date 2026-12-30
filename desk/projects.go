@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -21,6 +22,7 @@ type Project struct {
 	Drafts    int    `json:"drafts"`
 	Rendered  int    `json:"rendered"`
 	Posted    int    `json:"posted"`
+	Missing   bool   `json:"missing"` // recordings stay out of git, so a pulled project may have only its drafts
 }
 
 func readProject(root, folderRel string) (Project, bool) {
@@ -49,9 +51,13 @@ func readProject(root, folderRel string) (Project, bool) {
 	if !videoExtRe.MatchString(p.Recording) || filepath.Base(p.Recording) != p.Recording {
 		return Project{}, false
 	}
+	if p.Name == "" {
+		p.Name = p.Slug
+	}
 	p.Video = filepath.Join(folderRel, p.Recording)
 	st, err := os.Stat(filepath.Join(root, p.Video))
-	return p, err == nil && st.Mode().IsRegular()
+	p.Missing = err != nil || !st.Mode().IsRegular()
+	return p, true
 }
 
 func loadProjects(root string) []Project {
@@ -63,13 +69,21 @@ func loadProjects(root string) []Project {
 		}
 		p, ok := readProject(root, filepath.Join(projectsDir, dir.Name()))
 		if !ok {
-			log.Printf("Skipping broken project %q: check project.yaml and recording", dir.Name())
+			log.Printf("Skipping broken project %q: check project.yaml", dir.Name())
 			continue
 		}
 		out = append(out, p)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Created > out[j].Created })
 	return out
+}
+
+// needsRecording refuses work that has to read a recording this computer doesn't have.
+func (p Project) needsRecording() error {
+	if p.Missing {
+		return fmt.Errorf("recording missing: put %s in %s", p.Recording, p.Folder)
+	}
+	return nil
 }
 
 func scanProjects(root string, memes []Meme, footage []Footage) []Project {

@@ -95,10 +95,34 @@ func TestBoardListsProjectsWithCounts(t *testing.T) {
 func TestBrokenProjectIsSkipped(t *testing.T) {
 	root := t.TempDir()
 	dir := projectFixture(t, root)
-	for _, body := range []string{"name: X", "recording: missing.mov", "recording: ../x/r.mov"} {
+	for _, body := range []string{"name: X", "recording: ../x/r.mov"} {
 		os.WriteFile(filepath.Join(dir, "project.yaml"), []byte(body), 0644)
 		if len(scanProjects(root, nil, nil)) != 0 || len(scanFootage(root, nil)) != 0 {
 			t.Fatalf("accepted %q", body)
+		}
+	}
+}
+
+// Recordings are gitignored, so a project pulled from git has its yaml and drafts but no video.
+func TestProjectWithoutRecordingIsListedAsMissing(t *testing.T) {
+	root := t.TempDir()
+	dir := projectFixture(t, root)
+	os.WriteFile(filepath.Join(dir, "memes/a.md"), []byte("clip: "+testVideo+"\n"), 0644)
+	if ps := scanProjects(root, nil, nil); len(ps) != 1 || ps[0].Missing {
+		t.Fatalf("with recording: %+v", ps)
+	}
+	os.Remove(filepath.Join(dir, "r.mov"))
+	ps := scanProjects(root, scanMemes(root), nil)
+	if len(ps) != 1 || !ps[0].Missing || ps[0].Name != "X" || ps[0].Drafts != 1 {
+		t.Fatalf("without recording: %+v", ps)
+	}
+	if ft := scanFootage(root, nil); len(ft) != 0 {
+		t.Fatalf("listed a missing recording as footage: %+v", ft)
+	}
+	s := &server{root: root}
+	for _, a := range []action{{Do: "memes", Key: "x"}, {Do: "meme-render", Key: "a"}} {
+		if _, err := s.act(a); err == nil || !strings.Contains(err.Error(), "recording missing") {
+			t.Errorf("%s without a recording: %v", a.Do, err)
 		}
 	}
 }

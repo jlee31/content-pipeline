@@ -231,7 +231,7 @@ function renderBar() {
   const busy = (kind) => (d?.jobs || []).some((j) => j.running && j.kind === kind);
   const acts = $("#bb-actions");
   const project = d?.projects?.find((p) => p.slug === S.project);
-  const want = S.tab === "stories" ? "stories" + busy("batch") + busy("auto") + busy("fetch") : S.tab === "clips" ? "clips" + (project?.slug || "") + busy("memes") : S.tab === "stats" ? "stats" + busy("stats-pull") : "leet";
+  const want = S.tab === "stories" ? "stories" + busy("batch") + busy("auto") + busy("fetch") : S.tab === "clips" ? "clips" + (project?.slug || "") + !!project?.missing + busy("memes") : S.tab === "stats" ? "stats" + busy("stats-pull") : "leet";
   if (acts.dataset.v !== want) {
     acts.dataset.v = want;
     acts.innerHTML =
@@ -242,7 +242,7 @@ function renderBar() {
            <button class="btn primary" data-do="auto" ${busy("batch") || busy("auto") ? "disabled" : ""}>⚡ AUTO</button>`
         : S.tab === "clips"
           ? project
-            ? `<button class="btn primary" data-render-project="${esc(project.slug)}" ${busy("memes") ? "disabled" : ""}>▶ RENDER THIS PROJECT</button>`
+            ? `<button class="btn primary" data-render-project="${esc(project.slug)}" ${project.missing ? 'title="Recording missing"' : ""} ${project.missing || busy("memes") ? "disabled" : ""}>▶ RENDER THIS PROJECT</button>`
             : ""
           : S.tab === "stats"
             ? `<button class="btn primary" data-do="stats-pull" ${busy("stats-pull") ? "disabled" : ""}>${busy("stats-pull") ? "PULLING…" : "PULL NOW"}</button>`
@@ -379,7 +379,7 @@ function clipView(d) {
 
 function projectCard(p) {
   const f = S.data.footage.find((f) => f.project === p.slug);
-  const [stage, color] = p.drafts ? ["DRAFTING", "ac"] : p.rendered && p.posted ? ["POSTING", "ok"]
+  const [stage, color] = p.missing ? ["RECORDING MISSING", "warn"] : p.drafts ? ["DRAFTING", "ac"] : p.rendered && p.posted ? ["POSTING", "ok"]
     : p.rendered ? ["READY TO POST", "ok"] : p.posted ? ["DONE", "muted"]
     : f?.scanned ? ["SCANNED", "info"] : ["NOT SCANNED", "warn"];
   return `<button class="project-card" data-project="${esc(p.slug)}" style="--c:var(--${color})">
@@ -423,7 +423,8 @@ function projectHeader(p) {
   return `<div class="project-header">
     <button class="btn primary" data-project="">← BACK TO CLIPS</button>
     ${p.slug === UNSORTED ? "Unsorted" : `<button class="project-name" title="Rename project" data-project-rename>${esc(p.name)} ✎</button>
-      <button class="btn" data-reveal="${esc(p.video)}" title="Show the recording in its project folder">OPEN IN FINDER</button>
+      ${p.missing ? `<span class="chip warn" title="Put ${esc(p.recording)} in ${esc(p.folder)}">RECORDING MISSING · ${esc(p.recording)}</span>`
+        : `<button class="btn" data-reveal="${esc(p.video)}" title="Show the recording in its project folder">OPEN IN FINDER</button>`}
       <button class="btn tiny" data-project-status="${archived ? "unarchive" : "archive"}">${archived ? "UNARCHIVE" : "ARCHIVE"}</button>
       <button class="btn tiny danger" data-project-delete title="Move this project folder to the Trash">DELETE</button>`}
   </div>`;
@@ -1340,16 +1341,17 @@ function renderOverlayLive() {
     const m = S.data.memes.find((x) => x.id === key);
     if (!m) return;
     status = m.status;
+    const noSource = S.data.projects?.some((p) => p.missing && p.video === m.clip);
     const revise = $("[data-revise-meme]");
     if (revise) revise.disabled = live;
     actions = [
-      m.status !== "posted" && `<button class="btn ${m.status === "new" || m.status === "stale" ? "primary" : ""}" data-do="meme-render" ${live ? "disabled" : ""}>▶ ${m.status === "rendered" ? "RE-RENDER" : "MOVE TO REVIEW"}</button>`,
+      m.status !== "posted" && `<button class="btn ${m.status === "new" || m.status === "stale" ? "primary" : ""}" data-do="meme-render" ${noSource ? 'title="Recording missing"' : ""} ${live || noSource ? "disabled" : ""}>▶ ${m.status === "rendered" ? "RE-RENDER" : "MOVE TO REVIEW"}</button>`,
       m.status === "rendered" && postButtons("meme-upload", live),
       m.status === "rendered" && armBtn("meme-posted", "✓ MARK POSTED · DETAILS MISSING", "danger"),
       (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="palmier">PALMIER PRO</button>`,
       (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="open-capcut">CAPCUT</button>`,
       `<button class="btn" data-do="meme-edit">✎ EDIT FILE</button>`,
-      m.clip && `<button class="btn" data-reveal="${esc(m.clip)}">SOURCE IN FINDER</button>`,
+      m.clip && !noSource && `<button class="btn" data-reveal="${esc(m.clip)}">SOURCE IN FINDER</button>`,
       m.video && `<button class="btn" data-reveal="${esc(m.video)}">RENDER IN FINDER</button>`,
       armBtn("meme-delete", "🗑 DELETE", "danger"),
     ];
