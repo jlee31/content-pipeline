@@ -585,6 +585,17 @@ def atempo(speed):
     return f"atempo={speed}," if speed != 1 else ""
 
 
+def video_codec(cfg):
+    """ffmpeg options for the encoder picked by memes.encoder."""
+    encoder = cfg["memes"].get("encoder", "software")
+    if encoder == "hardware":
+        # allow_sw: Macs without a free hardware encoder (CI machines) still render.
+        return ["-c:v", "h264_videotoolbox", "-allow_sw", "1", "-b:v", str(cfg["memes"]["bitrate"])]
+    if encoder == "software":
+        return ["-c:v", "libx264", "-preset", "medium", "-crf", str(cfg["video"]["crf"])]
+    raise SystemExit(f"config.yaml: memes.encoder must be hardware or software, not {encoder!r}")
+
+
 def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
     v, mc = cfg["video"], cfg["memes"]
     W, H, dur, sp = v["width"], v["height"], meme["duration"], meme["speed"]
@@ -758,7 +769,7 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
     return [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *inputs,
         "-filter_complex", ";".join(graph), "-map", f"[{last}]", "-map", audio_out,
-        "-c:v", "libx264", "-preset", "medium", "-crf", str(v["crf"]), "-pix_fmt", "yuv420p",
+        *video_codec(cfg), "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
         "-t", f"{dur:.3f}", "-movflags", "+faststart", str(out),
     ]
@@ -786,7 +797,8 @@ def preview_dialogue(cfg, source, draft):
             raise SystemExit("Set a preview range of up to 90 output seconds.")
         if parsed["end"] > probe_duration(clip) + 0.5:
             raise SystemExit("Preview ends past the recording.")
-        small = {**cfg, "video": {**cfg["video"], "width": 360, "height": 640, "fps": 24}}
+        small = {**cfg, "video": {**cfg["video"], "width": 360, "height": 640, "fps": 24},
+                 "memes": {**cfg["memes"], "encoder": "software"}}  # -preset below is x264's
         out = directory / "preview.mp4"
         game = parsed["audio"] != "music" and audio_track_count(clip) > 0
         cmd = build_cmd(small, parsed, directory, out, src_size(clip), game_audio=game)

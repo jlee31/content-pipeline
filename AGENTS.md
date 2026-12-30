@@ -279,4 +279,5 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
   `assets/soundeffects/` meme sound cues · `assets/trending/manual.md` trending notes
 - `output/review/<id>.mp4|.jpg|.txt` finished video, thumbnail, post caption (includes required music credits) · `posted.txt` already uploaded · `output/cuts/` legacy raw clips
 - `config.yaml` voice, speed, captions, music volume + credits, length target
+- GTA clips render on the Mac's hardware encoder (`memes.encoder`, `memes.bitrate`). `encoder: software` goes back to x264. Stories always use x264.
 - Homebrew ffmpeg has no libass: captions are Pillow PNGs overlaid via the concat demuxer, not `.ass`.

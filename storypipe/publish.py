@@ -327,13 +327,21 @@ def _tiktok_direct_post_info(cfg, item_id, info):
             "video_cover_timestamp_ms": 1000}
 
 
+def tiktok_chunks(size):
+    """(chunk_size, count) for a video. TikTok takes up to 64 MB in one piece; a bigger file goes in
+    32 MB pieces, with the leftover bytes added to the last one."""
+    chunk = size if size <= 64_000_000 else 32_000_000
+    return chunk, size // chunk
+
+
 def upload_tiktok(cfg, item_id):
     s = settings(cfg)["tiktok"]
     token = tiktok_token(cfg)
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json; charset=UTF-8"}
     video = cfg["review_dir"] / f"{item_id}.mp4"
     size = video.stat().st_size
-    source = {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": size, "total_chunk_count": 1}
+    chunk, count = tiktok_chunks(size)
+    source = {"source": "FILE_UPLOAD", "video_size": size, "chunk_size": chunk, "total_chunk_count": count}
     if s["mode"] == "direct":
         body = {"post_info": _tiktok_direct_post_info(cfg, item_id, tiktok_creator_info(headers)),
                 "source_info": source}
@@ -344,10 +352,16 @@ def upload_tiktok(cfg, item_id):
     if init.get("error", {}).get("code", "ok") != "ok":
         raise SystemExit(f"TikTok init failed: {init['error']}")
     data = init["data"]
-    put = requests.put(data["upload_url"], data=video.read_bytes(), timeout=600, headers={
-        "Content-Type": "video/mp4", "Content-Length": str(size), "Content-Range": f"bytes 0-{size - 1}/{size}"})
-    if put.status_code not in (200, 201):
-        raise SystemExit(f"TikTok upload failed: HTTP {put.status_code} {put.text[:200]}")
+    with video.open("rb") as f:
+        for i in range(count):
+            first = i * chunk
+            final = i == count - 1
+            piece = f.read() if final else f.read(chunk)
+            put = requests.put(data["upload_url"], data=piece, timeout=600, headers={
+                "Content-Type": "video/mp4", "Content-Length": str(len(piece)),
+                "Content-Range": f"bytes {first}-{first + len(piece) - 1}/{size}"})
+            if put.status_code not in ((200, 201) if final else (206,)):
+                raise SystemExit(f"TikTok upload failed: HTTP {put.status_code} {put.text[:200]}")
     status = "UNKNOWN"
     video_ids = []
     for _ in range(12):
