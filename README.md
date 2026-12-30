@@ -328,3 +328,25 @@ short-lived Cloudflare tunnel while publishing: `brew install cloudflared`.
 That's it — no auth command and no token refresh (the token doesn't expire). `upload --ig` publishes via the
 Facebook Graph API with those two values. Check the connection any time with
 `.venv/bin/python -m storypipe instagram-status`. Limit: 100 API posts per 24h per account.
+
+### Search recorded speech
+
+Run from the repository root with a recording inside a Storydesk project.
+
+```sh
+.venv/bin/python -m storypipe transcript "content/gta/projects/<slug>/<recording>"
+.venv/bin/python -m storypipe transcript "content/gta/projects/<slug>/<recording>" --query "I can see you"
+```
+
+The first run downloads the English `base.en` model if needed. FFmpeg and
+[faster-whisper](https://github.com/SYSTRAN/faster-whisper) process audio locally.
+The ignored project `scan/` folder stores word timings and recognized text.
+Use `--track 2` for a separate OBS mic when present (default 1), or `--force` to
+refresh the cache. Source size or modification time changes trigger a refresh.
+
+Search matches consecutive words, ignoring case and punctuation and stopping
+at pauses over two seconds. Times mark the matching phrase in the recording.
+Surrounding words provide context. Game dialogue and player speech can both
+appear, and background noise can cause missed or invented words.
+
+The transcript-first workflow was inspired by [ClipsAI](https://github.com/ClipsAI/clipsai).

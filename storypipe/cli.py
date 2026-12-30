@@ -8,6 +8,7 @@
   project new <recording> [--name N] | list | migrate [--dry-run]
   project rename <slug> <name> | archive <slug> | unarchive <slug> | delete <slug>
   scan [file|folder] [--force]               -> find good moments + dead seconds in recordings
+  transcript <recording> [--query phrase]    -> search local speech by timestamp
   find <recording> --notes "..." [--force]   -> find stretches that match a description
   peek <file> <start> <end>                  -> frame sheet of one stretch (to fine-tune a clip)
   sound <url|file> <start> <end> [--name x] [--drop T] -> save a YouTube or local sound with a beat marker
@@ -86,7 +87,7 @@ def platform_name(raw):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["project", "add", "make", "batch", *STAGES, "scan", "find", "peek", "sound", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
+    p.add_argument("command", choices=["project", "add", "make", "batch", *STAGES, "scan", "find", "transcript", "peek", "sound", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
                                        "posted-check", "snapshots", "provenance",
                                        "fetch", "auto", "automemes", "finish-memes", "flag-edit", "meme-revise", "meme-caption-preview", "meme-dialogue-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "winners", "usage", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
@@ -134,6 +135,8 @@ def main(argv=None):
     p.add_argument("--avg-view-pct", type=float, help="stats enter: average percent viewed")
     p.add_argument("--privacy", help="stats enter: public or private")
     p.add_argument("--days", type=float, default=7, help="usage: lookback in days")
+    p.add_argument("--track", type=int, default=1, help="transcript: audio track number (1-based)")
+    p.add_argument("--query", help="transcript: search for a spoken phrase")
     args = p.parse_args(argv)
     cfg = config.load()
     if args.command == "project":
@@ -163,6 +166,11 @@ def main(argv=None):
             p.error("project new <recording> [--name N] | list | migrate [--dry-run] | rename <slug> <name> | archive <slug> | unarchive <slug> | delete <slug>")
         return print(f"{item.name} ({item.status}) · {item.slug}")
     # Utilities and stats handle their own state. In particular, stats reports must stay read-only.
+    if args.command == "transcript":
+        if not args.source or args.times or args.track < 1:
+            p.error("transcript <project recording> [--track 1] [--query phrase]")
+        from storypipe import transcript
+        return transcript.run(cfg, args.source, args.track, args.query, args.force)
     if args.command == "sound":
         from storypipe import sound
 

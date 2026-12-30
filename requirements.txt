@@ -11,3 +11,5 @@ google-auth-oauthlib
 scipy
 yt-dlp
 ruff==0.17.8
+
+faster-whisper==1.2.1
