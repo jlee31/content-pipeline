@@ -93,7 +93,7 @@ def creative_from_meme(info):
         "score": info.get("score"),
         "title": info.get("title"),
         "caption": info.get("caption"),
-        "title_pattern": info.get("title_pattern") or None,
+        "title_pattern": (info.get("title_pattern") or None) if info.get("youtube_title") else None,
     }
 
 

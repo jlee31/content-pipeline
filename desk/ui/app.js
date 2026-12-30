@@ -1445,7 +1445,10 @@ document.addEventListener("input", (e) => {
   }
   if (e.target.id === "meme-youtube-title") {
     const draft = $("#meme-draft");
-    draft.value = setMemeHeaderField(draft.value, "youtube_title", e.target.value);
+    const title = e.target.value.trim();
+    draft.value = title
+      ? setMemeHeaderField(draft.value, "youtube_title", e.target.value)
+      : ["youtube_title", "title_pattern"].reduce(removeMemeHeaderField, draft.value);
     return;
   }
   if (e.target.id === "meme-draft") {
