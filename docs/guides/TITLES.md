@@ -8,9 +8,27 @@ The title has to be true of this clip. A viewer who clicks must see what it prom
 - Claim a hidden detail only when the clip shows it. Do not make up sales numbers, or what Rockstar planned or expected, to fill a pattern.
 - A warning needs its consequence in the clip.
 - Say GTA 6 when it fits. Someone who sees only the title should know the game.
-- At most 91 characters, one line. The upload adds #Shorts, so leave hashtags out. No < or >.
+- Use 1 to 3 emojis. See Emojis below.
+- At most 91 characters, emojis included, one line. The upload adds #Shorts, so leave hashtags out. No < or >.
 - Do not repeat the on-screen caption. The two lines sit next to each other.
 - Write a new title. The examples are real videos by other channels: never reuse or lightly reword one.
+
+## Emojis
+
+Every title has 1 to 3 emojis. One is the default. Add a second or third only when each says something different.
+
+- Put them at the end, after the last word. The title has to make sense without them.
+- Match what the clip makes a viewer feel. No crying-laughing on a clip that is tense, not funny.
+- Never replace a word with an emoji, and never repeat the same one.
+- Do not give the ending away. A 💥 on a warning title tells the viewer there is a crash.
+
+Starting points. Pick something else when it fits the clip better:
+
+| Pattern | Emojis |
+|---|---|
+| hidden-detail | 👀 surprise find, 🤯 hard to believe, 🔥 looks great |
+| character-moment | 😭 painfully funny, 😂 plain funny, 😱 shock, 💀 embarrassing, ❤️ sweet |
+| curiosity-warning | ⚠️ or 🚫 serious warning, 😳 it went badly, 😂 joke warning |
 
 ## hidden-detail
 

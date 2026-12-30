@@ -46,7 +46,7 @@ MEMES_PROMPT = """Do AGENTS.md's "GTA 6 clips" workflow, steps 2-5, for ONE reco
    NPC doing something dumb, stunt landing). Skip plain driving, menus and loading screens.
 2. Tighten each keeper with `.venv/bin/python -m storypipe peek "{video}" <start> <end>` and read the sheet.
 3. Read docs/guides/CAPTIONS.md. Write {memes_dir}/<short-name>.md per AGENTS.md. Set format: to the one format the frames support. The on-screen caption does not describe what happened. Write a new line: never reuse or lightly reword an example from the guide. Drop the clip when none fits. 8-20 seconds, at most 2 beats.
-   Read docs/guides/TITLES.md too. Set youtube_title: to a new title in the one pattern the footage supports, and title_pattern: to its slug. Don't overwrite
+   Read docs/guides/TITLES.md too. Set youtube_title: to a new title with 1-3 emojis in the one pattern the footage supports, and title_pattern: to its slug. Don't overwrite
    an existing file. Pick a name unused across legacy and project meme folders. Several formats on one moment are fine (own files).
 4. Render them: `.venv/bin/python -m storypipe memes`
 Never edit content/reddit/stories/, content/reddit/scripts/ or config.yaml.
@@ -550,7 +550,7 @@ not on-screen text, unless the user explicitly asks to add that text.
 Use the existing clip path and source-relative start/end in the header. Cues below --- use seconds
 into the output after playback speed. Use `time | sfx: filename` and `time | reaction: filename`
 for effects. Reactions default to two seconds, or use `start-end | reaction: filename`.
-`youtube_title:` is the title on YouTube only, at most 91 characters. If asked to write one, follow docs/guides/TITLES.md
+`youtube_title:` is the title on YouTube only, at most 91 characters with 1-3 emojis. If asked to write one, follow docs/guides/TITLES.md
 and set `title_pattern:`.
 Available sounds: {', '.join(sounds) or 'none'}
 Available reaction photos: {', '.join(photos) or 'none'}

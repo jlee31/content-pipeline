@@ -160,7 +160,7 @@ audio: game               # game (default) | music | both
 sound: phonk             # optional imported song, replaces random music
 drop: 3.5                # optional output time for the beat drop, defaults to zero with sound
 title: <post text; defaults to the caption>
-youtube_title: <YouTube only, max 91 characters; without it YouTube gets the post text>
+youtube_title: <YouTube only, max 91 characters, 1-3 emojis; without it YouTube gets the post text>
 title_pattern: curiosity-warning  # hidden-detail | character-moment | curiosity-warning
 score: 78                 # rubric score for this moment; kept for comparison, never read aloud or posted
 ---
@@ -192,7 +192,7 @@ Old flag presets and sound cues still carry over when their range is added to Me
 
 **Captions:** read `docs/guides/CAPTIONS.md` and pick one format the frames support. The on-screen line is a hook, a reaction, or a setup the picture answers. It does not describe what happened. Set `format:` to that slug. Drop the clip when none of the formats fits. Several memes can use the same moment when they are different formats; give each its own file. Beats: at most 2, 1-3 words, ALL CAPS, timed on the payoff that format is about. No real people's names, no slurs, nothing about real tragedies.
 
-**YouTube titles:** read `docs/guides/TITLES.md`, pick the one pattern the footage supports, and write a new `youtube_title:` with its slug in `title_pattern:`. It must be true of the clip and must not repeat the caption or an example. TikTok and Instagram still get the post text. Storydesk's Memes panel has a YouTube title box.
+**YouTube titles:** read `docs/guides/TITLES.md`, pick the one pattern the footage supports, and write a new `youtube_title:` with its slug in `title_pattern:`. It must be true of the clip and must not repeat the caption or an example. Every title has 1-3 emojis at the end, chosen by the guide's emoji rules. TikTok and Instagram still get the post text. Storydesk's Memes panel has a YouTube title box.
 
 The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edit:` lines. Use output seconds for their ranges. Without an end they last up to 2.5 seconds or until the next edit.
 

@@ -1200,7 +1200,7 @@ function memePanel(id) {
             <div id="meme-caption-preview" aria-live="polite"></div>
             <label class="sec" for="meme-youtube-title">YOUTUBE TITLE</label>
             <textarea id="meme-youtube-title" rows="2" maxlength="91" style="width:100%" placeholder="Blank uses the caption">${esc(memeDraftFields(m.draft).youtube_title || "")}</textarea>
-            <p class="hint">YouTube only. TikTok and Instagram keep the caption. On a rendered clip, re-render to apply a change.</p>
+            <p class="hint">YouTube only. Use 1-3 emojis at the end. TikTok and Instagram keep the caption. On a rendered clip, re-render to apply a change.</p>
             <label class="sec" for="meme-mic">Recorded mic · OBS track 2</label>
             <select id="meme-mic" class="cc-select">
               ${[["off", "Off"], ["normal", "Natural voice"], ["chipmunk", "Chipmunk voice"]].map(([value, label]) =>

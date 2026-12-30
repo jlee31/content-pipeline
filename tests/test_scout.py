@@ -202,7 +202,7 @@ def test_two_images_then_caption_judge_share_one_retry(ctx, monkeypatch):
     choices = ["me when i park","just five more minutes","when rent is due","me after work","my first day"]
     answers = iter([json.dumps(LOCATED), "garbage", "```json\n" + json.dumps(opts) + "\n```",
                     json.dumps(choices), '{"best":0,"runner_up":null,"why":"fits"}',
-                    json.dumps([dict(title="Never park here in GTA 6", pattern="curiosity-warning")])])
+                    json.dumps([dict(title="Never park here in GTA 6 ⚠️", pattern="curiosity-warning")])])
     sizes = []
     def ask(cfg, task, prompt, images, use):
         sizes.append(len(images))
@@ -211,7 +211,7 @@ def test_two_images_then_caption_judge_share_one_retry(ctx, monkeypatch):
     rows = scout.finish(cfg, video, KEEPER)
     assert sizes == [1,2,2,0,0,0] and rows[0][0] == "RESULT"
     draft, = cfg["memes_dir"].glob("*.md")
-    assert all(line in draft.read_text() for line in ("youtube_title: Never park here in GTA 6","title_pattern: curiosity-warning","speed: 0.5","1.5 | WAIT FOR IT","6.0 | sfx:vine-boom.mp3"))
+    assert all(line in draft.read_text() for line in ("youtube_title: Never park here in GTA 6 ⚠️","title_pattern: curiosity-warning","speed: 0.5","1.5 | WAIT FOR IT","6.0 | sfx:vine-boom.mp3"))
 
 
 def test_first_second_motion_threshold(ctx):
@@ -290,7 +290,7 @@ def test_two_keepers_share_caption_examples_and_sounds(ctx,monkeypatch):
     for t in (0,30):
         replies.extend([dict(LOCATED,payoff=t+14),dict(CUT,start=t,end=t+20,sfx=dict(at=1,file="boom.wav")),
                         ["one","two","three","four","five"],dict(best=0),
-                        [dict(title=f"Jason finds trouble {t} in GTA 6",pattern="character-moment")]])
+                        [dict(title=f"Jason finds trouble {t} in GTA 6 😭",pattern="character-moment")]])
     answers = iter(replies)
     monkeypatch.setattr(scout.llm,"ask",lambda *a: json.dumps(next(answers)))
     assert [k for k,_ in scout.run(cfg,video)] == ["RESULT","RESULT"]

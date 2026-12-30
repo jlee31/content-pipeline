@@ -4,7 +4,7 @@ import pytest
 
 from storypipe import agent, db, meme, publish, scout, snapshots, stats, titles
 
-GOOD = ("Never park on the tracks in GTA 6", "curiosity-warning")
+GOOD = ("Never park on the tracks in GTA 6 ⚠️", "curiosity-warning")
 HEAD = "clip: rec.mov\nstart: 0\nend: 10\ncaption: he had one job\n"
 CFG = {"memes": {"tags": "#gta6 #gta"}, "music": {}, "publish": {}}
 
@@ -25,16 +25,20 @@ def test_guide_covers_every_pattern_with_its_examples():
 
 @pytest.mark.parametrize("title,pattern,caption,error", [
     (*GOOD, "he had one job", None),
-    ("Never kill a cop in GTA 6", "curiosity-warning", "he had one job", None),
-    ("NEVER KILL RAYMOND IN GTA 6", "curiosity-warning", "", "example"),
+    ("Never kill a cop in GTA 6 🚫", "curiosity-warning", "he had one job", None),
+    ("NEVER KILL RAYMOND IN GTA 6 😱", "curiosity-warning", "", "example"),
     ("never kill raymond in gta 6!! 😭", "curiosity-warning", "", "example"),
-    ("Rockstar Really Thought of This - GTA6", "hidden-detail", "", "example"),
-    ("He had one job!", "character-moment", "he had one job", "repeats the caption"),
+    ("Rockstar Really Thought of This - GTA6 👀", "hidden-detail", "", "example"),
+    ("He had one job! 😭", "character-moment", "he had one job", "repeats the caption"),
     ("x" * 92, "hidden-detail", "", "91"),
     ("Jason <3 Lucia", "character-moment", "", "<"),
-    ("Jason crashes #gta6", "character-moment", "", "hashtags"),
+    ("Jason crashes 😭 #gta6", "character-moment", "", "hashtags"),
     ("Jason crashes", "best-pattern", "", "title_pattern"),
     ("Jason crashes", None, "", "title_pattern"),
+    ("Jason crashes", "character-moment", "", "0 emojis"),
+    ("Jason crashes 😭😂😱💀", "character-moment", "", "4 emojis"),
+    ("Jason crashes 😭 😂 😱", "character-moment", "", None),
+    ("x" * 90 + "😭", "hidden-detail", "", "92 characters"),
     ("two\nlines", "hidden-detail", "", "one line"),
     ("", "hidden-detail", "", "one line"),
     (None, "hidden-detail", "", "one line"),
@@ -45,6 +49,13 @@ def test_check(title, pattern, caption, error):
     else:
         with pytest.raises(ValueError, match=error):
             titles.check(title, pattern, caption)
+
+
+@pytest.mark.parametrize("text,count", [
+    ("GTA 6 at 100%, 2 cops!", 0), ("❤️", 1), ("⚠️", 1), ("🇺🇸", 1), ("🤦🏽‍♂️", 1), ("👨‍👩‍👧", 1), ("1️⃣", 1), ("😭😭", 2), ("👀 🤯 ❤️‍🔥", 3),
+])
+def test_emojis_are_counted_as_seen(text, count):
+    assert len(titles.emojis(text)) == count
 
 
 def test_captions_cannot_copy_either_guide():
@@ -106,7 +117,7 @@ def test_scout_retries_a_bad_title_then_falls_back(monkeypatch, capsys):
                             lambda c, t, prompt, *a: prompts.append(prompt) or json.dumps(next(answers)))
 
     good = dict(title=GOOD[0], pattern=GOOD[1])
-    copied = dict(title="NEVER KILL RAYMOND IN GTA 6", pattern=GOOD[1])
+    copied = dict(title="NEVER KILL RAYMOND IN GTA 6 😱", pattern=GOOD[1])
     replies([copied], [good])
     assert scout.youtube_titles({}, "a train hits the car", ["he had one job"]) == [good]
     assert "a train hits the car" in prompts[0] and "is an example" in prompts[1]
@@ -125,7 +136,7 @@ def test_scout_caption_writer_sees_the_menu(monkeypatch):
 
 @pytest.mark.parametrize("mine,returned,error", [
     ("", "", "one line"),
-    ("", "youtube_title: Never park on the tracks in GTA 6\ntitle_pattern: curiosity-warning\n", None),
+    ("", "youtube_title: Never park on the tracks in GTA 6 ⚠️\ntitle_pattern: curiosity-warning\n", None),
     ("youtube_title: mine\n", "youtube_title: theirs\n", "youtube_title changed"),
     ("youtube_title: mine\n", "youtube_title: mine\n", None),
 ])

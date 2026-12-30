@@ -377,7 +377,7 @@ def youtube_titles(cfg, events, captions, use=None):
 
 Events: {events}
 On-screen captions, one per video of this clip: {json.dumps(captions)}
-Write one YouTube title for each caption, in the same order, using only what the events say. Return a JSON list of
+Write one YouTube title with 1-3 emojis for each caption, in the same order, using only what the events say. Return a JSON list of
 {len(captions)} objects {{"title": string, "pattern": one of {json.dumps(titles.PATTERNS)}}}."""
     for attempt in range(2):
         try:

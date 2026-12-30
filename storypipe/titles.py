@@ -8,6 +8,11 @@ from pathlib import Path
 
 GUIDES = Path(__file__).resolve().parents[1] / "docs/guides"
 PATTERNS = ("hidden-detail", "character-moment", "curiosity-warning")
+MAX_EMOJIS = 3
+_PICTURE = "[\U0001F000-\U0001F1E5\U0001F200-\U0001F3FA\U0001F400-\U0001FAFF\u203C\u2049\u2190-\u21FF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF]"
+_TINT = "[\uFE0F\U0001F3FB-\U0001F3FF]*"
+# What a viewer sees as one emoji: a flag, a keycap, or a picture with its skin tone and joined parts.
+_EMOJI = re.compile(f"[\U0001F1E6-\U0001F1FF]{{2}}|[0-9#*]\uFE0F?\u20E3|{_PICTURE}{_TINT}(?:\u200D{_PICTURE}{_TINT})*")
 LIMIT = 91  # YouTube allows 100 characters and the upload adds " #Shorts"
 
 
@@ -25,6 +30,10 @@ def words(text):
     return re.findall(r"[a-z0-9]+", text.lower().replace("'", "").replace("’", ""))
 
 
+def emojis(text):
+    return _EMOJI.findall(text)
+
+
 def copies_example(text):
     """True when a line is one of the guide's example titles, or one with a word or so changed."""
     line = words(text)
@@ -34,8 +43,9 @@ def copies_example(text):
 
 def problem(title, pattern=""):
     """Why a title can't be uploaded, or None. Also applies to titles typed by hand."""
-    if len(title) > LIMIT:
-        return f"youtube_title is {len(title)} characters, keep it to {LIMIT}"
+    size = len(title.encode("utf-16-le")) // 2  # most emojis count as two, as in Storydesk's title box
+    if size > LIMIT:
+        return f"youtube_title is {size} characters, keep it to {LIMIT}"
     if "<" in title or ">" in title:
         return "youtube_title can't contain < or >"
     if pattern and pattern not in PATTERNS:
@@ -51,6 +61,8 @@ def check(title, pattern, caption):
         raise ValueError(f"title_pattern must be one of {', '.join(PATTERNS)}")
     if error := problem(title, pattern):
         raise ValueError(error)
+    if not 1 <= len(emojis(title)) <= MAX_EMOJIS:
+        raise ValueError(f"youtube_title has {len(emojis(title))} emojis, use 1 to {MAX_EMOJIS}")
     if "#" in title:
         raise ValueError("leave hashtags out of youtube_title")
     if words(title) == words(caption):
