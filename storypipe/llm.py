@@ -94,6 +94,10 @@ def env_for(cfg, task, override=None):
     """-> (extra `claude` args, full environment for subprocess)."""
     args, add, drop = setup(cfg, task, override)
     env = {k: v for k, v in os.environ.items() if k not in drop}
+    if "ANTHROPIC_AUTH_TOKEN" in add:
+        # Started from inside a Claude Code session, the child takes that session's Claude login over our key and
+        # would send it to OpenRouter. Without the session's variables it uses only what we set.
+        env = {k: v for k, v in env.items() if k != "CLAUDECODE" and not k.startswith(("CLAUDE_CODE_", "CLAUDE_AGENT_"))}
     env.update(add)
     return args, env
 
@@ -297,7 +301,7 @@ def codex_reply(jsonl, last_message):
 SCOUT_SYSTEM = "You review gameplay frame sheets. Open the listed images with Read. Reply with exactly the format asked for and nothing else."
 
 
-def ask(cfg, task, prompt, images=(), use=None, *, timeout=900):
+def ask(cfg, task, prompt, images=(), use=None, *, timeout=900, fallback=True):
     """One read-only reply. A Claude or Codex usage-limit failure retries once on OpenRouter (vision model
     when images are attached), like run()."""
     if images:
@@ -306,11 +310,16 @@ def ask(cfg, task, prompt, images=(), use=None, *, timeout=900):
     try:
         return _ask(cfg, task, prompt, images, use, timeout=timeout)
     except SystemExit as exc:
-        if provider == "openrouter" or not exhausted(str(exc)):
+        if not fallback or provider == "openrouter" or not exhausted(str(exc)):
             raise
         backup = backup_model(cfg, vision=bool(images))
         print(f"{provider} usage limit; retrying on {label(cfg, task, backup)}", flush=True)
         return _ask(cfg, task, prompt, images, backup, timeout=timeout)
+
+
+# One question, one reply. Run from inside an agent session, the call would otherwise look like that agent to the
+# repo's stop hook, which runs the whole test suite and can replace the JSON we asked for. Connectors only add tokens.
+ALONE = ["--settings", '{"disableAllHooks": true}', "--strict-mcp-config"]
 
 
 def _ask(cfg, task, prompt, images=(), use=None, *, timeout=900):
@@ -328,7 +337,9 @@ def _ask(cfg, task, prompt, images=(), use=None, *, timeout=900):
                    "--json", "-o", str(last), *extra, prompt, *[f"--image={p}" for p in images]]
         else:
             cmd = ["claude", "-p", prompt, "--output-format", "json", "--tools", "Read",
-                   "--allowedTools", "Read", "--system-prompt", SCOUT_SYSTEM, *extra]
+                   "--allowedTools", "Read", "--system-prompt", SCOUT_SYSTEM, *ALONE, *extra]
+            # The prompt carries its own rules. CLAUDE.md and AGENTS.md would add about 11,000 tokens to every call.
+            env = dict(env, CLAUDE_CODE_DISABLE_CLAUDE_MDS="1")
         try:
             proc = subprocess.run(cmd, cwd=ROOT, env=env, text=True, capture_output=True, timeout=timeout)
             if proc.returncode and (provider == "codex" or not proc.stdout):

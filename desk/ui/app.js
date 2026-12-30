@@ -21,7 +21,7 @@ const S = {
   jobOpen: new Set(),
   showAllPosted: false,
   momentSort: store.get("momentSort", "score"),
-  clipFloor: store.get("clipFloor", "70"),
+  clipFloor: store.get("clipFloor", "45"),
   merge: null, // meme ids picked for a merge, in play order; null when not merging
 };
 

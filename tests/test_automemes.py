@@ -94,7 +94,7 @@ def test_automemes_runs_claude_with_the_meme_prompt(tmp_path, monkeypatch):
     assert json.loads((tmp_path / "agent/usage.jsonl").read_text())["task"] == "automemes-legacy"
     prompt = seen["cmd"][2]
     assert "rec.mov" in prompt and str(tmp_path / "scan/rec.json") in prompt
-    assert "editing floor for this run is 70" in prompt and "peak 10 score 84" in prompt
+    assert "editing floor for this run is 45" in prompt and "peak 10 score 84" in prompt
     assert "Bash(.venv/bin/python -m storypipe upload:*)" in seen["cmd"]  # denied: it never publishes
 
 

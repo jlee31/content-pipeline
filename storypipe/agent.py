@@ -45,7 +45,7 @@ MEMES_PROMPT = """Do AGENTS.md's "GTA 6 clips" workflow, steps 2-5, for ONE reco
 1. Read every sheet you were pointed to (flags have none yet: peek them). Keep only moments with a clear payoff (crash, ragdoll, explosion, near miss, police chaos,
    NPC doing something dumb, stunt landing). Skip plain driving, menus and loading screens.
 2. Tighten each keeper with `.venv/bin/python -m storypipe peek "{video}" <start> <end>` and read the sheet.
-3. Read docs/guides/CAPTIONS.md. Write {memes_dir}/<short-name>.md per AGENTS.md. Set format: to the one format the frames support. The on-screen caption does not describe what happened. Drop the clip when none fits. 8-20 seconds, at most 2 beats. Don't overwrite
+3. Read docs/guides/CAPTIONS.md. Write {memes_dir}/<short-name>.md per AGENTS.md. Set format: to the one format the frames support. The on-screen caption does not describe what happened. Write a new line: never reuse or lightly reword an example from the guide. Drop the clip when none fits. 8-20 seconds, at most 2 beats. Don't overwrite
    an existing file. Pick a name unused across legacy and project meme folders. Several formats on one moment are fine (own files).
 4. Render them: `.venv/bin/python -m storypipe memes`
 Never edit content/reddit/stories/, content/reddit/scripts/ or config.yaml.
@@ -84,7 +84,7 @@ def save_clip_scores(scan_file, transcript):
 
 def edit_floor(cfg, override):
     """Rubric score at or above which a saved moment is drafted. 0 keeps every saved moment."""
-    raw = (cfg.get("memes") or {}).get("min_score", 70) if override is None else override
+    raw = (cfg.get("memes") or {}).get("min_score", 45) if override is None else override
     if isinstance(raw, bool) or isinstance(raw, float):
         raise SystemExit(f"min score must be a whole number from 0 to 100, got {raw!r}")
     try:
@@ -247,7 +247,7 @@ the full markdown file
 
 def apply_finished_draft(path, revised, original):
     """Check one agent draft and return the text to save. Raises ValueError when it should be left alone."""
-    from storypipe.meme import parse, seconds as clock_seconds
+    from storypipe.meme import copies_example, parse, seconds as clock_seconds
 
     before = _header_fields(original)
     if before.get("score", "") != "":
@@ -269,6 +269,8 @@ def apply_finished_draft(path, revised, original):
             raise ValueError("score changed")
         if not meme["caption"].strip():
             raise ValueError("caption is empty")
+        if copies_example(meme["caption"]):
+            raise ValueError("caption copies an example from CAPTIONS.md, write a new one")
         start, end = clock_seconds(before["start"]), clock_seconds(before["end"])
         if meme["start"] < start - 0.05 or meme["end"] > end + 0.05 or meme["end"] <= meme["start"]:
             raise ValueError("trim left the original window")

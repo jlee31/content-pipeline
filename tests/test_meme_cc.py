@@ -168,6 +168,24 @@ def test_caption_styles_share_the_lower_overlay(tmp_path):
     assert abs(tops["badge"] - tops["white"]) < 40
 
 
+@pytest.mark.parametrize("style,darkest", [("auto", 60), ("white", 140)])
+def test_white_captions_stay_readable_on_a_white_sky(tmp_path, style, darkest):
+    """Seen at phone width (360 px), each letter has to keep a dark edge even when the footage is pure white."""
+    from storypipe.config import load
+    cfg = load()
+    out = tmp_path / "c.png"
+    meme.caption_png(cfg, {"caption": "HHHHHHHH", "caption_style": style, "layout": "fit"}, 0, out)
+    cap = Image.open(out)
+    sky = Image.new("RGBA", cap.size, "white")
+    sky.alpha_composite(cap)
+    phone = sky.convert("L").resize((360, 640), Image.Resampling.BOX)
+    # The first letter's stem, a third of the way down the line and clear of its crossbar.
+    left, top, _, bottom = cap.convert("RGBa").getchannel("R").point(lambda a: 255 * (a > 200)).getbbox()
+    y = (top + (bottom - top) // 3) // 3
+    assert max(phone.getpixel((left // 3 - n, y)) for n in (1, 2)) <= darkest
+    assert phone.getpixel((left // 3 + 2, y)) >= 230   # and the letter itself is still white
+
+
 def test_tweet_card_sits_at_the_top(tmp_path):
     from storypipe.config import load
     cfg = load()

@@ -118,11 +118,11 @@ Assign every candidate clip a priority based on its final score.
 | 90–100 | Exceptional | Highest-priority editing queue |
 | 80–89 | Very High | Prioritize for editing |
 | 70–79 | High | Flag for editing consideration |
-| 55–69 | Medium | Save for potential compilation or secondary content |
-| 40–54 | Low | Archive; generally do not edit |
+| 45–69 | Medium | Draft for a person to keep or drop |
+| 40–44 | Low | Archive; generally do not edit |
 | 0–39 | Very Low | Ignore unless manually requested |
 
-**Important:** All Must-Flag events in Section 2 should be surfaced for manual review, even when their scores are below 55.
+**Important:** All Must-Flag events in Section 2 should be surfaced for manual review, even when their scores are below 45.
 
 ## 6. Clip Selection & Boundaries
 

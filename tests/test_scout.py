@@ -134,6 +134,16 @@ def test_bad_captions_cannot_spend_used_retry(ctx, monkeypatch):
         scout.captions(cfg, KEEPER, "crash", retry=False)
 
 
+def test_captions_copied_from_the_guide_are_rejected(ctx, monkeypatch):
+    cfg, _ = ctx
+    prompts = []
+    replies = iter([["Ohh noooo, Jason! 😭", "two", "three", "four", "five"], ["one", "two", "three", "four", "five"],
+                    {"best": 0, "runner_up": None, "why": "ok"}])
+    monkeypatch.setattr(scout.llm, "ask", lambda c, t, prompt, *a: prompts.append(prompt) or json.dumps(next(replies)))
+    assert scout.captions(cfg, KEEPER, "car flips") == ["one"]
+    assert "is an example from CAPTIONS.md" in prompts[1]
+
+
 def test_failed_render_can_retry_without_overwriting_review(ctx, monkeypatch):
     cfg, video = ctx
     review = cfg["review_dir"] = cfg["work_dir"] / "review"

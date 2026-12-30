@@ -6,6 +6,8 @@ The words have to be true of this footage. A format that needs a joke the frames
 
 The on-screen line does not describe what happened. The picture already does that. A sentence that only names the event is the wrong caption for this layout. The line is a hook, a reaction, or a setup the picture answers.
 
+The example lines under each format show its shape. Never use one as the caption, and do not swap a word or two in one: write a line about what is in these frames.
+
 No real people's names, no slurs, nothing about a real tragedy. One caption for the clip. Timed beats stay optional and short, and only when they mark the payoff that format is about. `cc:` is a look, not a format.
 
 ## event-hook

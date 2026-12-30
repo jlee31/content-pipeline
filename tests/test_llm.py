@@ -1,3 +1,4 @@
+import json
 import subprocess
 
 import pytest
@@ -62,12 +63,37 @@ def test_codex_provider_and_launch(monkeypatch):
     assert cli == "claude" and cmd[:3] == ["claude", "-p", "p"] and "Edit(config.yaml)" in cmd
 
 
+def test_openrouter_never_inherits_the_claude_session(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    for name in ("CLAUDECODE", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_AGENT_SDK_VERSION"):
+        monkeypatch.setenv(name, "session")
+    _, env = llm.env_for({}, "auto", "openrouter:some-model")
+    assert "session" not in env.values() and env["ANTHROPIC_AUTH_TOKEN"] == "k"
+    assert env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == "16000"
+    assert llm.env_for({}, "auto", "claude")[1]["CLAUDE_CODE_OAUTH_TOKEN"] == "session"   # Claude runs keep the login
+
+
 def test_empty_deny_does_not_emit_disallowed_tools():
     cmd, _, cli = llm.launch({}, "automemes", "look", "claude", ("Read",), read_only=True)
     assert cli == "claude" and "--disallowedTools" not in cmd
     tools, allowed = cmd.index("--tools"), cmd.index("--allowedTools")
     assert tools < allowed and cmd[tools + 1] == "Read" and cmd[allowed + 1] == "Read"
     assert "Read" not in cmd[allowed + 2:]
+
+
+def test_ask_runs_without_hooks_connectors_or_project_notes(tmp_path, monkeypatch):
+    calls = []
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        assert kwargs["env"]["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] == "1"
+        reply = {"type": "result", "result": "[1]", "usage": {"input_tokens": 1, "output_tokens": 1}}
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(reply), "")
+
+    monkeypatch.setattr(llm.subprocess, "run", run)
+    assert llm.ask({"work_dir": tmp_path}, "automemes", "score", (), "claude") == "[1]"
+    cmd, = calls
+    assert json.loads(cmd[cmd.index("--settings") + 1]) == {"disableAllHooks": True} and "--strict-mcp-config" in cmd
 
 
 def test_deny_list_is_last_and_does_not_swallow_tools_or_model():

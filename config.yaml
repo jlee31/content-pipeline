@@ -28,11 +28,11 @@ sounds:
 
 memes:
   dir: content/gta/unsorted
-  min_score: 70         # automemes drafts saved moments at or above this rubric score. 0 keeps every
+  min_score: 45         # automemes drafts saved moments at or above this rubric score. 0 keeps every
                         # saved moment, including low scores, so posted performance can be compared with the rubric.
   tags: "#gta6 #gta #gtavi #gaming #fyp"
-  font: /System/Library/Fonts/Supplemental/Arial Bold.ttf   # top caption (black on white)
-  size: 64
+  font: /System/Library/Fonts/Supplemental/Arial Bold.ttf   # top caption
+  size: 76              # caption text height in px on the 1080-wide video; `size:` in a meme file overrides it
   beat_font: /System/Library/Fonts/Supplemental/Impact.ttf  # punchline text over the clip
   beat_size: 120
   edit_font: /System/Library/Fonts/Supplemental/Arial Black.ttf

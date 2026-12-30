@@ -13,7 +13,14 @@ from storypipe.config import ROOT, read_json, write_json
 
 GUIDE = ROOT / "docs/guides/SCORING.md"
 LIMITS = {"entertainment": 20, "surprise": 40, "visual": 15, "payoff": 15, "shareability": 10}
+SHEETS_AT_ONCE = 4
+SHEETS_PER_CALL = 4  # eight at a time let twice as many dull moments past SAVE_AT on the 34-clip check
+SAVE_AT = 45  # moments at or above this score are saved, and any confirmed section 2 event
+LOOK_AGAIN = 35  # one score of the same sheet can be 10 or more points off, so anything this close is scored twice
 REVIEW_PROMPT = """Inspect EVERY listed image directly. Each line gives a peak and a gameplay frame sheet.
+Each sheet samples raw footage, with extra frames around the peak. An editor will cut the best 8-20 seconds out of
+it, so score that cut. Do not take points off for quiet driving, menus or other dead air around the event.
+Read consecutive frames as motion: a car that is upright, then sideways, has crashed or rolled.
 Score only visible evidence using the attached rubric. For each peak return a JSON object with peak,
 points (entertainment 0-20, surprise 0-40, visual 0-15, payoff 0-15, shareability 0-10),
 must_flag (boolean, confirmed section 2 event), and reason (event, payoff or missing payoff).
@@ -59,20 +66,31 @@ def candidates(cfg, video, data, ranges=None):
             if all(abs(peak - other) > 6 for other in moments):
                 add(peak, peak - 6, peak + 6)
     folder = projects.sheets_dir(cfg, video)
-    prior_windows = {m["peak"]: (m["start"], m["end"]) for m in data.get("rubric_reviews", [])}
-    for m in moments.values():
-        if not m.get("sheet") or not Path(m["sheet"]).is_file():
-            dest = folder / f"review-{m['peak']}.jpg"
-            changed = m["peak"] in prior_windows and prior_windows[m["peak"]] != (m["start"], m["end"])
-            if changed or not dest.exists() or dest.stat().st_mtime < video.stat().st_mtime:
-                scan.contact_sheet(video, m["start"], m["end"], dest)
-            m["sheet"] = str(dest)
+
+    def draw(m):
+        times = scan.review_times(m, data.get("dead", ()))
+        # The name carries the frame times, so a moved window or a new sampling rule draws a fresh sheet.
+        key = hashlib.sha256(json.dumps(times).encode()).hexdigest()[:8]
+        dest = folder / f"score-{m['peak']}-{key}.jpg"
+        if not dest.exists() or dest.stat().st_mtime < video.stat().st_mtime:
+            scan.contact_sheet(video, m["start"], m["end"], dest, times=times)
+        m["sheet"] = str(dest)
+
+    for _ in parallel.each(draw, moments.values(), SHEETS_AT_ONCE):
+        pass
     return sorted(moments.values(), key=lambda m: m["peak"])
+
+
+def priority(score):
+    return next(p for cutoff, p in [(90, "Exceptional"), (80, "Very High"), (70, "High"), (SAVE_AT, "Medium"),
+                                    (40, "Low"), (0, "Very Low")] if score >= cutoff)
 
 
 def grade(batch, rows):
     if not isinstance(rows, list):
         raise ValueError("Expected one rubric review per candidate")
+    if len(batch) == len(rows) == 1 and isinstance(rows[0], dict) and ":" in str(rows[0].get("peak")):
+        rows = [dict(rows[0], peak=batch[0]["peak"])]  # OpenRouter's vision model answers with the clock on the sheet
     indexed = {}
     for r in rows:
         try:
@@ -93,10 +111,8 @@ def grade(batch, rows):
         if type(r["must_flag"]) is not bool or not isinstance(r["reason"], str) or not r["reason"].strip():
             raise ValueError(f"Missing rubric verdict for peak {m['peak']}")
         score = sum(points.values())
-        priority = next(p for cutoff, p in [(90,"Exceptional"), (80,"Very High"), (70,"High"),
-                                            (55,"Medium"), (40,"Low"), (0,"Very Low")] if score >= cutoff)
         details = {}
-        if score >= 55 or r["must_flag"]:
+        if score >= SAVE_AT or r["must_flag"]:
             for key in ("category", "angle", "editing", "confidence"):
                 if not isinstance(r.get(key), str) or not r[key].strip():
                     raise ValueError(f"Missing {key} for peak {m['peak']}")
@@ -105,14 +121,27 @@ def grade(batch, rows):
             details["signal_score"] = m["score"]
         reviewed.append(dict(m, **details, duration=round(m["end"] - m["start"], 2),
                              score=score, clip_score=score, clip_points=points, clip_reason=r["reason"],
-                             must_flag=r["must_flag"], priority=priority))
+                             must_flag=r["must_flag"], priority=priority(score)))
     return reviewed
+
+
+def average(first, second):
+    """One review from two looks at the same sheet: mean points, and the wording of the look that saw more in it."""
+    low, high = sorted((first, second), key=lambda m: m["clip_score"])
+    points = {k: (low["clip_points"][k] + high["clip_points"][k]) // 2 for k in LIMITS}
+    score = (low["clip_score"] + high["clip_score"]) // 2
+    odd = [k for k in LIMITS if (low["clip_points"][k] + high["clip_points"][k]) % 2]
+    for k in odd[:score - sum(points.values())]:  # halves lost to rounding, so the points still add up to the score
+        points[k] += 1
+    return dict(low, **dict(high, score=score, clip_score=score, clip_points=points, priority=priority(score),
+                            must_flag=low["must_flag"] or high["must_flag"],
+                            clip_looks=[first["clip_score"], second["clip_score"]]))
 
 
 def save_review(path, data, reviewed, fingerprint, ranges=None):
     picks = []
     for m in sorted(reviewed, key=lambda m: (-m["clip_score"], m["peak"])):
-        if m["clip_score"] < 55 and not m["must_flag"]:
+        if m["clip_score"] < SAVE_AT and not m["must_flag"]:
             continue
         if any(abs(m["peak"] - p["peak"]) <= 3 for p in picks):
             continue
@@ -157,7 +186,7 @@ def review(cfg, video, data, use=None, flag_errors=None):
     use = llm.vision_route(cfg, "automemes", use)
     route = llm.choice(cfg, "automemes", use)
     use = ":".join(filter(None, route))
-    inputs = (guide, REVIEW_PROMPT, llm.SCOUT_SYSTEM, route, str(video.resolve()), stat.st_mtime_ns, stat.st_size)
+    inputs = (guide, REVIEW_PROMPT, LOOK_AGAIN, llm.SCOUT_SYSTEM, route, str(video.resolve()), stat.st_mtime_ns, stat.st_size)
     fingerprint = hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
     from storypipe.flag_window import resolve
     ranges = {}
@@ -180,26 +209,54 @@ def review(cfg, video, data, use=None, flag_errors=None):
         else:
             reviewed.append(previous)
 
-    def score_batch(offset):
-        batch = pending[offset:offset + 8]
+    def ask_for(batch, route):
         sheets = "\n".join(f"{m['peak']} {m['sheet']}" for m in batch)
         prompt = REVIEW_PROMPT.format(sheets=sheets, guide=guide)
-        print(f"Reviewing footage {offset + 1}–{offset + len(batch)} of {len(pending)} "
-              f"with {llm.label(cfg, 'automemes', use)}", flush=True)
         peaks = [m["peak"] for m in batch]
         error = None
-        for attempt in range(2):
-            answer = llm.ask(cfg, "automemes", prompt, [m["sheet"] for m in batch], use)
+        attempts = 4 if route.startswith("openrouter") else 2  # its vision model gets the format wrong more often
+        for attempt in range(attempts):
+            answer = llm.ask(cfg, "automemes", prompt, [m["sheet"] for m in batch], route, fallback=False)
             try:
                 return grade(batch, loads_review(answer))
             except (ValueError, KeyError, TypeError) as exc:
                 error = exc
-                if attempt == 0:
+                if attempt < attempts - 1:
                     print(f"Incomplete rubric review of peaks {peaks}: {exc}; retrying", flush=True)
         raise SystemExit(f"Incomplete rubric review of peaks {peaks}: {error}")
 
-    for _, scored in parallel.each(score_batch, range(0, len(pending), 8), parallel.limit(cfg)):
-        reviewed = sorted([*reviewed, *scored], key=lambda m: m["peak"])
-        # Another batch can still fail. Keep finished scores so the next run skips them.
-        save_review(scan.scan_path(cfg, video), data, reviewed, fingerprint, ranges)
+    def score_batch(batch):
+        try:
+            return ask_for(batch, use)
+        except SystemExit as exc:
+            if use.startswith("openrouter") or not llm.exhausted(str(exc)):
+                raise
+        backup = llm.backup_model(cfg, vision=True)
+        print(f"usage limit; scoring {len(batch)} moments on {llm.label(cfg, 'automemes', backup)}", flush=True)
+        return [row for m in batch for row in ask_for([m], backup)]
+
+    # Given several sheets at once, OpenRouter's vision model describes one clip under another clip's peak.
+    per_call = 1 if use.startswith("openrouter") else SHEETS_PER_CALL
+
+    def score_all(moments, title, merge):
+        nonlocal reviewed
+        batches = [moments[i:i + per_call] for i in range(0, len(moments), per_call)]
+        if batches:
+            print(f"{title}: {len(moments)} moments with {llm.label(cfg, 'automemes', use)}", flush=True)
+        done = 0
+        for _, scored in parallel.each(score_batch, batches, parallel.limit(cfg)):
+            done += len(scored)
+            print(f"{title}: {done} of {len(moments)} done", flush=True)
+            kept = {m["peak"]: m for m in reviewed}
+            kept.update({m["peak"]: merge(kept.get(m["peak"]), m) for m in scored})
+            reviewed = sorted(kept.values(), key=lambda m: m["peak"])
+            # Another batch can still fail. Keep finished scores so the next run skips them.
+            save_review(scan.scan_path(cfg, video), data, reviewed, fingerprint, ranges)
+
+    score_all(pending, "Reviewing footage", lambda _, new: new)
+    windows = {m["peak"]: m for m in items}
+    again = [windows[m["peak"]] for m in reviewed if m["clip_score"] >= LOOK_AGAIN and "clip_looks" not in m]
+    # Sheets scored side by side pull on each other's score, so deal them into different batches this time.
+    step = max(1, -(-len(again) // per_call))
+    score_all([m for i in range(step) for m in again[i::step]], "Second look", average)
     return save_review(scan.scan_path(cfg, video), data, reviewed, fingerprint, ranges)

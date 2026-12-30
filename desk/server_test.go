@@ -144,7 +144,7 @@ func TestPythonRubricReviewAppearsInFootage(t *testing.T) {
 import json
 import sys
 from pathlib import Path
-from storypipe import clip_review, llm, scout
+from storypipe import clip_review, llm, scan, scout
 
 root, video_dir, memes_dir = map(Path, sys.argv[1:])
 video = root / video_dir / "rec.mov"
@@ -158,7 +158,8 @@ candidate = dict(peak=20, start=17, end=27, sheet=str(sheet))
 row = dict(peak=20, reason="Car flips.", must_flag=False, category="crash",
            angle="Show the flip", editing="Open on the turn", confidence="high",
            points=dict(entertainment=15, surprise=30, visual=12, payoff=15, shareability=10))
-llm.ask = lambda *args: json.dumps([row])
+llm.ask = lambda *args, **kwargs: json.dumps([row])
+scan.contact_sheet = lambda video, start, end, dest, **kw: Path(dest).touch()
 data = clip_review.review(cfg, video, dict(duration=60, moments=[candidate]))
 draft = root / memes_dir / "rec-20.md"
 draft.parent.mkdir(parents=True)

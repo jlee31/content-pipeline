@@ -342,6 +342,8 @@ def captions(cfg, keeper, events, use=None, *, retry=True, top_examples=None):
             if (not isinstance(row, str) or not 1 <= len(row.split()) <= 15 or len(row.splitlines()) != 1
                     or row != row.strip() or "  #" in row):
                 raise ValueError("each caption needs one line of 1-15 words")
+            if meme.copies_example(row):
+                raise ValueError(f"{row!r} is an example from CAPTIONS.md, write a new caption")
         if len(set(rows)) != 5:
             raise ValueError("write five distinct captions")
         return rows
