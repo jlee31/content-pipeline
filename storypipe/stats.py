@@ -242,7 +242,7 @@ def playback_reports(analytics, remote, day):
         batch = public[start:start + 40]
         try:
             rows = report_rows(analytics, ",".join(batch), day, "video,creatorContentType", PLAYBACK_METRICS,
-                               sort="-views", maxResults=200)
+                               sort="-engagedViews", maxResults=200)  # sorting by a metric not asked for is a 400
             for row in rows:
                 playback[row["video"]].append(row)
         except Exception as exc:
@@ -423,18 +423,41 @@ def instagram_insights(media_id, token):
     }
 
 
+def instagram_media(user_id, token):
+    """Every post on the account, or an error if any page can't be read."""
+    body = _ig_get(f"{user_id}/media", token, fields="id,caption,permalink,timestamp", limit=50)
+    while True:
+        yield from body.get("data", [])
+        next_url = (body.get("paging") or {}).get("next")
+        if not next_url:
+            return
+        body = requests.get(next_url, headers=publish._ig_headers(token), timeout=30).json()
+        if "error" in body:
+            raise RuntimeError(f"Instagram: {body['error']}")
+
+
+def store_gone(con, item_id, platform, stamp):
+    """The post was deleted: keep its last numbers and say so."""
+    last = con.execute("SELECT * FROM stats WHERE item_id=? AND platform=? AND snapshot='latest'",
+                       (item_id, platform)).fetchone()
+    with con:
+        write_stat(con, {**(dict(last) if last else {}), "item_id": item_id, "platform": platform,
+                         "snapshot": "latest", "pulled_at": stamp, "privacy": "gone"}, overwrite=True)
+
+
 def pull_instagram(cfg, stamp, snapshot_times):
     posts = {key: post for key, post in platform_posts(cfg).items() if key[1] == "instagram"}
     if not posts:
         print("instagram: no linked posts", flush=True)
         return True
     try:
-        token, _user = publish.instagram_creds()
+        token, user_id = publish.instagram_creds()
     except (Exception, SystemExit) as exc:
         print(f"instagram: insights unavailable ({api_error(exc)})", flush=True)
         return False
     stored = 0
     failed = False
+    live = None
     with closing(db.connect(cfg)) as con:
         for (item_id, platform), post in posts.items():
             media_id = post.get("remote_id")
@@ -445,6 +468,16 @@ def pull_instagram(cfg, stamp, snapshot_times):
             try:
                 metrics = instagram_insights(media_id, token)
             except Exception as exc:
+                # Instagram answers a deleted post and a missing permission alike; only the account's list tells.
+                if live is None:
+                    try:
+                        live = {media["id"] for media in instagram_media(user_id, token)}
+                    except Exception:
+                        live = set()
+                if live and media_id not in live:
+                    store_gone(con, item_id, platform, stamp)
+                    print(f"instagram {item_id}: no longer on the account", flush=True)
+                    continue
                 failed = True
                 print(f"instagram {item_id}: insights unavailable ({api_error(exc)})", flush=True)
                 continue
@@ -736,6 +769,8 @@ def due(cfg, when=None):
     for item_id, platform in sorted(keys):
         post = posts.get((item_id, platform), {"item_id": item_id, "platform": platform})
         pulled = latest.get((item_id, platform), {})
+        if pulled.get("privacy") == "gone":
+            continue
         public_at = (public_time(cfg, post, pulled.get("privacy") or post.get("privacy"),
                                  pulled.get("published_at"), snapshot_times) or pulled.get("public_at"))
         age = hours_between(public_at, stamp)
@@ -925,20 +960,14 @@ def link_instagram(cfg, dry_run=False):
         print(f"instagram: could not list media ({api_error(exc)}); pass --item and --remote to link by hand", flush=True)
         return {}
     titles = defaultdict(set)
-    body = _ig_get(f"{user_id}/media", token, fields="id,caption,permalink,timestamp", limit=50)
-    while True:
-        for media in body.get("data", []):
+    try:
+        for media in instagram_media(user_id, token):
             caption = (media.get("caption") or "").split("\n", 1)[0]
             title = normalized_title(caption)
             if title:
                 titles[title].add(media["id"])
-        next_url = (body.get("paging") or {}).get("next")
-        if not next_url:
-            break
-        body = requests.get(next_url, headers=publish._ig_headers(token), timeout=30).json()
-        if "error" in body:
-            print(f"instagram: could not list media ({body['error']})", flush=True)
-            break
+    except RuntimeError as exc:
+        print(f"instagram: could not list media ({exc})", flush=True)
     used = linked_ids(cfg, "instagram")
     posted_ids = posted(cfg)
     pending = posted_ids - {item_id for item_id, platform in platform_posts(cfg) if platform == "instagram"}
