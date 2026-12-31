@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -111,4 +112,23 @@ func contains(list []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func TestBoardSendsANewStorysPostToRead(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, storiesDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	post := "AITA for keeping my seat\n\nI booked it.\r\n\r\nShe cried\nat the gate.\n"
+	if err := os.WriteFile(filepath.Join(root, storiesDir, "1230-01.md"), []byte(post), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := &server{root: root, durs: map[string]float64{}}
+	got := s.board()["stories"].([]storyJSON)
+	if len(got) != 1 || got[0].Hook != "AITA for keeping my seat" || got[0].Words != 8 {
+		t.Fatalf("new story = %+v", got)
+	}
+	if want := []string{"I booked it.", "She cried\nat the gate."}; !reflect.DeepEqual(got[0].Body, want) {
+		t.Fatalf("body = %q, want %q", got[0].Body, want)
+	}
 }

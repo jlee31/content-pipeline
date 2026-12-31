@@ -111,11 +111,10 @@ Memes: `content/gta/projects/<slug>/memes/<name>.md` names a clip, in/out times,
 
 ### Two-player dialogue
 
-In Storydesk, open a clip to edit and use **AI dialogue** beside the player. Choose M (Michael)
-or F (Heart). Start typing during playback to capture the time, then press Enter to add the
-line and switch speakers. **Use playhead** resets the time. Edit the seconds, voice or text
-directly in each row. **Preview dialogue** plays the voices and colored subtitles with the
-gameplay for clips up to 90 seconds. **Save draft** keeps the script. Rendering mixes the voices
+In Storydesk, open a clip in **Edit**, choose the **Sound** tab and pause where the line should start.
+Pick a voice (Michael or Heart), type the line and press Enter. The voice switches after each line.
+Change the seconds, voice or words in the list above it. **Hear the voices** plays them with colored
+subtitles over the gameplay for clips up to 90 seconds. Making the video mixes the voices
 over the other audio, lowering it during speech.
 
 The same lines can go below `---` in a meme draft. Times are output seconds after applying speed.
@@ -145,9 +144,15 @@ prints a reminder to add fresh ideas.
 
 ## Storydesk (the app)
 
-`storydesk` is a terminal UI over everything below; `Storydesk.app` is the same board as a Mac app, with tabs for
-Reddit stories, LeetCode videos and gameplay clips. On macOS, install the Command Line Tools and follow
-Setup above. CI uses Python 3.12. Run these commands from the repository root.
+`storydesk` is a terminal UI over everything below; `Storydesk.app` is the same board as a Mac app. It opens on
+what to do next. Each clip project has four steps (**Moments**, **Edit**, **Post**, **Posted**); **Menu** opens
+Stories, LeetCode, Stats, Activity (what's running and what failed) and Settings (accounts, the AI helper, colors).
+Pictures: [home](docs/images/storydesk-home.jpg), [Moments](docs/images/storydesk-moments.jpg),
+[Edit](docs/images/storydesk-edit.jpg), [Color](docs/images/storydesk-color.jpg), [Post](docs/images/storydesk-post.jpg),
+[Posted](docs/images/storydesk-posted.jpg).
+
+On macOS, install the Command Line Tools and follow Setup above. CI uses Python 3.12. Run these commands
+from the repository root.
 
 ```sh
 make check       # run the same checks as CI
@@ -158,8 +163,8 @@ make rollback    # swap both binaries with the previous installation
 
 The installer stages both builds before replacing `~/Applications/Storydesk.app` and the Go executable
 (`~/go/bin/storydesk` by default). Both use `git describe --always --dirty`, including the `-dirty` suffix
-for uncommitted changes to tracked files. Compare `storydesk --version` with `make version` and hover over
-STORYDESK in the header to see the running server's build. The app restarts an idle server on its next poll
+for uncommitted changes to tracked files. Compare `storydesk --version` with `make version` and the
+running server's build at the bottom of **Settings**. The app restarts an idle server on its next poll
 or launch. A busy server stays up. Once its jobs finish, run `scripts/restart-idle-server.sh`.
 A server from before this update lacks the idle shutdown endpoint. For that first upgrade, quit the app
 after the queue drains, stop the old Storydesk server in Activity Monitor, then reopen the app.
@@ -224,11 +229,11 @@ YouTube publish time. Settings in `config.yaml` → `publish:`.
 
 ## Comparing gameplay clips with OpusClip
 
-In **Clips → Review → Blind comparison**, choose one recording, mark the moments you wanted to find, then select up to three Storydesk renders and import up to three OpusClip exports from the same footage. Use exports without visible branding. Score each shuffled cut, check the marked moments it contains, and time any editing. Reopen the comparison to resume after a saved vote. Results reveal the sources and compare postable clips per recording, total editing minutes per postable clip, and unique marked moments missed. Comparisons stay on this device. You can repeat the review for additional recordings.
+In **Settings → Compare two AI versions**, choose one recording, mark the moments you wanted to find, then select up to three Storydesk renders and import up to three OpusClip exports from the same footage. Use exports without visible branding. Score each shuffled cut, check the marked moments it contains, and time any editing. Reopen the comparison to resume after a saved vote. Results reveal the sources and compare postable clips per recording, total editing minutes per postable clip, and unique marked moments missed. Comparisons stay on this device. You can repeat the review for additional recordings.
 
 ## Platform stats
 
-Open **Stats** in Storydesk to sort posts by views and compare public YouTube videos by format, voice, speed, word count, or length. Instagram and TikTok posts appear in the same table. Select a YouTube video with retention data to see its curve. The tab pulls on opening when the last pull is at least 20 hours old. **Pull now** refreshes YouTube, then tries Instagram and TikTok.
+Open **Stats** in Storydesk to sort posts by views (each project's **Posted** step shows its own) and compare public YouTube videos by format, voice, speed, word count, or length. Instagram and TikTok posts appear in the same table. Select a YouTube video with retention data to see its curve. The tab pulls on opening when the last pull is at least 20 hours old. **Update now** refreshes YouTube, then tries Instagram and TikTok.
 
 YouTube covers every video on each signed-in channel, whoever posted it and from whichever computer. A video with no upload record here is listed by its YouTube title, and its 24h, 72h and 7d snapshots stay empty for marks more than a day in the past when it is first seen. Instagram and TikTok cover only posts recorded here. A post deleted from YouTube or Instagram shows as `gone` and is no longer due for snapshots.
 

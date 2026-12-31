@@ -41,6 +41,8 @@ memes:
   edit_glow: "#39FF14"
   edit_ghost: "#C77DFF"
   loudness: -14         # LUFS for the game audio
+  encoder: hardware     # hardware: the Mac's video encoder, about 2.7x faster | software: x264 at video.crf
+  bitrate: 14M          # hardware only: data rate for every clip. Higher looks better and makes bigger files
 
 # Trending-hashtag feedback for GTA memes (issue #3): a YouTube search surfaces currently-trending
 # hashtags in the GTA-clips niche; merged into meme captions on top of `memes.tags` above, never
@@ -90,7 +92,7 @@ video:
   width: 1080
   height: 1920
   fps: 30
-  crf: 18
+  crf: 18               # x264 quality: stories, and clips when memes.encoder is software
 
 captions:
   font: /System/Library/Fonts/Supplemental/Arial Black.ttf
