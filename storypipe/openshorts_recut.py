@@ -40,10 +40,12 @@ def normalize_segments(segments, source_duration=None):
         if source_duration is not None:
             end = min(float(source_duration), end)
             start = min(start, float(source_duration))
-        if end - start < MIN_SEGMENT_SECONDS:
+        # Use the same millisecond boundaries as the editor and saved timeline.
+        start, end = round(start, 3), round(end, 3)
+        if round(end - start, 3) < MIN_SEGMENT_SECONDS:
             raise RecutError(
                 f"segment {i + 1} is shorter than {MIN_SEGMENT_SECONDS}s")
-        normalized.append({"start": round(start, 3), "end": round(end, 3)})
+        normalized.append({"start": start, "end": end})
 
     if total_duration(normalized) > MAX_TOTAL_SECONDS:
         raise RecutError(f"clip would exceed {MAX_TOTAL_SECONDS:.0f}s")

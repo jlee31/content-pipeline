@@ -427,8 +427,8 @@ const Studio = (() => {
       if (ms(end-start) < .15 || end > this.line.total) throw Error("Place an effect of at least 0.15s inside the sequence.");
       if (list.length >= 12) throw Error("Use up to 12 timed effects.");
       if (type === "flash" && list.filter(f => f.type === "flash").length >= 2) throw Error("Use at most two flashes.");
-      if (zoom(type) && (end-start > 8 || list.some(f => zoom(f.type) && f.start < end && f.end > start))) {
-        throw Error("Keep each zoom under 8 seconds and separate from other zooms.");
+      if (zoom(type) && (ms(end-start) > 8 || list.some(f => zoom(f.type) && f.start < end && f.end > start))) {
+        throw Error("Keep each zoom at most 8 seconds and separate from other zooms.");
       }
       list.push({type, start, end});
       this.effects = list.sort((a,b) => a.start-b.start);

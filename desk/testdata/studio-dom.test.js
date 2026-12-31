@@ -144,6 +144,21 @@ editorTest("rejects bad ranges and overlapping zoom effects without submitting j
   assert.deepEqual(calls.at(-1)[1].effects,[{type:"punch_in",start:1.5,end:4}]);
 });
 
+editorTest("zoom duration uses editor millisecond precision at the eight second limit", async t => {
+  const {el,click,input} = await fixture(t);
+  input("out","20");
+  await click("apply");
+  await click("tab","style");
+  input("a","8.001");
+  input("b","16.002");
+  await click("effect");
+  assert.match(el("status").textContent,/8 seconds/);
+  assert.equal(el("effects").children.length,0);
+  input("b","16.001");
+  await click("effect");
+  assert.equal(el("effects").children.length,1);
+});
+
 editorTest("return to saved source cuts as a new version, preserving the earlier draft", async t => {
   const {w,el,click,calls,replies} = await fixture(t);
   await click("close");

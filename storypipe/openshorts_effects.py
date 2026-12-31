@@ -58,9 +58,10 @@ def normalize_edits(edits, duration, has_captions=False):
             continue
         start = max(0.0, min(start, duration))
         end = max(0.0, min(end, duration))
-        if end - start < MIN_EFFECT_SECONDS:
+        span = round(end - start, 3)
+        if span < MIN_EFFECT_SECONDS:
             continue
-        if limits["zoom"] and end - start > MAX_ZOOM_SECONDS:
+        if limits["zoom"] and span > MAX_ZOOM_SECONDS:
             end = start + MAX_ZOOM_SECONDS
         try:
             strength = float(entry.get("strength") or 0.0)

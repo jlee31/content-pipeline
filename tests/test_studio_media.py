@@ -71,6 +71,28 @@ def test_twelve_fractional_cuts_keep_both_tracks_and_timing(recording, clip_conf
         assert abs(float(s["duration"]) - expected) <= .075
 
 
+@pytest.mark.parametrize("start,effect_start", [(.063, 0), (0, .085)])
+def test_minimum_cut_and_effect_survive_a_save_and_reopen(recording, clip_config, start, effect_start):
+    # Decimal timestamps at the editor's limits can subtract to just below 0.5 / 0.15.
+    cuts = [dict(start=start, end=round(start + .5, 3))]
+    effects = [dict(type="flash", start=effect_start, end=round(effect_start + .15, 3))]
+    spec = dict(name="limits", cuts=cuts, effects=effects)
+    saved = studio.request(clip_config, recording, "save", spec)
+    restored = studio.request(clip_config, recording, "open", {"draft": saved["draft"]})["edit"]
+    assert restored["cuts"] == cuts
+    assert restored["effects"] == effects
+    preview = studio.request(clip_config, recording, "preview", restored)
+    assert abs(meme.probe_duration(clip_config["root"] / preview["video"]) - .5) < .05
+
+
+def test_reject_edits_one_millisecond_below_the_limit(recording, clip_config):
+    with pytest.raises(ValueError, match="shorter"):
+        studio.request(clip_config, recording, "preview", dict(cuts=[dict(start=.063, end=.562)]))
+    with pytest.raises(SystemExit, match="0.15s"):
+        studio.request(clip_config, recording, "preview",
+                       dict(cuts=[dict(start=0, end=1)], effects=[dict(type="flash", start=.085, end=.234)]))
+
+
 def test_each_effect_changes_pixels_at_its_cue_only(recording, clip_config):
     base = dict(cuts=[dict(start=.25, end=2.25)])
     plain = clip_config["root"] / studio.request(clip_config, recording, "preview", base)["video"]
