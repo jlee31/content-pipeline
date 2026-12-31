@@ -242,7 +242,8 @@ function renderBar() {
            <button class="btn primary" data-do="auto" ${busy("batch") || busy("auto") ? "disabled" : ""}>⚡ AUTO</button>`
         : S.tab === "clips"
           ? project
-            ? `<button class="btn primary" data-render-project="${esc(project.slug)}" ${project.missing ? 'title="Recording missing"' : ""} ${project.missing || busy("memes") ? "disabled" : ""}>▶ RENDER THIS PROJECT</button>`
+            ? `<button class="btn st-launch" data-studio="${esc(project.video)}" ${project.missing ? "disabled" : ""}>SHORTS STUDIO</button>
+               <button class="btn primary" data-render-project="${esc(project.slug)}" ${project.missing ? 'title="Recording missing"' : ""} ${project.missing || busy("memes") ? "disabled" : ""}>▶ RENDER THIS PROJECT</button>`
             : ""
           : S.tab === "stats"
             ? `<button class="btn primary" data-do="stats-pull" ${busy("stats-pull") ? "disabled" : ""}>${busy("stats-pull") ? "PULLING…" : "PULL NOW"}</button>`
@@ -763,6 +764,7 @@ function footagePanel(key) {
           <video id="player" class="player" src="${file(f.file)}" controls preload="metadata" playsinline></video>
           <div class="tl-bar">
             <span class="tl-zoom-label" id="tl-zoom-label">full recording</span>
+            ${f.project ? `<button class="btn tiny st-launch" data-studio="${esc(f.file)}">SHORTS STUDIO</button>` : ""}
             <button class="btn tiny" id="tl-zoom-toggle" disabled>🔍 ZOOM TO FLAG</button>
           </div>
           <div class="timeline" id="timeline" title="click to jump">
@@ -1487,6 +1489,8 @@ document.addEventListener("change", (e) => {
 });
 
 document.addEventListener("click", async (e) => {
+  const studio = e.target.closest("[data-studio]");
+  if (studio) return Studio.open(studio.dataset.studio);
   if (e.target.closest("[data-music-preview]")) {
     const track = (S.data.music || []).find((t) => t.name === $("#meme-music").value);
     if (!track) return toast("Pick a track first", true);
@@ -1825,7 +1829,7 @@ async function startNew() {
 }
 
 document.addEventListener("keydown", (e) => {
-  if ($("#blind-dialog").open || $("#project-dialog").open || $("#dialogue-preview")?.open) return;
+  if ($("#studio-dialog").open || $("#blind-dialog").open || $("#project-dialog").open || $("#dialogue-preview")?.open) return;
   const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if (e.key === "Escape") {
     if (YT.open) return ytToggle(false);

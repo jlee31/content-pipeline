@@ -11,6 +11,15 @@ import (
 	"time"
 )
 
+func TestStudioTimeline(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("requires node")
+	}
+	if out, err := exec.Command("node", "--test", "testdata/studio.test.js", "testdata/studio-dom.test.js").CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v", out, err)
+	}
+}
+
 // Use a real project and Python worker. Never point a test save at the user's projects.
 func studioFixture(t *testing.T) *server {
 	t.Helper()
