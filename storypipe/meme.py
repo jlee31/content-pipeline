@@ -41,6 +41,7 @@ from tempfile import TemporaryDirectory
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from storypipe import config, db, projects, sound as sounds, trending
+from storypipe import short_render
 from storypipe.background import pick_music, probe_duration
 from storypipe.clean import human
 from storypipe.config import ROOT, done
@@ -52,6 +53,7 @@ PRE_DROP_MUSIC_VOL = 0.5
 POST_DROP_GAME_VOL = 0.35
 
 KEYS = {"parts", "sound", "drop", "clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "mic", "title", "cc", "size", "score", "format"}
+KEYS.update({"frame", "subtitles"})
 CAPTION_STYLES = {"auto", "white", "badge", "tweet"}
 TWEET_BLUE = (29, 155, 240, 255)
 TWEET_INK = (15, 20, 25, 255)
@@ -134,6 +136,7 @@ def parse(path, cfg=None):
         "dialogue": [],
         "sfx": [],
         "reactions": [],
+        **short_render.settings(f),
     }
     if meme["caption_style"] not in CAPTION_STYLES:
         raise SystemExit(f"{path}: caption_style must be {', '.join(sorted(CAPTION_STYLES))}")
@@ -192,7 +195,9 @@ def parse(path, cfg=None):
             continue
         a, _, b = when.strip().partition("-")
         t = seconds(a)
-        if text.lower().startswith("sfx:"):
+        if text.lower().startswith(("fx:", "sub:")):
+            short_render.add_cue(meme, t, seconds(b) if b else None, text)
+        elif text.lower().startswith("sfx:"):
             name = text[4:].strip()
             sound = ROOT / "assets" / "soundeffects" / name
             if not sound.is_file():
@@ -214,6 +219,7 @@ def parse(path, cfg=None):
                 meme["reactions"].append((t, end, reaction))
         else:
             beats.append((t, seconds(b) if b else None, human(text)))
+    short_render.validate(meme)
     meme["edits"] = []
     edits.sort(key=lambda cue: cue[0])
     for i, (start, end, text) in enumerate(edits):
@@ -624,10 +630,17 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
             f"crop={W}:{H - fg_h},pad={W}:{H}:0:{fg_h}:color=black[imgpad]",
             "[imgpad][fg]overlay=0:0[base]",
         ]
+    elif meme.get("frame", "center") != "center":
+        graph = short_render.framed(pre, W, H, zw, zh, late, meme["frame"])
     else:
         # fit: cover-crop the full frame. The caption is overlaid on top.
         graph = [f"{pre},scale={zw}:{zh}:force_original_aspect_ratio=increase,crop={W}:{H}{late}[base]"]
-    graph.append("[base][1:v]overlay=0:0[v0]")
+    base = "base"
+    if meme.get("effects"):
+        fx, _ = short_render.effects.build_filter_string(meme["effects"], dur, v["fps"], W, H)
+        graph.append(f"[base]{fx}[styled]")
+        base = "styled"
+    graph.append(f"[{base}][1:v]overlay=0:0[v0]")
     last = "v0"
     if meme.get("dialogue"):
         from storypipe import dialogue
@@ -645,6 +658,7 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
             graph.append(f"[{last}][{next_in}:v]overlay=0:0:enable='gte(t,{a:.3f})*lt(t,{b:.3f})'[line{i}]")
             last = f"line{i}"
             next_in += 1
+    next_in, last = short_render.overlay(cfg, meme, d, inputs, graph, next_in, last)
     for i, (a, b, text) in enumerate(meme["beats"], 1):
         beat_png(cfg, text, beat_y, d / f"beat{i}.png")
         inputs += ["-loop", "1", "-i", str(d / f"beat{i}.png")]
@@ -955,7 +969,7 @@ def is_draft(path):
     if compilation_parts(path) is not None:  # the parts carry their own captions
         return False
     head, _, body = Path(path).read_text().partition("\n---")
-    if re.search(r"^\s*[\d.: -]+\|\s*(?:edit|M|F):\s*\S", body, re.MULTILINE | re.IGNORECASE):
+    if re.search(r"^\s*[\d.: -]+\|\s*(?:edit|M|F|sub):\s*\S", body, re.MULTILINE | re.IGNORECASE):
         return False
     fields = {}
     for line in head.splitlines():
