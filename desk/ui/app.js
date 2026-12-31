@@ -300,7 +300,7 @@ function openTab(tab) {
   if (tab !== S.tab) $("#main").scrollTop = 0;
   Object.assign(S, { tab, nav: false, menu: null, q: "", project: null, inbox: false, rec: null });
   if (tab === "stats") loadStats();
-  if (tab === "settings") checkAccounts();
+  if (tab === "settings" || tab === "activity") checkAccounts();
   render();
 }
 
