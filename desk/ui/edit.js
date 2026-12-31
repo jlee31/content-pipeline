@@ -89,7 +89,7 @@ function clipPreview(m) {
   const at = (time) => (v ? (100 * (time - v.start)) / (v.end - v.start) : 0);
   return `<section class="col-phone"><div class="phone${half ? " half" : ""}">
       ${v?.src ? `<video id="player" data-k="p-${esc(m.id)}" src="${esc(file(v.src))}" preload="auto" playsinline data-a="play" style="transform:scale(${+f.zoom || 1})${f.cc && !v.cc ? `;filter:${LOOKS[f.cc] || "none"}` : ""}"></video>`
-        : `${clipPicture(m) ? `<img class="exact" src="${esc(clipPicture(m))}" alt="">` : ""}<div class="wait"><span>${v?.error ? esc(v.error) : m.missing_recording ? "The recording isn't on this Mac, so this clip can't play." : "Getting the clip ready"}</span></div>`}
+        : `${clipPicture(m) ? `<img class="exact" src="${esc(clipPicture(m))}" alt="">` : ""}<div class="wait"><span>${v?.error ? esc(v.error) : m.missing_recording ? "The recording isn't on this Mac, so this clip can't play." : "Getting the clip ready"}</span>${v?.error ? btn("Try again", "previewAgain") : ""}</div>`}
       ${S.exact?.id === m.id && S.exact.draft === draftOf(m) && !S.playing ? `<img class="exact" src="data:image/jpeg;base64,${S.exact.image}" alt="The first frame with its exact caption">`
         : f.caption ? `<div class="caption ${esc(f.caption_style || "auto")}" style="font-size:${(size / 10.8).toFixed(2)}cqw"><span>${esc(f.caption)}</span></div>` : ""}</div>
     ${t && v?.src ? `<div class="row nowrap phone-bar">${playButton()}<div class="trim" id="trim" title="Drag the ends to trim. Drop a sound or photo to add it there.">
@@ -106,20 +106,21 @@ function windowFor(m) {
   const pad = Math.max(0, Math.min(10, (90 - (t.end - t.start)) / 2));
   return { start: Math.max(0, t.start - pad), end: Math.min(t.end + pad, length, t.start - pad + 90) };
 }
+ON.previewAgain = () => delete previews[pickedClip().id];
 async function loadPreview(m) {
   const t = Draft.timing(draftOf(m)), have = previews[m.id], cc = Draft.fields(draftOf(m)).cc || "";
   if (!t || S.drag) return;
-  const covers = have && t.start >= have.start - 0.01 && (t.end <= have.end + 0.01 || have.full) && (!have.cc || have.cc === cc);
-  if (covers) return;
   const w = windowFor(m);
   if (!w || have?.waiting) return;
+  // a clip longer than the window shows as much as fits; moving its start later can show more of the end
+  const covers = have && t.start >= have.start - 0.01 && Math.min(t.end, w.end) <= have.end + 0.01 && (!have.cc || have.cc === cc);
+  if (covers) return;
   previews[m.id] = { ...have, waiting: true };
-  const next = { ...w, full: w.end < t.end };
+  const next = { ...w };
   try {
     next.src = await post({ do: "meme-preview", key: m.clip, text: JSON.stringify({ t: +w.start.toFixed(2), end: +w.end.toFixed(2) }) });
   } catch (e) {
     next.error = sentence(e.message);
-    next.full = true;
   }
   const v = $("#player");
   if (v && have?.src) S.resume = { id: m.id, at: v.currentTime + have.start };
@@ -199,13 +200,21 @@ document.addEventListener("pointerdown", (e) => {
     window.removeEventListener("pointercancel", up);
     const range = S.drag?.range;
     S.drag = null;
-    if (range) change(m, (d) => Draft.retime(d, range));
+    if (range) trimTo(m, range);
     render();
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
   window.addEventListener("pointercancel", up);
 });
+
+// Trims, and says so when that takes sounds or words out with the footage they were on.
+function trimTo(m, range) {
+  const before = draftOf(m), count = (d) => Draft.cues(d).length;
+  change(m, (d) => Draft.retime(d, range));
+  const lost = count(before) - count(draftOf(m));
+  if (lost) toast(lost === 1 ? "Removed the effect on the part you cut" : `Removed ${lost} effects on the part you cut`, { undo: () => (change(m, () => before), render()) });
+}
 
 // ---------- controls ----------
 const TABS = [["caption", "Caption", captionTab], ["trim", "Trim", trimTab], ["sound", "Sound", soundTab], ["color", "Color", colorTab]];
@@ -275,7 +284,7 @@ ON.nudge = (t) => {
   const now = Draft.timing(draftOf(m));
   const at = Math.max(0, now[side] + Number(by));
   if (side === "start" ? at >= now.end - 0.5 : at <= now.start + 0.5) return toast("The clip can't get any shorter", { bad: true });
-  change(m, (d) => Draft.retime(d, { [side]: at }));
+  trimTo(m, { [side]: at });
   const { v, p } = clipNow();
   if (v && p?.src) v.pause(), (v.currentTime = Math.max(0, at - p.start - (side === "end" ? 1 : 0)));
 };
@@ -291,7 +300,7 @@ function soundTab(m, f) {
   const nice = (v) => v.replace(/\.\w+$/, "").replaceAll("-", " ");
   return `<div class="field"><label class="label" for="music">Music</label>${tracks.length || name ? `<div class="row nowrap">${select("music", list, name, 'data-in="music"')}${name ? btn("Listen", "listen") : ""}</div>`
       : `<p class="sub">No tracks yet. In Terminal, storypipe sound saves one from a YouTube link.</p>`}</div>
-    ${name ? `<div class="field"><label class="label" for="drop">The beat drops at (seconds)</label><div class="row nowrap"><input id="drop" type="number" min="0" step="0.1" data-in="music" value="${esc(f.drop || "0")}">${btn("Use the paused spot", "dropHere")}</div></div>
+    ${name ? `<div class="field"><label class="label" for="drop">The beat drops at (seconds)</label><div class="row nowrap"><input id="drop" type="number" min="0" step="0.1" data-in="drop" value="${esc(f.drop || "0")}">${btn("Use the paused spot", "dropHere")}</div></div>
       <label class="check"><input type="checkbox" id="keep-game" data-in="music"${(f.audio || "").toLowerCase() === "music" ? "" : " checked"}>Keep the game sound</label>` : ""}
     <div class="field"><label class="label" for="mic">Your microphone, if you recorded it</label>${select("mic", [["", "Off"], ["normal", "Your voice"], ["chipmunk", "Chipmunk voice"]], (f.mic || "").toLowerCase().replace("off", ""), 'data-in="line" data-name="mic"')}</div>
     <div class="field"><span class="label">Added to this clip</span>${cues.length ? `<div class="panel cues">${cues.map((c) => `<div class="cue-row" data-k="c${c.line}">
@@ -311,9 +320,14 @@ const adder = (label, items, kind) => (items?.length ? `<div class="field"><span
 
 IN.music = () => {
   const mute = $("#keep-game") ? !$("#keep-game").checked : false;
-  change(pickedClip(), (d) => Draft.music(d, $("#music").value, $("#drop")?.value || 0, mute));
+  change(pickedClip(), (d) => Draft.music(d, $("#music").value, Draft.seconds(Draft.fields(d).drop || 0), mute));
 };
-ON.dropHere = () => change(pickedClip(), (d) => Draft.set(d, "drop", pausedAt().toFixed(1)));
+IN.drop = (t) => t.valueAsNumber >= 0 && setDrop(t.valueAsNumber); // "3." on the way to 3.5 isn't a number yet
+const setDrop = (at) => change(pickedClip(), (d) => {
+  const f = Draft.fields(d);
+  return Draft.music(d, f.sound, at, (f.audio || "").toLowerCase() === "music");
+});
+ON.dropHere = () => setDrop(Math.round(pausedAt() * 10) / 10);
 ON.listen = () => {
   const track = S.data.music.find((t) => t.name === $("#music").value);
   if (track) playSound(track.file, Math.max(0, track.drop - 3));
@@ -450,7 +464,8 @@ ON.make = async (t) => {
   render();
 };
 ON.makeAll = async (t) => {
-  await Promise.all(Object.keys(edits).map(saveDraft));
+  const saved = await Promise.all(Object.keys(edits).map((id) => saveDraft(id)));
+  if (saved.includes(false)) return; // saveDraft said why; rendering now would use the old version
   act({ do: "memes", key: t.dataset.v }, "Making all videos");
 };
 ON.tool = (t) => {
@@ -479,8 +494,11 @@ ON.joinNow = async () => {
 };
 ON.deleteClip = (t) => {
   const m = S.data.memes.find((x) => x.id === t.dataset.v);
-  clearTimeout(edits[m.id]?.timer);
-  delete edits[m.id];
   pauseMedia();
-  deleteSoon(m.id, `“${clipName(m)}”`, () => act({ do: "meme-delete", key: m.id }, ""));
+  saveDraft(m.id); // Undo brings the clip back with its last change
+  deleteSoon(m.id, `“${clipName(m)}”`, () => {
+    clearTimeout(edits[m.id]?.timer);
+    delete edits[m.id];
+    return act({ do: "meme-delete", key: m.id }, "");
+  });
 };
