@@ -1,5 +1,8 @@
 """Local, word-timed dialogue search for project recordings."""
 import csv
+import hashlib
+import json
+import os
 import re
 import subprocess
 import tempfile
@@ -24,7 +27,9 @@ def recognize(video, track):
             raise SystemExit(f"Cannot extract audio track {track}: {result.stderr.strip()}")
         model = WhisperModel(MODEL, device="cpu", compute_type="int8")
         samples, _ = sf.read(wav, dtype="float32")
-        segments, _ = model.transcribe(samples, language="en", word_timestamps=True,
+        # Sampling on low-confidence gameplay audio changed both words and timestamps
+        # across reruns, invalidating the word indices used by saved Studio edits.
+        segments, _ = model.transcribe(samples, language="en", temperature=0.0, word_timestamps=True,
                                        condition_on_previous_text=False)
         for segment in segments:
             for word in segment.words or []:
@@ -39,9 +44,23 @@ def cache_info(project, track):
     return cache, key
 
 
-def cached(project, track):
+def word_key(words):
+    return hashlib.sha256(json.dumps(words, ensure_ascii=False).encode()).hexdigest()
+
+
+def _version(cache, key):
+    if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{64}", key):
+        raise ValueError("Invalid saved transcript ID.")
+    return cache.with_name(f"{cache.stem}-{key}.tsv")
+
+
+def cached(project, track, version=None):
     """None means unanalyzed. A silent recording has a valid, empty transcript."""
     cache, key = cache_info(project, track)
+    if version is not None:
+        cache = _version(cache, version)
+    if cache.is_symlink():
+        raise ValueError("Choose a project-local transcript.")
     if cache.exists():
         with cache.open(newline="") as f:
             rows = csv.reader(f, delimiter="\t")
@@ -51,10 +70,9 @@ def cached(project, track):
 
 
 def words(project, track=1, force=False):
-    if not force:
-        data = cached(project, track)
-        if data is not None:
-            return data
+    previous = cached(project, track)
+    if not force and previous is not None:
+        return previous
     cache, key = cache_info(project, track)
     data = list(recognize(project.video, track))
     cache.parent.mkdir(exist_ok=True)
@@ -64,6 +82,12 @@ def words(project, track=1, force=False):
             writer = csv.writer(f, delimiter="\t")
             writer.writerow(key)
             writer.writerows(data)
+        # Keep corrected drafts tied to the rows they used. The cache swaps by
+        # rename, so a local hard link keeps the preceding version immutable.
+        if previous and previous != data:
+            saved = _version(cache, word_key(previous))
+            if not saved.exists():
+                os.link(cache, saved)
         tmp.replace(cache)
     return data
 

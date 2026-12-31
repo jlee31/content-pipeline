@@ -29,16 +29,30 @@ def scene_index(project, source, duration, refresh):
     return None
 
 
-def corrected(data, replacements):
-    if not isinstance(replacements, dict):
+def corrected(data, replacements, times, duration):
+    if not isinstance(replacements, dict) or not isinstance(times, dict):
         raise ValueError("Invalid transcript edits.")
     result = list(data)
-    for index, replacement in replacements.items():
-        if not index.isdecimal() or int(index) >= len(data):
+    for index in replacements.keys() | times.keys():
+        if not isinstance(index, str) or not index.isdecimal() or str(int(index)) != index or int(index) >= len(data):
             raise ValueError("Word no longer exists. Reopen the recording.")
         i = int(index)
-        result[i] = (*data[i][:3], studio_export.one_line(replacement, 90))
-    return [row for row in result if row[3]]
+        group, start, end, text = data[i]
+        if index in times:
+            span = times[index]
+            if (not isinstance(span, list) or len(span) != 2
+                    or not all(type(x) in (float, int) and math.isfinite(x) for x in span)
+                    or not 0 <= span[0] < span[1] <= duration):
+                raise ValueError("Choose a word range inside the recording.")
+            start, end = span
+        if index in replacements:
+            text = studio_export.one_line(replacements[index], 90)
+        result[i] = (group, start, end, text)
+    kept = [i for i, row in enumerate(result) if row[3]]
+    for prev, i in zip(kept, kept[1:]):
+        if (str(i) in times or str(prev) in times) and result[prev][2] > result[i][1] + .001:
+            raise ValueError("Word timing overlaps another word. Adjust the neighboring word first.")
+    return [result[i] for i in kept]
 
 
 def prepare(spec, data, duration):
@@ -78,11 +92,15 @@ def request(cfg, project, operation, spec):
         data = transcript.words(project, track, force=spec.get("refresh") is True)
     else:
         data = transcript.cached(project, track) if tracks else None
+        wanted = signature if resume else spec.get("transcriptId")
+        if wanted and wanted != transcript.word_key([]) and wanted != transcript.word_key(data or []):
+            previous = transcript.cached(project, track, wanted)
+            if previous is None or transcript.word_key(previous) != wanted:
+                raise ValueError("The original transcript is missing. Keep the project's scan folder with its edits.")
+            data = previous
     ready = data is not None
     original = data or []
-    if resume and spec.get("corrections") and signature != studio_export.word_key(original):
-        raise ValueError("The transcript changed. Keep the existing draft to preserve its corrected words.")
-    data = corrected(original, spec.get("corrections", {}))
+    data = corrected(original, spec.get("corrections", {}), spec.get("wordTimes", {}), duration)
     if operation in ("open", "transcribe", "scenes", "rank", "hooks"):
         moments = (scan.load(cfg, video) or {}).get("moments", [])
         scenes = scene_index(project, source, duration, operation == "scenes")
@@ -96,6 +114,7 @@ def request(cfg, project, operation, spec):
         if operation == "rank":
             return {"picks": studio_rank.rank(cfg, picks)}
         info = dict(tracks=tracks, duration=duration, source=source, ready=ready, words=original,
+                    transcriptId=transcript.word_key(original),
                     scanned=scenes is not None, scenes=scenes or [], picks=picks, provider=provider)
         if resume:
             edits, timeline = prepare(spec, data, duration)

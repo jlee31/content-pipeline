@@ -100,6 +100,8 @@ editorTest("phrase and Shift selection, single-word correction, explicit AI only
   assert.equal(el("lines").querySelectorAll(".st-selected").length,2);
   await click("word",1);
   input("word","chance!");
+  input("word-in","51.55");
+  input("word-out","52.2");
   await click("correct");
   assert.ok(el("lines").textContent.includes("chance!"));
   await click("tab","picks");
@@ -114,6 +116,7 @@ editorTest("phrase and Shift selection, single-word correction, explicit AI only
   assert.equal(el("caption").value,"Oh no!");
   assert.equal(calls.at(-1)[1].provider,"local");
   assert.deepEqual(calls.at(-1)[1].corrections,{"1":"chance!"});
+  assert.deepEqual(calls.at(-1)[1].wordTimes,{"1":[51.55,52.2]});
   await click("close");
   await w.editor.open("raw.mov");
   assert.equal(el("caption").value,"Oh no!");

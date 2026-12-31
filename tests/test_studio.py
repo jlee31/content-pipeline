@@ -113,6 +113,55 @@ def test_open_only_saved_project_edits(clip_config, cached, stem):
         studio.request(clip_config, cached, "open", {"draft": stem})
 
 
+def test_corrected_word_time_follows_cuts_and_reopens(clip_config, cached):
+    from storypipe import studio
+    spec = dict(cuts=[dict(start=1.75, end=3.5)], name="later", subtitles="pop",
+                corrections={"1": "look!"}, wordTimes={"1": [2.25, 2.75]})
+    result = studio.request(clip_config, cached, "save", spec)
+    item = meme.parse(cached.folder / "memes" / (result["draft"] + ".md"), clip_config)
+    assert item["subwords"] == [{"start": .5, "end": 1., "text": "look!"}]
+    assert "00:00:00,500 --> 00:00:01,000" in (clip_config["root"] / result["srt"]).read_text()
+    opened = studio.request(clip_config, cached, "open", {"draft": result["draft"]})
+    assert opened["edit"]["wordTimes"] == spec["wordTimes"]
+    assert transcript.cached(cached, 1)[1][1:3] == (1.6, 2)
+
+
+def test_hidden_words_do_not_block_corrected_timings(clip_config, cached):
+    from storypipe import studio
+    spec = dict(cuts=[dict(start=0, end=3)], name="joined-phrase", subtitles="plain",
+                corrections={"0":"This works.", "1":""}, wordTimes={"0":[1,2.1]})
+    result = studio.request(clip_config, cached, "save", spec)
+    item = meme.parse(cached.folder / "memes" / (result["draft"] + ".md"), clip_config)
+    assert item["subwords"] == [dict(start=1., end=2.1, text="This works.")]
+
+
+def test_retranscribe_keeps_saved_word_corrections_on_their_original_transcript(clip_config, cached, monkeypatch):
+    from storypipe import studio
+    spec = dict(cuts=[dict(start=0, end=3)], name="old", subtitles="highlight", corrections={"1": "rocks!"})
+    result = studio.request(clip_config, cached, "save", spec)
+    original = studio.request(clip_config, cached, "open", {})
+    monkeypatch.setattr(transcript, "recognize", lambda *_: [(0, .05, .5, "New"), (0, .6, 1, "version.")])
+    latest = studio.request(clip_config, cached, "transcribe", {"refresh": True})
+    assert latest["words"][0][-1] == "New"
+    reopened = studio.request(clip_config, cached, "open", {"draft": result["draft"]})
+    assert reopened["words"] == original["words"]
+    assert reopened["transcriptId"] != latest["transcriptId"]
+    version = {**reopened["edit"], "name": "revision", "transcriptId": reopened["transcriptId"]}
+    saved = studio.request(clip_config, cached, "save", version)
+    assert "This rocks!" in (clip_config["root"] / saved["srt"]).read_text()
+    assert "New" == studio.request(clip_config, cached, "open", {})["words"][0][-1]
+    with pytest.raises(ValueError):
+        studio.request(clip_config, cached, "open", {"transcriptId": "../other"})
+
+
+@pytest.mark.parametrize("change", [{"1": [1, 9]}, {"1": [0, .3]}, {"1": [4.1, 3.2]},
+                                   {"1": [True, 4]}, {"3": ["2", 3]}, {"9": [1, 2]}])
+def test_reject_ambiguous_or_out_of_bounds_timings(clip_config, cached, change):
+    from storypipe import studio
+    with pytest.raises(ValueError):
+        studio.request(clip_config, cached, "open", {"wordTimes": change})
+
+
 @pytest.mark.parametrize("bad", [dict(name="../escape"), dict(caption="line\n---\n1 | SFX:x"),
                                   dict(corrections={"2": "oops\n1 | M: voice"}), dict(source="older-version"),
                                   dict(track=2), dict(frame="crop;movie=x"), dict(effects=[dict(type="x", start=0, end=1)]),

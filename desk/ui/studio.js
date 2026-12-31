@@ -67,9 +67,16 @@ const Studio = (() => {
           <div id="st-selection" hidden>
             <div class="st-row"><span id="st-span" class="st-time"></span><span class="st-fill"></span>
               ${button("use","Use range")}${button("add","+ Append")}</div>
-            <div class="st-row" id="st-fix">
-              <input id="st-word" maxlength="90" aria-label="Correct selected word" placeholder="Clear to hide this word">
-              ${button("correct","Correct word")}${button("restore","Restore")}
+            <div id="st-fix">
+              <div class="st-row">
+                <input id="st-word" maxlength="90" aria-label="Correct selected word" placeholder="Clear to hide this word">
+                ${button("correct","Correct word")}${button("restore","Restore")}
+              </div>
+              <div class="st-row">
+                <label>Word in<input id="st-word-in" autocomplete="off"></label>
+                <label>Word out<input id="st-word-out" autocomplete="off"></label>
+                ${button("audition","▶ Listen")}
+              </div>
             </div>
           </div>
         </section>
@@ -120,19 +127,24 @@ const Studio = (() => {
       this.project = project;
       this.track = 1;
       this.corrections = {1:{}, 2:{}};
+      this.timings = {1:{}, 2:{}};
+      this.versions = {};
       this.effects = [];
       this.hooks = [];
       this.tab = "words";
     }
     get video() { return el("player"); }
     get changes() { return this.corrections[this.track]; }
+    get wordTimes() { return this.timings[this.track]; }
     get words() {
-      return this.info.words.map((w,i) => i in this.changes ? [...w.slice(0,3), this.changes[i]] : w);
+      return this.info.words.map(([group,a,b,text],i) =>
+        [group,...(this.wordTimes[i] || [a,b]),this.changes[i] ?? text]);
     }
     spec() {
       const design = Object.fromEntries(["frame","cc","subtitles","captionStyle","caption","name"].map(k => [k,el(k).value.trim()]));
       return {...design, cuts:this.line.cuts, source:this.info.source, provider:this.info.provider,
-        track:this.track, corrections:this.changes, autoPunch:el("autoPunch").checked, effects:this.effects};
+        track:this.track, corrections:this.changes, wordTimes:this.wordTimes, transcriptId:this.info.transcriptId,
+        autoPunch:el("autoPunch").checked, effects:this.effects};
     }
 
     async run(action, data, message) {
@@ -170,6 +182,7 @@ const Studio = (() => {
         this.line.history = [];
         this.track = edit.track;
         this.corrections[this.track] = edit.corrections || {};
+        this.timings[this.track] = edit.wordTimes || {};
         this.effects = edit.effects || [];
         for (const k of ["frame","cc","subtitles","captionStyle","caption"]) {
           if (edit[k] != null) el(k).value = edit[k];
@@ -284,6 +297,7 @@ const Studio = (() => {
 
     refreshSpeech() {
       const {tracks, ready, words, provider} = this.info;
+      this.versions[this.track] = this.info.transcriptId;
       this.selection = null;
       this.ranked = null;
       this.hooks = [];
@@ -323,7 +337,7 @@ const Studio = (() => {
         const start = i, w = words[i];
         let body = "";
         do {
-          body += `<button data-op="word" data-value="${i}" class="st-word ${i in this.changes ? "st-changed" : ""}">${esc(words[i][3] || "∅")}</button> `;
+          body += `<button data-op="word" data-value="${i}" class="st-word ${i in this.changes || i in this.wordTimes ? "st-changed" : ""}">${esc(words[i][3] || "∅")}</button> `;
           i++;
         } while (i < words.length && words[i][0] === w[0] && i - start < 24);
         rows.push(`<div class="st-line"><button class="st-time" data-op="line" data-value="${start}" data-end="${i-1}">${stamp(w[1]).slice(0,-2)}</button><div>${body}</div></div>`);
@@ -351,19 +365,28 @@ const Studio = (() => {
       el("span").textContent = stamp(this.selection.start) + " → " + stamp(this.selection.end);
       el("fix").hidden = first !== last;
       el("word").value = words[last][3];
-      op("restore").disabled = !(last in this.changes);
+      el("word-in").value = stamp(words[last][1]);
+      el("word-out").value = stamp(words[last][2]);
+      op("restore").disabled = !(last in this.changes || last in this.wordTimes);
       if (scroll) this.nodes[a].scrollIntoView({block:"nearest"});
       this.showVideo(false, this.selection.start);
     }
     async correct(restore) {
       const before = {...this.changes};
+      const previousTimes = {...this.wordTimes};
       const i = this.last, text = el("word").value.trim();
+      const original = this.info.words[i];
+      const a = restore ? 0 : parseTime(el("word-in").value);
+      const b = restore ? 0 : parseTime(el("word-out").value);
+      if (restore || (a === ms(original[1]) && b === ms(original[2]))) delete this.wordTimes[i];
+      else this.wordTimes[i] = [a,b];
       if (restore || text === this.info.words[i][3]) delete this.changes[i];
       else this.changes[i] = text;
       try {
         this.info = await this.run("open", this.spec(), "Updating local clip picks…");
       } catch (err) {
         this.corrections[this.track] = before;
+        this.timings[this.track] = previousTimes;
         throw err;
       }
       this.invalidate();
@@ -431,10 +454,11 @@ const Studio = (() => {
     }
 
     async analyze(action, track = this.track) {
-      if (action === "transcribe" && this.info.ready && Object.keys(this.changes).length) {
-        throw Error("Restore corrected words or save this edit before transcribing again.");
+      if (action === "transcribe" && this.info.ready && (Object.keys(this.changes).length || Object.keys(this.wordTimes).length)) {
+        throw Error("Restore corrected words first. Transcribing again could move their times.");
       }
-      const info = await this.run(action, {track, source:this.info.source, corrections:this.corrections[track],
+      const info = await this.run(action, {track, source:this.info.source, corrections:this.corrections[track], wordTimes:this.timings[track],
+        transcriptId:this.versions[track],
         refresh:action === "transcribe"}, action === "scenes" ? "Looking for camera changes…" :
         action === "open" ? "Reading audio track…" : "Transcribing locally. The first run may need the speech model…");
       this.info = info;
@@ -508,6 +532,11 @@ const Studio = (() => {
         case "word": return this.selectWords(shift && this.anchor != null ? this.anchor : i,i);
         case "line": return this.selectWords(i,Number(d.end));
         case "hit": return this.search(i);
+        case "audition": {
+          const start = parseTime(el("word-in").value), end = parseTime(el("word-out").value);
+          if (end < start || end > t.duration) throw Error("Choose a word range inside the recording.");
+          return this.play({start:Math.max(0,start-.35),end:Math.min(t.duration,end+.45)});
+        }
         case "correct": case "restore": return this.correct(d.op === "restore");
         case "pick": t.replace(pick); break;
         case "plus": this.apply(); t.append(pick); break;
@@ -560,7 +589,7 @@ const Studio = (() => {
       if (e.target.matches("input, select, video")) {
         if (key !== "enter") return;
         if (e.target === el("find")) this.search(e.shiftKey ? -1 : 1);
-        if (e.target === el("word")) op("correct").click();
+        if (e.target.closest("#st-fix")) op("correct").click();
         if ([el("in"),el("out")].includes(e.target)) op("apply").click();
         return;
       }

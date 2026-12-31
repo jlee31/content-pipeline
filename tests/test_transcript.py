@@ -12,6 +12,28 @@ def test_phrase_across_segments_but_not_silence():
         list(transcript.matches(data, "?!"))
 
 
+def test_local_recognition_does_not_sample_random_fallbacks(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    options = {}
+
+    class LocalSpeech:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def transcribe(self, samples, **kwargs):
+            options.update(kwargs)
+            return [], None
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=LocalSpeech))
+    monkeypatch.setitem(sys.modules, "soundfile", SimpleNamespace(read=lambda *a, **kw: ([], 16000)))
+    monkeypatch.setattr(transcript.subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=0))
+    assert not list(transcript.recognize("recording.mov", 1))
+    assert options.get("temperature") == 0
+    assert options["word_timestamps"]
+
+
 def test_project_search_cache(tmp_path, monkeypatch, capsys):
     folder = tmp_path / "duo"
     folder.mkdir()

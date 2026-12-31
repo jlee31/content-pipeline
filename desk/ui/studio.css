@@ -72,6 +72,9 @@
 .st-line button:hover { background: var(--g1); }
 .st-line .st-selected, .st-line .st-selected:hover { color: var(--b0); background: var(--ac); }
 #st-selection { display: grid; gap: 10px; }
+#st-fix { display: grid; gap: 6px; }
+#st-fix .st-row:last-child { align-items: end; }
+#st-fix label { flex: 1; }
 #st-selection > .st-row:first-child, #st-picks > .st-row { flex-wrap: wrap; }
 #st-picks > .st-ai { display: block; margin: 6px 0 14px; }
 #st-picks details { margin: 12px 0; border-block: 1px solid var(--border); padding: 10px 0; }

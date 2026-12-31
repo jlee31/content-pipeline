@@ -7,7 +7,7 @@ import re
 import subprocess
 from tempfile import TemporaryDirectory
 
-from storypipe import meme, openshorts_recut as engine, recut, short_motion, short_render
+from storypipe import meme, openshorts_recut as engine, recut, short_motion, short_render, transcript
 
 
 def one_line(value, limit):
@@ -125,7 +125,7 @@ def preview(cfg, project, edits, design, source_key):
 
 
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,59}")
-EDIT_FIELDS = ("name", "track", "source", "corrections", "cuts", "frame", "subtitles",
+EDIT_FIELDS = ("name", "track", "source", "corrections", "wordTimes", "cuts", "frame", "subtitles",
                "cc", "caption", "captionStyle", "autoPunch", "effects")
 
 
@@ -133,11 +133,7 @@ def recipe(spec, draft, words):
     """Keep the original timeline separate from the editable, flattened meme."""
     edit = {k: spec[k] for k in EDIT_FIELDS if k in spec}
     return json.dumps(dict(version=1, edit=edit, draftHash=hashlib.sha256(draft).hexdigest(),
-                           transcriptHash=word_key(words)), ensure_ascii=False, allow_nan=False)
-
-
-def word_key(words):
-    return hashlib.sha256(json.dumps(words, ensure_ascii=False).encode()).hexdigest()
+                           transcriptHash=transcript.word_key(words)), ensure_ascii=False, allow_nan=False)
 
 
 def reopen(project, stem):
