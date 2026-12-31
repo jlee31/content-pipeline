@@ -1086,8 +1086,6 @@ func (s *server) act(a action) (string, error) {
 		if err := json.Unmarshal([]byte(a.Text), &in); err != nil || in.T < 0 || in.End <= in.T {
 			return "", fmt.Errorf("set a valid preview range")
 		}
-		// Drafts may specify longer ranges. Keep interactive preview generation bounded.
-		in.End = min(in.End, in.T+90)
 		source := filepath.Join(s.root, f)
 		dir := filepath.Join(s.root, "work", "meme-preview")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -1123,7 +1121,6 @@ func (s *server) act(a action) (string, error) {
 		if in.End <= in.T {
 			in.T, in.End = initialClipRange(in.T-20, s.duration(filepath.Join(s.root, f)))
 		}
-		in.End = min(in.End, in.T+90) // encoded twice inside the request: keep it bounded like meme-preview
 		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
 		dir := filepath.Join(s.root, "work", "cc-preview")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
