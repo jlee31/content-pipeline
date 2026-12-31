@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestThumbShowsAFrameOfTheRecording(t *testing.T) {
@@ -43,6 +44,18 @@ func TestThumbShowsAFrameOfTheRecording(t *testing.T) {
 	}
 	if n := len(names(filepath.Join(root, thumbsDir))); n != 2 {
 		t.Errorf("want the two frames cached, got %d files", n)
+	}
+	// two long paths that start the same must not share a picture
+	long := filepath.Join(recordingsDir, "a recording with quite a long name")
+	os.WriteFile(filepath.Join(root, long+" one.mp4"), b, 0o644)
+	os.WriteFile(filepath.Join(root, long+" two.mp4"), b, 0o644)
+	at := time.Now()
+	os.Chtimes(filepath.Join(root, long+" one.mp4"), at, at)
+	os.Chtimes(filepath.Join(root, long+" two.mp4"), at, at)
+	one, err1 := s.thumb(long+" one.mp4", 1, "")
+	two, err2 := s.thumb(long+" two.mp4", 1, "")
+	if err1 != nil || err2 != nil || one == two {
+		t.Errorf("pictures shared between recordings: %s, %s (%v, %v)", one, two, err1, err2)
 	}
 	for path, want := range map[string]int{
 		base + "?at=99":                       404, // past the end

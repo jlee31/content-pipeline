@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"hash/fnv"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -31,7 +32,9 @@ func (s *server) thumb(rel string, at float64, preset string) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	name := fmt.Sprintf("%s-%d-%.2f", slugify(rel), mtime(source), at)
+	path := fnv.New64a() // the slug is cut short, so two recordings in one project can share it
+	path.Write([]byte(rel))
+	name := fmt.Sprintf("%s-%x-%d-%.2f", slugify(rel), path.Sum64(), mtime(source), at)
 	vf := "scale=480:-2"
 	if preset != "" {
 		name += "-" + preset
