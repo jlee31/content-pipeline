@@ -146,8 +146,13 @@ prints a reminder to add fresh ideas.
 
 `storydesk` is a terminal UI over everything below; `Storydesk.app` is the same board as a Mac app. It opens on
 what to do next. Each clip project has four steps (**Moments**, **Edit**, **Post**, **Posted**); **Menu** opens
-Stories, LeetCode, Stats, Activity (what's running and what failed) and Settings (accounts, the AI helper, colors). On macOS, install the Command Line Tools and follow
-Setup above. CI uses Python 3.12. Run these commands from the repository root.
+Stories, LeetCode, Stats, Activity (what's running and what failed) and Settings (accounts, the AI helper, colors).
+Pictures: [home](docs/images/storydesk-home.jpg), [Moments](docs/images/storydesk-moments.jpg),
+[Edit](docs/images/storydesk-edit.jpg), [Color](docs/images/storydesk-color.jpg), [Post](docs/images/storydesk-post.jpg),
+[Posted](docs/images/storydesk-posted.jpg).
+
+On macOS, install the Command Line Tools and follow Setup above. CI uses Python 3.12. Run these commands
+from the repository root.
 
 ```sh
 make check       # run the same checks as CI
