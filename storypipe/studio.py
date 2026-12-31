@@ -104,15 +104,16 @@ def request(cfg, project, operation, spec):
     if operation in ("open", "transcribe", "scenes", "rank", "hooks"):
         moments = (scan.load(cfg, video) or {}).get("moments", [])
         scenes = scene_index(project, source, duration, operation == "scenes")
-        provider = llm.label(cfg, "automemes")
+        route = studio_rank.route(cfg)
+        provider = llm.label(cfg, "automemes", route)
         if operation in ("rank", "hooks") and provider != spec.get("provider"):
             raise ValueError("AI provider changed. Reopen Studio to verify the provider.")
         if operation == "hooks":
             edits, _ = prepare(spec, data, duration)
-            return {"hooks": studio_rank.hooks(cfg, edits, data, moments)}
+            return {"hooks": studio_rank.hooks(cfg, edits, data, moments, route)}
         picks = studio_rank.candidates(data, duration, moments, scenes or [])
         if operation == "rank":
-            return {"picks": studio_rank.rank(cfg, picks)}
+            return {"picks": studio_rank.rank(cfg, picks, route)}
         info = dict(tracks=tracks, duration=duration, source=source, ready=ready, words=original,
                     transcriptId=transcript.word_key(original),
                     scanned=scenes is not None, scenes=scenes or [], picks=picks, provider=provider)
