@@ -44,9 +44,10 @@ type Job struct {
 	Ended   time.Time `json:"ended"`
 	Lines   []string  `json:"lines"`
 	// Canceled: the user stopped it. ctx ends when the job is canceled; its processes run under it.
-	Canceled bool               `json:"canceled"`
-	ctx      context.Context    `json:"-"`
-	cancel   context.CancelFunc `json:"-"`
+	Canceled    bool               `json:"canceled"`
+	ctx         context.Context    `json:"-"`
+	cancel      context.CancelFunc `json:"-"`
+	studioReply string             // private result, never streamed into the board or job log
 }
 
 type server struct {
@@ -648,6 +649,10 @@ func (s *server) projectAction(a action) (string, error) {
 
 func (s *server) act(a action) (string, error) {
 	switch a.Do {
+	case "studio":
+		return s.studioAction(a)
+	case "studio-result":
+		return s.studioResult(a)
 	case "project-new", "project-rename", "project-archive", "project-unarchive", "project-delete":
 		return s.projectAction(a)
 	case "cancel":
