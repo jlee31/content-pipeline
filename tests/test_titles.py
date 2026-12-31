@@ -94,9 +94,14 @@ def test_hand_posts_match_by_title_or_caption(tmp_path):
 
 
 def test_pattern_is_kept_with_the_post_and_grouped(tmp_path):
-    cfg = {"work_dir": tmp_path}
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    cfg = {"work_dir": tmp_path / "work", "memes_dir": tmp_path, "scripts_dir": scripts,
+           "tts": {"playback": 1.5, "backend": "kokoro"}}
+    cfg["work_dir"].mkdir()
     info = meme.parse(draft(tmp_path, f"youtube_title: {GOOD[0]}\ntitle_pattern: {GOOD[1]}\n"))
     assert snapshots.creative_from_meme(info)["title_pattern"] == GOOD[1]
+    assert stats.features(cfg)["clip"]["title_pattern"] == GOOD[1]
     assert snapshots._feature_row({"title_pattern": GOOD[1]})["title_pattern"] == GOOD[1]
     with db.connect(cfg) as con:  # a database from before the column
         con.execute("ALTER TABLE publish_snapshots DROP COLUMN title_pattern")
@@ -106,6 +111,22 @@ def test_pattern_is_kept_with_the_post_and_grouped(tmp_path):
         assert "title_pattern" in db._table_columns(con, "publish_snapshots_v")
     group, = stats.groups([{"privacy": "public", "views": 10, "title_pattern": GOOD[1]}])["title_pattern"]
     assert group["label"] == GOOD[1] and group["n"] == 1
+
+
+def test_pattern_is_dropped_when_youtube_gets_the_caption(tmp_path):
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    cfg = {"work_dir": tmp_path / "work", "memes_dir": tmp_path, "scripts_dir": scripts,
+           "tts": {"playback": 1.5, "backend": "kokoro"}}
+    cfg["work_dir"].mkdir()
+    path = tmp_path / "clip.md"
+    path.write_text(HEAD + f"youtube_title: \ntitle_pattern: {GOOD[1]}\n---\n")
+    info = meme.parse(path)
+    assert info["youtube_title"] == "" and info["title_pattern"] == GOOD[1]
+    assert snapshots.creative_from_meme(info)["title_pattern"] is None
+    live = stats.features(cfg)["clip"]
+    assert live["feature_source"] == "live" and live["title_pattern"] is None
+    assert stats.groups([{**live, "privacy": "public", "views": 10}])["title_pattern"] == []
 
 
 def test_scout_retries_a_bad_title_then_falls_back(monkeypatch, capsys):

@@ -149,3 +149,15 @@ def test_youtube_title_is_a_draft_header_field():
       const off = D.fields(D.remove(d, 'youtube_title'));
       console.log(JSON.stringify([on.youtube_title, on.title_pattern, off.youtube_title, off.title_pattern]));""")
     assert got == ["She survived THAT landing 😱🔥", "curiosity-warning", None, "curiosity-warning"]
+
+
+def test_clearing_youtube_title_also_removes_title_pattern():
+    # Mirrors Edit's setLine: a blank YouTube title drops both header fields so Stats does not
+    # group a caption-only upload under a YouTube title pattern.
+    got = js("""
+      d = D.set(d, 'youtube_title', 'She survived THAT landing 😱🔥');
+      d = D.set(d, 'title_pattern', 'curiosity-warning');
+      d = D.remove(D.remove(d, 'youtube_title'), 'title_pattern');
+      const f = D.fields(d);
+      console.log(JSON.stringify([f.youtube_title, f.title_pattern, /youtube_title:/.test(d), /title_pattern:/.test(d)]));""")
+    assert got == [None, None, False, False]

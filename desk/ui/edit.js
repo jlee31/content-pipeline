@@ -226,7 +226,12 @@ function controls(m) {
 }
 ON.editTab = (t) => (S.editTab = t.dataset.v);
 // Buttons and fields that set one line of the draft. An empty value takes the line out.
-const setLine = (name, value) => change(pickedClip(), (d) => (value === "" ? Draft.remove(d, name) : Draft.set(d, name, value)));
+const setLine = (name, value) => change(pickedClip(), (d) => {
+  if (value !== "") return Draft.set(d, name, value);
+  d = Draft.remove(d, name);
+  // A blank YouTube title means YouTube gets the caption, so the title pattern no longer applies.
+  return name === "youtube_title" ? Draft.remove(d, "title_pattern") : d;
+});
 ON.line = (t) => setLine(t.dataset.name, t.dataset.v);
 IN.line = (t) => setLine(t.dataset.name, t.value);
 const lineChoices = (label, name, options, current) => choices(label, "line", options, current).replaceAll('data-a="line"', `data-a="line" data-name="${name}"`);

@@ -676,7 +676,7 @@ def features(cfg):
         band = None if score is None else ("70+" if score >= 70 else "55–69" if score >= 55 else "under 55")
         rows[info["id"]] = {"kind": "meme", "score": score, "score_band": band, "feature_source": "live",
                             **{k: info[k] for k in ("title", "caption", "layout", "speed", "audio", "cc")},
-                            "title_pattern": info["title_pattern"] or None}
+                            "title_pattern": (info["title_pattern"] or None) if info.get("youtube_title") else None}
     return rows
 
 

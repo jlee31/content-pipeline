@@ -98,3 +98,10 @@ def test_caption_tab_has_a_youtube_title_field():
     assert 'maxlength="91"' in caption
     assert 'title_pattern' in (UI / "stats.js").read_text()
     assert "YouTube title pattern" in (UI / "stats.js").read_text()
+
+
+def test_clearing_youtube_title_removes_title_pattern_too():
+    edit = (UI / "edit.js").read_text()
+    set_line = re.search(r"const setLine = \(name, value\) => change\(pickedClip\(\), \(d\) => \{(.*?)^\}\);", edit, re.M | re.S).group(1)
+    assert 'name === "youtube_title"' in set_line
+    assert 'Draft.remove(d, "title_pattern")' in set_line
