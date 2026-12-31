@@ -322,7 +322,10 @@ IN.music = () => {
   const mute = $("#keep-game") ? !$("#keep-game").checked : false;
   change(pickedClip(), (d) => Draft.music(d, $("#music").value, Draft.seconds(Draft.fields(d).drop || 0), mute));
 };
-IN.drop = (t) => t.valueAsNumber >= 0 && setDrop(t.valueAsNumber); // "3." on the way to 3.5 isn't a number yet
+IN.drop = (t) => {
+  const at = Draft.typedNumber(t.value); // "3." stays in the field; only real numbers are saved
+  if (at !== null) setDrop(at);
+};
 const setDrop = (at) => change(pickedClip(), (d) => {
   const f = Draft.fields(d);
   return Draft.music(d, f.sound, at, (f.audio || "").toLowerCase() === "music");
@@ -349,7 +352,7 @@ const editCue = (key, read) => (t) => {
   const value = read(t);
   if (value !== null) change(pickedClip(), (d) => Draft.editCue(d, Number(t.dataset.line), { [key]: value }));
 };
-IN.cueAt = editCue("at", (t) => (t.valueAsNumber >= 0 ? t.valueAsNumber : null)); // mid-typing: keep the saved time
+IN.cueAt = editCue("at", (t) => Draft.typedNumber(t.value)); // mid-typing: keep the saved time
 IN.cueText = editCue("value", (t) => (t.value.trim() ? t.value : null));
 IN.cueWho = editCue("kind", (t) => t.value);
 IN.voiceWho = (t) => (S.voiceWho = t.value);
@@ -451,10 +454,12 @@ function clipActions(m, p) {
     <p class="sub">${m.missing_recording ? "The recording isn't on this Mac, so the video can't be made here. Your changes still save." : "Changes save as you go. The next clip opens while this one is made."}</p>`;
 }
 
+const lateCue = (m) => Draft.late(draftOf(m))[0];
+const lateWords = (c) => (/^[mf]$/.test(c.kind) ? `“${c.value}”` : ({ sfx: "That sound", reaction: "That reaction", text: "That text", edit: "Those words" }[c.kind] || "That cue"));
 ON.make = async (t) => {
   const p = currentProject(), m = p.memes.find((x) => x.id === t.dataset.v);
-  const voice = Draft.late(draftOf(m)).find((c) => /^[mf]$/.test(c.kind));
-  if (voice) return S.editTab = "sound", S.textMode = false, toast(`“${voice.value}” starts after the video ends. Move it or remove it.`, { bad: true });
+  const late = lateCue(m);
+  if (late) return S.editTab = "sound", S.textMode = false, toast(`${lateWords(late)} starts after the video ends. Move it or remove it.`, { bad: true });
   pauseMedia();
   if (!await saveDraft(m.id) || !await act({ do: "meme-render", key: m.id }, "")) return;
   const list = editList(p), at = list.findIndex((x) => x.id === m.id);
@@ -466,6 +471,11 @@ ON.make = async (t) => {
 ON.makeAll = async (t) => {
   const saved = await Promise.all(Object.keys(edits).map((id) => saveDraft(id)));
   if (saved.includes(false)) return; // saveDraft said why; rendering now would use the old version
+  const p = currentProject(), bad = p.memes.find(lateCue);
+  if (bad) {
+    const late = lateCue(bad);
+    return S.picked.edit = bad.id, S.editTab = "sound", S.textMode = false, toast(`${lateWords(late)} starts after the video ends. Move it or remove it.`, { bad: true }), render();
+  }
   act({ do: "memes", key: t.dataset.v }, "Making all videos");
 };
 ON.tool = (t) => {

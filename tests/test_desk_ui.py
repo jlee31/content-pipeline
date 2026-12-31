@@ -74,3 +74,18 @@ def test_every_action_sent_exists_on_the_server():
     server = (ROOT / "desk" / "server.go").read_text()
     assert len(sent) > 20
     assert not [a for a in sorted(sent) if f'"{a}"' not in server]
+
+
+def test_beat_drop_uses_typed_number_so_decimals_can_be_typed():
+    edit = (UI / "edit.js").read_text()
+    assert re.search(r"IN\.drop = \(t\) => \{[^}]*typedNumber", edit, re.S)
+    assert "t.valueAsNumber >= 0 && setDrop(t.valueAsNumber)" not in edit
+
+
+def test_make_blocks_every_late_cue_not_just_voice():
+    edit = (UI / "edit.js").read_text()
+    assert re.search(r"const lateCue = \(m\) => Draft\.late\(draftOf\(m\)\)\[0\]", edit)
+    make = re.search(r"ON\.make = async \(t\) => \{(.*?)^\};", edit, re.M | re.S).group(1)
+    assert "lateCue(m)" in make and "lateWords(late)" in make
+    assert ".find((c) => /^[mf]$/.test(c.kind))" not in make
+    assert "lateCue" in re.search(r"ON\.makeAll = async \(t\) => \{(.*?)^\};", edit, re.M | re.S).group(1)

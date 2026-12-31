@@ -118,3 +118,22 @@ def test_music_and_clock():
       console.log(JSON.stringify([on.sound, on.drop, on.audio, off.sound, off.drop, off.audio,
         D.clock(751.5), D.clock(3723.25), D.clock(9), D.seconds('12:31.5')]));""") == [
         "phonk", "3.5", "music", None, None, None, "12:31.5", "1:02:03.25", "0:09", 751.5]
+
+
+def test_typed_number_keeps_a_trailing_decimal_for_beat_drop_fields():
+    # Edit's beat-drop and cue-at fields call this on every keystroke. "3." must not become 3
+    # or the redraw snaps the field and you can't type 3.5.
+    assert js("""
+      console.log(JSON.stringify([
+        D.typedNumber('3.'), D.typedNumber('3.5'), D.typedNumber('0'), D.typedNumber(''),
+        D.typedNumber('.'), D.typedNumber('-1'), D.typedNumber('12:31.5')]));""") == [
+        None, 3.5, 0, None, None, None, None]
+
+
+def test_a_late_sound_is_reported_like_a_late_voice(parse):
+    text, late = js("""
+      d = D.retime(d, {end: 63});
+      console.log(JSON.stringify([d, D.late(d).map((c) => c.kind)]));""")
+    assert late == ["sfx", "text", "m", "reaction"]
+    with pytest.raises(SystemExit):
+        parse(text)

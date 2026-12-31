@@ -12,6 +12,15 @@ const Draft = (() => {
 
   const seconds = (time) => String(time).split(":").reduce((total, part) => total * 60 + Number(part), 0);
 
+  // Number from a seconds field someone is still typing. null = leave the saved value alone so "3."
+  // on the way to 3.5 is not rewritten as 3 (which snaps the field on redraw).
+  function typedNumber(raw) {
+    const s = String(raw ?? "").trim();
+    if (!s || /\.$/.test(s) || s.includes(":")) return null;
+    const n = Number(s);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  }
+
   // 751.5 -> "12:31.5"
   function clock(n) {
     n = Math.round(Math.max(0, n) * 100) / 100;
@@ -120,7 +129,7 @@ const Draft = (() => {
     return t ? cues(draft).filter((c) => c.at >= t.duration) : [];
   }
 
-  return { late, split, seconds, clock, fields, set, remove, timing, music, cues, addCue, editCue, retime };
+  return { late, split, seconds, typedNumber, clock, fields, set, remove, timing, music, cues, addCue, editCue, retime };
 })();
 
 if (typeof module !== "undefined") module.exports = Draft;
