@@ -610,7 +610,7 @@ func fakePipeline(t *testing.T, script, claudeOut string, secs ...string) (strin
 cd "$(dirname "$0")/../.."
 [ "$3" = llm-env ] && { printf '{"cli":"%s/fakeclaude","args":[],"set":{},"unset":[]}' "$PWD"; exit 0; }
 [ "$3" = make ] || exit 1
-id=$(sed -n 's/^id: *//p' "$5"); secs=$(head -1 secs.txt); sed -i '' 1d secs.txt
+id=$(sed -n 's/^id: *//p' "$5"); secs=$(head -1 secs.txt); sed '1d' secs.txt >secs.tmp && mv secs.tmp secs.txt
 mkdir -p "work/$id"; echo "{\"duration\": $secs}" > "work/$id/words.json"; echo v > "output/review/$id.mp4"
 echo "rendered $id"
 `

@@ -27,6 +27,9 @@ ln -s "$(cd "$venv" && pwd -P)" .venv
 
 scripts/check.sh
 (cd desk && go build -o /dev/null ./...)
-xcrun swiftc -parse-as-library -typecheck desk/macos/StorydeskApp.swift
+# Storydesk.app is Mac-only; skip the Swift type-check when xcrun isn't here (Linux agents).
+if command -v xcrun >/dev/null 2>&1; then
+    xcrun swiftc -parse-as-library -typecheck desk/macos/StorydeskApp.swift
+fi
 echo "$commit" >"$common/ci-passed" # .claude/hooks/ci-before-push.py skips a commit that passed
 echo "ci: passed for $(git rev-parse --short "$commit")"

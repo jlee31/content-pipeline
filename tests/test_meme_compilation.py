@@ -1,3 +1,4 @@
+import re
 import subprocess
 
 import pytest
@@ -35,13 +36,15 @@ def test_compilation_joins_parts_then_renders_like_a_meme(folder, clip_config, m
     joined = folder.parent / "cuts" / "all.mp4"
     assert meme.media_duration(joined) == pytest.approx(5, abs=0.2)
     fields = path.read_text()
-    assert f"clip: {joined}\nstart: 0\nend: 5" in fields
+    assert f"clip: {joined}\nstart: 0\n" in fields
+    assert re.search(r"(?m)^end: 5(\.\d+)?$", fields)
     review = clip_config["review_dir"]
     assert (review / "a.mp4").is_file() and (review / "b.mp4").is_file()
     assert (review / "all.txt").read_text().startswith("both of them\n")
 
     # Trim and a sound effect work the way they do on any meme; the joined file is rebuilt each render.
-    path.write_text(fields.replace("end: 5.00", "end: 4") + "---\n1 | sfx: tone.wav\n")
+    # ffprobe length can be 5 or 5.01 depending on the encoder, so rewrite whatever end was written.
+    path.write_text(re.sub(r"(?m)^end: 5(\.\d+)?$", "end: 4", fields, count=1) + "---\n1 | sfx: tone.wav\n")
     assert meme.run(clip_config, path) == pytest.approx(4)
     assert meme.media_duration(review / "all.mp4") == pytest.approx(4, abs=0.2)
     assert meme.media_duration(joined) == pytest.approx(5, abs=0.2)
