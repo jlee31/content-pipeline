@@ -107,3 +107,41 @@ def snap_clip_to_words(start, end, words, video_duration,
     if new_end <= new_start or new_end - new_start < min_duration:
         return original
     return (round(new_start, 3), round(new_end, 3))
+
+
+def score_batches(windows, batch_size):
+    """Split windows into balanced batches so the last group is comparable."""
+    windows = list(windows or [])
+    n = len(windows)
+    if not n:
+        return []
+    size = max(1, int(batch_size or 1))
+    n_batches = max(1, -(-n // size))       # ceil
+    base, extra = divmod(n, n_batches)
+
+    out = []
+    start = 0
+    for index in range(n_batches):
+        take = base + (1 if index < extra else 0)
+        batch = windows[start:start + take]
+        start += take
+        if batch:
+            out.append(batch)
+    return out
+
+
+def trim_to_best(shorts, max_clips):
+    """Keep the best scores, preserving the original order of the survivors."""
+    max_clips = max(1, int(max_clips or 1))
+    if len(shorts) <= max_clips:
+        return list(shorts)
+
+    def score(item):
+        try:
+            return float(item[1].get("predicted_score") or 0)
+        except (TypeError, ValueError, AttributeError):
+            return 0.0
+
+    indexed = list(enumerate(shorts))
+    best = sorted(indexed, key=score, reverse=True)[:max_clips]
+    return [item for _, item in sorted(best, key=lambda pair: pair[0])]
