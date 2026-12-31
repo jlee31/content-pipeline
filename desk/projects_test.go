@@ -95,10 +95,34 @@ func TestBoardListsProjectsWithCounts(t *testing.T) {
 func TestBrokenProjectIsSkipped(t *testing.T) {
 	root := t.TempDir()
 	dir := projectFixture(t, root)
-	for _, body := range []string{"name: X", "recording: missing.mov", "recording: ../x/r.mov"} {
+	for _, body := range []string{"name: X", "recording: ../x/r.mov"} {
 		os.WriteFile(filepath.Join(dir, "project.yaml"), []byte(body), 0644)
 		if len(scanProjects(root, nil, nil)) != 0 || len(scanFootage(root, nil)) != 0 {
 			t.Fatalf("accepted %q", body)
+		}
+	}
+}
+
+// Recordings are gitignored, so a project pulled from git has its yaml and drafts but no video.
+func TestProjectWithoutRecordingIsListedAsMissing(t *testing.T) {
+	root := t.TempDir()
+	dir := projectFixture(t, root)
+	os.WriteFile(filepath.Join(dir, "memes/a.md"), []byte("clip: "+testVideo+"\n"), 0644)
+	if ps := scanProjects(root, nil, nil); len(ps) != 1 || ps[0].Missing {
+		t.Fatalf("with recording: %+v", ps)
+	}
+	os.Remove(filepath.Join(dir, "r.mov"))
+	ps := scanProjects(root, scanMemes(root), nil)
+	if len(ps) != 1 || !ps[0].Missing || ps[0].Name != "X" || ps[0].Drafts != 1 {
+		t.Fatalf("without recording: %+v", ps)
+	}
+	if ft := scanFootage(root, nil); len(ft) != 0 {
+		t.Fatalf("listed a missing recording as footage: %+v", ft)
+	}
+	s := &server{root: root}
+	for _, a := range []action{{Do: "memes", Key: "x"}, {Do: "meme-render", Key: "a"}} {
+		if _, err := s.act(a); err == nil || !strings.Contains(err.Error(), "recording missing") {
+			t.Errorf("%s without a recording: %v", a.Do, err)
 		}
 	}
 }
@@ -249,6 +273,56 @@ func TestMemePreviewAcceptsProjectCut(t *testing.T) {
 	os.Link(filepath.Join(root, cut), filepath.Join(root, other))
 	if _, err := s.act(action{Do: "meme-preview", Key: other, Text: `{"t":0,"end":1}`}); err == nil {
 		t.Fatal("previewed a video outside recordings and project cuts")
+	}
+}
+
+func TestCompilationNeedsRecordingOnlyForUnrenderedParts(t *testing.T) {
+	root := t.TempDir()
+	dir := projectFixture(t, root)
+	for id, body := range map[string]string{
+		"a": "clip: " + testVideo + "\n", "b": "clip: " + testVideo + "\n",
+		"edit":  "clip: " + testFolder + "/cuts/edit.mp4\n",
+		"fresh": "parts: a, b\n", "joined": "parts: a, b\nclip: " + testFolder + "/cuts/joined.mp4\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "memes", id+".md"), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	missing := func() map[string]bool {
+		out := map[string]bool{}
+		for _, m := range scanMemes(root) {
+			out[m.ID] = m.MissingRecording
+		}
+		return out
+	}
+	if got := missing(); got["a"] || got["fresh"] || got["joined"] {
+		t.Fatalf("recording present: %v", got)
+	}
+	os.Remove(filepath.Join(dir, "r.mov"))
+	if got := missing(); !got["a"] || !got["edit"] || !got["fresh"] || !got["joined"] {
+		t.Fatalf("recording absent: %v", got)
+	}
+	s := &server{root: root}
+	for id, file := range map[string]string{"edit": "edit.mp4", "fresh": "r.mov", "joined": "r.mov"} {
+		if _, err := s.act(action{Do: "meme-render", Key: id}); err == nil || !strings.Contains(err.Error(), "recording missing: put "+file) {
+			t.Errorf("rendered %s without its recording: %v", id, err)
+		}
+	}
+	os.MkdirAll(filepath.Join(dir, "cuts"), 0755)
+	os.WriteFile(filepath.Join(dir, "cuts/edit.mp4"), nil, 0644)
+	if missing()["edit"] {
+		t.Fatal("an edit whose own video is here doesn't need the recording")
+	}
+	// Parts already rendered are joined as they are, so the compilation no longer needs the recording.
+	for _, id := range []string{"a", "b"} {
+		out := filepath.Join(root, "work/memes", id)
+		os.MkdirAll(out, 0755)
+		if err := os.WriteFile(filepath.Join(out, "final.mp4"), nil, 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := missing(); !got["a"] || got["fresh"] || got["joined"] {
+		t.Fatalf("parts rendered: %v", got)
 	}
 }
 
