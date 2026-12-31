@@ -1162,6 +1162,8 @@ function memePanel(id) {
   const m = S.data.memes.find((x) => x.id === id);
   if (!m) return `<div class="panel narrow">${head(id)}<div class="panel-body one">gone</div></div>`;
   const editing = m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open?.editClip);
+  const studioProject = m.id.startsWith("studio-" + m.project + "-") &&
+    S.data.projects.find(p => p.slug === m.project && !p.missing);
   const unjoined = m.parts && !m.clip; // a fresh merge: rendering joins the parts and fills in clip, start and end
   const media = unjoined
     ? `<div class="merge-parts"><div class="sec">MERGE · plays in this order</div><ol>${m.parts.map((p) => `<li><button class="btn tiny" data-open="meme" data-key="${esc(p)}">${esc(p)}</button></li>`).join("")}</ol>
@@ -1174,6 +1176,8 @@ function memePanel(id) {
     <div class="panel-body meme-panel-body">
       <div>
         <div class="block">${media}
+          ${studioProject ? `<div class="st-row st-return"><button class="btn st-launch" data-studio="${esc(studioProject.video)}" data-studio-draft="${esc(m.id)}">REOPEN IN SHORTS STUDIO</button>
+            <span>${editing ? "Player shows source footage. " : ""}Preview styles and reorder cuts in Studio.</span></div>` : ""}
           ${editing && !unjoined ? `<div class="meme-timeline">
             <div class="meme-timeline-heading"><span class="sec">Effects timeline</span><span>Drop sounds or photos · click to seek</span></div>
             <div id="meme-ticks"></div>
@@ -1490,7 +1494,7 @@ document.addEventListener("change", (e) => {
 
 document.addEventListener("click", async (e) => {
   const studio = e.target.closest("[data-studio]");
-  if (studio) return Studio.open(studio.dataset.studio);
+  if (studio) return Studio.open(studio.dataset.studio, studio.dataset.studioDraft);
   if (e.target.closest("[data-music-preview]")) {
     const track = (S.data.music || []).find((t) => t.name === $("#meme-music").value);
     if (!track) return toast("Pick a track first", true);

@@ -161,13 +161,32 @@ const Studio = (() => {
       }
     }
 
-    async load(start) {
-      const info = await this.run("open", {}, "Reading recording and cached transcript…");
+    async load(start, draft) {
+      const info = await this.run("open", draft ? {draft} : {}, "Reading recording and cached transcript…");
       this.line = new Timeline(info.duration, start);
+      if (info.edit) {
+        const edit = info.edit;
+        this.line.set(edit.cuts, 0);
+        this.line.history = [];
+        this.track = edit.track;
+        this.corrections[this.track] = edit.corrections || {};
+        this.effects = edit.effects || [];
+        for (const k of ["frame","cc","subtitles","captionStyle","caption"]) {
+          if (edit[k] != null) el(k).value = edit[k];
+        }
+        el("autoPunch").checked = !!edit.autoPunch;
+        this.drawEffects();
+      }
       this.info = info;
       el("work").disabled = false;
       el("info").textContent = stamp(this.line.duration);
-      el("name").value = "cut-" + Math.round(this.line.current.start * 1000);
+      if (info.edit) {
+        const base = info.edit.name.replace(/-v[0-9]+$/, "").slice(0, 54);
+        const used = new Set((S.data.memes || []).map(m => m.id));
+        let n = 2;
+        while (used.has(`studio-${this.project.slug}-${base}-v${n}`)) n++;
+        el("name").value = base + "-v" + n;
+      } else el("name").value = "cut-" + Math.round(this.line.current.start * 1000);
       this.video.ontimeupdate = () => this.timeupdate();
       this.video.onloadedmetadata = () => {
         this.video.currentTime = this.targetTime;
@@ -178,10 +197,13 @@ const Studio = (() => {
           "WebKit can’t play this recording directly. Set a range and use Fast preview.", true);
       };
       this.refreshSpeech();
-      this.showTab(this.info.words.length ? "words" : "picks");
+      this.showTab(info.edit ? "style" : this.info.words.length ? "words" : "picks");
       this.drawSequence();
       this.showVideo(false, this.line.current.start);
-      status("I and O mark the recording. Fast preview renders all cuts together.");
+      if (info.edit) status(info.changed ?
+        "Opened the original Studio cut. Later draft edits are only in the existing file. Save to make a new version." :
+        "Opened the saved Studio cut. Save to make a new version.", info.changed);
+      else status("I and O mark the recording. Fast preview renders all cuts together.");
     }
 
     showVideo(preview, time) {
@@ -588,12 +610,12 @@ const Studio = (() => {
     }
   }
 
-  async function open(key) {
+  async function open(key, draft) {
     const project = S.data.projects.find(p => p.video === key);
     if (!project || project.missing) return toast("Select an available project recording.", true);
     const start = S.open?.type === "footage" && S.open.key === key ? $("#player")?.currentTime || 0 : 0;
     pausePreviews();
-    if (current?.project.video === key && current.info) {
+    if (!draft && current?.project.video === key && current.info) {
       dlg().showModal();
       current.showVideo(current.previewing, current.resume || 0);
       return;
@@ -603,7 +625,7 @@ const Studio = (() => {
     current.bind();
     dlg().showModal();
     try {
-      await current.load(start);
+      await current.load(start, draft);
     } catch (err) {
       failure(err);
     }

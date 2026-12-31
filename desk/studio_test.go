@@ -117,6 +117,21 @@ func TestStudioReadsWorkerPreviewAndDraft(t *testing.T) {
 	if len(ms) != 1 || ms[0].Project != "x" || ms[0].ID != out.Draft || ms[0].Seconds != 2 || ms[0].Caption != "wrong turn" || ms[0].Status != "new" {
 		t.Fatalf("Studio draft was not visible in Clip to Edit: %+v", ms)
 	}
+	req, _ := json.Marshal(map[string]string{"draft": out.Draft})
+	var resumed struct {
+		Edit struct {
+			Name, Frame string
+			Cuts        []struct{ Start, End float64 }
+		}
+		Changed bool
+	}
+	if err := json.Unmarshal([]byte(studioReply(t, s, "open", string(req))), &resumed); err != nil {
+		t.Fatal(err)
+	}
+	edit := resumed.Edit
+	if resumed.Changed || edit.Name != "test" || edit.Frame != "wide" || len(edit.Cuts) != 1 || edit.Cuts[0].End != 2.5 {
+		t.Fatalf("did not resume the saved edit: %+v", resumed)
+	}
 	board, _ := json.Marshal(s.board()["jobs"])
 	if strings.Contains(string(board), out.Video) {
 		t.Fatal("Studio output leaked into board polls")

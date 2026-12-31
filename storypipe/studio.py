@@ -60,6 +60,9 @@ def request(cfg, project, operation, spec):
     for directory in ("scan", "cuts", "memes"):
         if (project.folder / directory).is_symlink():
             raise ValueError("Studio needs project-local media folders.")
+    resume = operation == "open" and "draft" in spec
+    if resume:
+        spec, changed, signature = studio_export.reopen(project, spec["draft"])
     track = spec.get("track", 1)
     video = project.video
     tracks = meme.audio_track_count(video)
@@ -77,6 +80,8 @@ def request(cfg, project, operation, spec):
         data = transcript.cached(project, track) if tracks else None
     ready = data is not None
     original = data or []
+    if resume and spec.get("corrections") and signature != studio_export.word_key(original):
+        raise ValueError("The transcript changed. Keep the existing draft to preserve its corrected words.")
     data = corrected(original, spec.get("corrections", {}))
     if operation in ("open", "transcribe", "scenes", "rank", "hooks"):
         moments = (scan.load(cfg, video) or {}).get("moments", [])
@@ -90,8 +95,14 @@ def request(cfg, project, operation, spec):
         picks = studio_rank.candidates(data, duration, moments, scenes or [])
         if operation == "rank":
             return {"picks": studio_rank.rank(cfg, picks)}
-        return dict(tracks=tracks, duration=duration, source=source, ready=ready, words=original,
+        info = dict(tracks=tracks, duration=duration, source=source, ready=ready, words=original,
                     scanned=scenes is not None, scenes=scenes or [], picks=picks, provider=provider)
+        if resume:
+            edits, timeline = prepare(spec, data, duration)
+            # Validate local files like a new edit before giving their values to WebKit.
+            studio_export.design(project, {**spec, "autoPunch": False}, edits, timeline, track, tracks)
+            info.update(edit={**spec, "cuts": edits}, changed=changed)
+        return info
     if operation not in ("preview", "save", "snap"):
         raise ValueError("Unknown Studio action.")
     edits, timeline = prepare(spec, data, duration)
@@ -102,7 +113,8 @@ def request(cfg, project, operation, spec):
     if operation == "preview":
         result["video"] = studio_export.preview(cfg, project, edits, design, source)
     else:
-        result.update(studio_export.save(cfg, project, edits, timeline, design, spec.get("name", "")))
+        record = {**spec, "cuts": edits, "track": track, "source": source}
+        result.update(studio_export.save(cfg, project, edits, timeline, design, record, original))
     return dict(result, effects=fx)
 
 

@@ -55,7 +55,7 @@ async function fixture(t) {
   };
   await w.editor.open("raw.mov");
   assert.equal(el("work").disabled,false,el("status").textContent);
-  return {w,el,click,input,calls,flush};
+  return {w,el,click,input,calls,flush,replies};
 }
 
 editorTest("play, join, style, preview and save a full 2:30 cut", async t => {
@@ -139,4 +139,26 @@ editorTest("rejects bad ranges and overlapping zoom effects without submitting j
   await click("effect");
   await click("preview");
   assert.deepEqual(calls.at(-1)[1].effects,[{type:"punch_in",start:1.5,end:4}]);
+});
+
+editorTest("return to saved source cuts as a new version, preserving the earlier draft", async t => {
+  const {w,el,click,calls,replies} = await fixture(t);
+  await click("close");
+  const cuts = [{start:61,end:63},{start:50,end:55}];
+  replies.open = {...replies.open,changed:true,edit:{
+    name:"mix", cuts, track:2, corrections:{"0":"Not"}, frame:"wide", subtitles:"pop",
+    caption:"There it goes", autoPunch:true, effects:[{type:"color_pop",start:3,end:5}]
+  }};
+  await w.editor.open("raw.mov","studio-x-mix");
+  assert.deepEqual(calls.at(-1),["open",{draft:"studio-x-mix"}]);
+  assert.equal(el("name").value,"mix-v2");
+  assert.equal(el("total").textContent,"0:07.000");
+  assert.equal(el("track").value,"2");
+  assert.match(el("lines").textContent,/Not/);
+  assert.match(el("status").textContent,/later draft edits/i);
+  await click("preview");
+  assert.deepEqual(calls.at(-1)[1].cuts,cuts);
+  assert.equal(calls.at(-1)[1].frame,"wide");
+  assert.equal(calls.at(-1)[1].autoPunch,true);
+  assert.equal(calls.at(-1)[1].effects[0].type,"color_pop");
 });

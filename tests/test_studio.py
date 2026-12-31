@@ -84,6 +84,35 @@ def test_montage_moves_subtitles_and_retains_zero_duration_words(clip_config, ca
     assert not draft["sfx"]
 
 
+def test_reopen_original_edit_even_after_draft_changes(clip_config, cached):
+    from storypipe import studio
+    spec = dict(name="replay", cuts=[dict(start=3, end=5), dict(start=0, end=2.2)], subtitles="pop",
+                frame="action", cc="punchy", corrections={"1": "rocks!"}, caption="wait for it",
+                effects=[dict(type="zoom_pulse", start=1.5, end=2.5)], autoPunch=True)
+    result = studio.request(clip_config, cached, "save", spec)
+    draft = cached.folder / "memes" / (result["draft"] + ".md")
+    info = studio.request(clip_config, cached, "open", {"draft": result["draft"]})
+    assert not info["changed"]
+    for field in spec:
+        assert info["edit"][field] == spec[field]
+    assert info["edit"]["track"] == 1
+    draft.write_text(draft.read_text().replace("wait for it", "another edit"))
+    revised = studio.request(clip_config, cached, "open", {"draft": result["draft"]})
+    assert revised["changed"]
+    assert revised["edit"]["caption"] == "wait for it"
+    assert "another edit" in draft.read_text()
+    with pytest.raises(ValueError, match="recording changed"):
+        cached.video.touch()
+        studio.request(clip_config, cached, "open", {"draft": result["draft"]})
+
+
+@pytest.mark.parametrize("stem", ["../other", "studio-other-foo", "studio-demo-../foo", "", None])
+def test_open_only_saved_project_edits(clip_config, cached, stem):
+    from storypipe import studio
+    with pytest.raises(ValueError, match="Studio edit"):
+        studio.request(clip_config, cached, "open", {"draft": stem})
+
+
 @pytest.mark.parametrize("bad", [dict(name="../escape"), dict(caption="line\n---\n1 | SFX:x"),
                                   dict(corrections={"2": "oops\n1 | M: voice"}), dict(source="older-version"),
                                   dict(track=2), dict(frame="crop;movie=x"), dict(effects=[dict(type="x", start=0, end=1)]),

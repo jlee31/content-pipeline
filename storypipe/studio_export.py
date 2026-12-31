@@ -131,15 +131,51 @@ def preview(cfg, project, edits, design, source_key):
     return str(out.relative_to(cfg["root"]))
 
 
-def save(cfg, project, edits, timeline, design, name):
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,59}", name):
+NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,59}")
+EDIT_FIELDS = ("name", "track", "source", "corrections", "cuts", "frame", "subtitles",
+               "cc", "caption", "captionStyle", "autoPunch", "effects")
+
+
+def recipe(spec, draft, words):
+    """Keep the original timeline separate from the editable, flattened meme."""
+    edit = {k: spec[k] for k in EDIT_FIELDS if k in spec}
+    return json.dumps(dict(version=1, edit=edit, draftHash=hashlib.sha256(draft).hexdigest(),
+                           transcriptHash=word_key(words)), ensure_ascii=False, allow_nan=False)
+
+
+def word_key(words):
+    return hashlib.sha256(json.dumps(words, ensure_ascii=False).encode()).hexdigest()
+
+
+def reopen(project, stem):
+    prefix = f"studio-{project.slug}-"
+    if not isinstance(stem, str) or not stem.startswith(prefix) or not NAME.fullmatch(stem[len(prefix):]):
+        raise ValueError("Choose a saved Studio edit in this project.")
+    path = project.folder / "cuts" / (stem + ".studio.json")
+    draft = project.folder / "memes" / (stem + ".md")
+    if any(p.is_symlink() or not p.is_file() for p in (path, draft)) or path.stat().st_size > 2_000_000:
+        raise ValueError("The saved Studio edit is missing. Keep its cuts folder with the recording.")
+    saved = json.loads(path.read_text())
+    if not isinstance(saved, dict) or saved.get("version") != 1 or not isinstance(saved.get("edit"), dict):
+        raise ValueError("Cannot open this Studio edit version.")
+    edit = {k: v for k, v in saved["edit"].items() if k in EDIT_FIELDS}
+    if edit.get("name") != stem[len(prefix):] or not edit.get("source"):
+        raise ValueError("This Studio edit belongs to a different draft.")
+    changed = hashlib.sha256(draft.read_bytes()).hexdigest() != saved.get("draftHash")
+    return edit, changed, saved.get("transcriptHash")
+
+
+def save(cfg, project, edits, timeline, design, spec, words):
+    name = spec.get("name", "")
+    if not isinstance(name, str) or not NAME.fullmatch(name):
         raise ValueError("Use a name with 1–60 lowercase letters, numbers or hyphens.")
     stem = f"studio-{project.slug}-{name}"
     cuts = project.folder / "cuts"
     draft = project.folder / "memes" / (stem + ".md")
     source = project.video if len(edits) == 1 else cuts / (stem + "-source.mp4")
     srt = cuts / (stem + ".srt")
-    if any(p.exists() for p in (draft, srt, cfg["review_dir"] / (stem + ".mp4"))) or (
+    sidecar = cuts / (stem + ".studio.json")
+    if any(p.exists() for p in (draft, srt, sidecar, cfg["review_dir"] / (stem + ".mp4"))) or (
             source != project.video and source.exists()):
         raise ValueError("This name already exists. Choose a new name to preserve the earlier edit.")
     subtitles = "".join(f"{i}\n{recut.stamp(a)} --> {recut.stamp(b)}\n{text}\n\n"
@@ -149,8 +185,10 @@ def save(cfg, project, edits, timeline, design, name):
         proposal = tmp / "edit.md"
         proposal.write_text(body(cfg, source, edits, design))
         meme.parse(proposal, cfg)
+        record = tmp / "timeline.json"
+        record.write_text(recipe(spec, proposal.read_bytes(), words))
         joined = _joined(project, edits, tmp, fast=False)
-        outputs = []
+        outputs = [(record, sidecar)]
         if joined != project.video:
             outputs.append((joined, source))
         if subtitles:

@@ -1,5 +1,6 @@
 /* An editing surface independent of the live board and its polling lifecycle. */
 .btn.st-launch { color: var(--tint); background: var(--tint-bg); }
+.st-return { flex-wrap: wrap; font-size: 12px; margin-top: 10px; }
 .btn.st-launch::before { content: ""; width: 7px; height: 11px; border: 1.5px solid currentColor; border-radius: 2px; }
 #studio-dialog {
   width: min(1430px, 96vw); height: min(975px, 94vh); max-height: 96vh; padding: 0; overflow: hidden;
