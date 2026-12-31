@@ -87,23 +87,16 @@ def _joined(project, edits, tmp, fast):
     if len(edits) == 1:
         return project.video
 
-    def proxy(command):
-        if "-c:v" in command:
-            at = command.index("-c:v")
-            command[at:at] = ["-vf", "scale=w='min(960,iw)':h=-2"]
-            command[command.index("-preset")+1] = "ultrafast"
-        engine._run_ffmpeg(command)
-
     source = tmp / "joined.mp4"
-    engine.run_cut_concat(str(project.video), edits, str(source), str(tmp), runner=proxy if fast else None)
-    if abs(meme.probe_duration(source) - engine.total_duration(edits)) > .1 + .05 * len(edits):
+    engine.run_cut_concat(str(project.video), edits, str(source), fast=fast)
+    if abs(meme.probe_duration(source) - engine.total_duration(edits)) > .1:
         raise ValueError("The joined video has an unexpected duration.")
     return source
 
 
 def preview(cfg, project, edits, design, source_key):
     # The identity covers both the underlying media and everything baked into the draft.
-    key = json.dumps([2, project.slug, source_key, edits, design, cfg["video"], cfg["memes"]["size"]],
+    key = json.dumps([3, project.slug, source_key, edits, design, cfg["video"], cfg["memes"]["size"]],
                      sort_keys=True, default=str)
     digest = hashlib.sha256(key.encode()).hexdigest()[:24]
     folder = cfg["work_dir"] / "meme-preview"

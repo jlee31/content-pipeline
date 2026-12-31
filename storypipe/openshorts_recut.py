@@ -2,9 +2,9 @@
 Copyright (c) 2024 OpenShorts. See THIRD_PARTY/OpenShorts/LICENSE.
 Uses Storydesk's selection module, x264, and preserves OBS audio tracks.
 """
-import os
+from fractions import Fraction
+import json
 import subprocess
-import uuid
 
 # EDL limits. Deliberately generous — the editor is for humans fixing cuts,
 # not for stitching feature films.
@@ -128,71 +128,65 @@ def virtual_transcript(transcript, segments):
     }
 
 
-def cut_commands(input_path, segments, part_paths):
-    """ffmpeg argv for each segment cut. Re-encodes for frame-accurate cuts
-    with uniform parameters so the parts concat cleanly."""
-    commands = []
-    for seg, part in zip(segments, part_paths):
-        commands.append([
-            "ffmpeg", "-y",
-            "-ss", str(seg["start"]),
-            "-to", str(seg["end"]),
-            "-i", input_path,
-            "-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16",
-            "-c:a", "aac", "-b:a", "192k",
-            # Every final-artifact producer in the repo scrubs source metadata
-            # and fronts the moov atom (a fast-path recut IS the delivered
-            # file, and without +faststart the browser preview hangs). Also on
-            # intermediate parts: harmless, and it keeps the source's handler
-            # metadata from ever entering the chain.
-            "-map_metadata", "-1", "-map_chapters", "-1", "-movflags", "+faststart",
-            part,
-        ])
-    return commands
+def _streams(path):
+    probe = subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_entries", "stream=codec_type,r_frame_rate,avg_frame_rate",
+        "-of", "json", path], timeout=30)
+    streams = json.loads(probe)["streams"]
+    video = next(s for s in streams if s["codec_type"] == "video")
+    fps = Fraction(30)
+    for key in ("r_frame_rate", "avg_frame_rate"):
+        try:
+            rate = Fraction(video.get(key, "0"))
+        except (ValueError, ZeroDivisionError):
+            continue
+        if 1 <= rate <= 120:
+            fps = rate
+            break
+    return fps, sum(s["codec_type"] == "audio" for s in streams)
 
 
-def concat_command(list_path, out_path):
-    """Concat demuxer over identically-encoded parts — stream copy, no
-    generation loss on the join."""
-    return [
-        "ffmpeg", "-y", "-f", "concat", "-safe", "1",
-        "-i", list_path, "-map", "0", "-c", "copy",
-        "-map_metadata", "-1", "-map_chapters", "-1", "-movflags", "+faststart", out_path,
-    ]
+def run_cut_concat(input_path, segments, out_path, *, fast=False):
+    """Seek directly to each cut and encode the sequence once, including all OBS tracks.
 
-
-def run_cut_concat(input_path, segments, out_path, workdir, runner=None):
-    """Cut every segment from ``input_path`` and join them into ``out_path``."""
-    run = runner or _run_ffmpeg
-    if len(segments) == 1:
-        run(cut_commands(input_path, segments, [out_path])[0])
-        return out_path
-
-    # Unique per invocation: two concurrent recuts in the same job dir must
-    # not overwrite each other's parts (or delete them via the finally below).
-    token = uuid.uuid4().hex[:8]
-    part_paths = [
-        os.path.join(workdir, f"temp_recut_part_{token}_{i}.mp4")
-        for i in range(len(segments))
-    ]
-    list_path = os.path.join(workdir, f"temp_recut_concat_{token}.txt")
-    try:
-        for command in cut_commands(input_path, segments, part_paths):
-            run(command)
-        # Only generated filenames, relative to the list, even in projects with apostrophes.
-        with open(list_path, "w") as f:
-            for part in part_paths:
-                f.write(f"file '{os.path.basename(part)}'\n")
-        run(concat_command(list_path, out_path))
-    finally:
-        for path in part_paths + [list_path]:
-            if os.path.exists(path):
-                os.remove(path)
+    The original per-cut MP4 join accumulated AAC priming and frame rounding at
+    every edit. Round cumulative video boundaries instead, so even a 12-part
+    replay stays within one frame of the subtitle and audio timeline.
+    """
+    fps, tracks = _streams(input_path)
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-filter_complex_threads", "2"]
+    graph = []
+    frames = elapsed_ms = 0
+    for i, seg in enumerate(segments):
+        duration_ms = round(1000 * (seg["end"] - seg["start"]))
+        elapsed_ms += duration_ms
+        boundary = round(elapsed_ms * fps / 1000)
+        count = boundary - frames
+        if count <= 0:
+            raise RecutError("A cut contains less than one frame.")
+        frames = boundary
+        cmd += ["-ss", str(seg["start"]), "-t", f"{duration_ms / 1000:.3f}",
+                "-threads", "2", "-i", input_path]
+        scale = "scale=w='min(960,iw)':h=-2," if fast else ""
+        graph.append(f"[{i}:v:0]setpts=PTS-STARTPTS,{scale}fps={fps},"
+                     f"tpad=stop_mode=clone:stop_duration=1,trim=end_frame={count},setpts=PTS-STARTPTS[v{i}]")
+        for a in range(tracks):
+            graph.append(f"[{i}:a:{a}]aresample=48000,apad,atrim=end_sample={duration_ms * 48},"
+                         f"asetpts=N/SR/TB[a{a}_{i}]")
+    n = len(segments)
+    graph.append("".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[video]")
+    maps = ["-map", "[video]"]
+    for a in range(tracks):
+        graph.append("".join(f"[a{a}_{i}]" for i in range(n)) + f"concat=n={n}:v=0:a=1[audio{a}]")
+        maps += ["-map", f"[audio{a}]"]
+    cmd += ["-filter_complex", ";".join(graph), *maps, "-r", str(fps), "-c:v", "libx264",
+            "-preset", "ultrafast" if fast else "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", "-map_metadata", "-1", "-map_chapters", "-1",
+            "-movflags", "+faststart", out_path]
+    _run_ffmpeg(cmd)
     return out_path
 
 
-# Same ceiling as apply_watermark's: a hung ffmpeg must not pin the executor
-# thread (and the caller's quota reservation) until a server restart.
 FFMPEG_TIMEOUT_SECONDS = 1800
 
 

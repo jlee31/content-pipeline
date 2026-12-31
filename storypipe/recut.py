@@ -92,8 +92,8 @@ def export(cfg, project, args, edits, timeline):
             body += f"{a:.3f}-{b:.3f} | {text.replace(':', '：')}\n"
     with TemporaryDirectory(dir=cuts) as temp:
         tmp = Path(temp) / "source.mp4"
-        engine.run_cut_concat(str(project.video), edits, str(tmp), temp)
-        if abs(meme.probe_duration(tmp) - duration) > 0.1 + 0.05 * len(edits):
+        engine.run_cut_concat(str(project.video), edits, str(tmp))
+        if abs(meme.probe_duration(tmp) - duration) > 0.1:
             raise SystemExit("Unexpected joined duration. No draft saved.")
         os.link(tmp, source)
     if srt:
