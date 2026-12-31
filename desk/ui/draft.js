@@ -54,7 +54,14 @@ const Draft = (() => {
   function music(draft, name, drop, muteGame) {
     if (!name) return ["sound", "drop", "audio"].reduce(remove, draft);
     draft = set(set(draft, "sound", name), "drop", Math.max(0, Number(drop) || 0));
-    return muteGame ? set(draft, "audio", "music") : remove(draft, "audio");
+    return fitDrop(muteGame ? set(draft, "audio", "music") : remove(draft, "audio"));
+  }
+
+  // storypipe refuses a beat drop outside the clip.
+  function fitDrop(draft) {
+    const t = timing(draft), { drop } = fields(draft);
+    if (!t || !drop || seconds(drop) < t.duration) return draft;
+    return set(draft, "drop", Math.floor(Math.max(0, t.duration - 0.1) * 100) / 100);
   }
 
   // Everything timed under the --- line. `line` is its position there, `kind` is sfx, reaction, m, f, edit or text.
@@ -88,22 +95,23 @@ const Draft = (() => {
   }
 
   // Trim or change the speed. Effects are timed from the start of the video, so they move with the footage:
-  // a sound that was on the crash stays on the crash.
+  // a sound that was on the crash stays on the crash, and one whose footage is cut off the front goes with it.
   function retime(draft, { start, end, rate }) {
     const old = timing(draft);
     const next = { start: start ?? old?.start ?? 0, end: end ?? old?.end ?? 0, rate: rate ?? old?.rate ?? 1 };
     if (old) {
       const move = (t) => (old.start + t * old.rate - next.start) / next.rate;
       if (move(0) !== 0 || next.rate !== old.rate) {
-        for (const cue of cues(draft)) draft = editCue(draft, cue.line, { at: move(cue.at), end: cue.end == null ? null : move(cue.end) });
+        for (const cue of cues(draft).reverse()) { // last first, so taking one out leaves the other line numbers alone
+          const at = move(cue.at), end = cue.end == null ? null : move(cue.end);
+          draft = editCue(draft, cue.line, at > -0.005 || end > 0 ? { at, end } : null);
+        }
         const { drop } = fields(draft);
-        const last = Math.max(0, (next.end - next.start) / next.rate - 0.1); // meme.py wants the drop inside the clip
-        if (drop) draft = set(draft, "drop", Math.round(Math.min(last, Math.max(0, move(seconds(drop)))) * 100) / 100);
+        if (drop) draft = set(draft, "drop", Math.round(Math.max(0, move(seconds(drop))) * 100) / 100);
       }
     }
     draft = set(set(draft, "start", clock(next.start)), "end", clock(next.end));
-    if (next.rate === 1) return remove(draft, "speed");
-    return set(draft, "speed", next.rate);
+    return fitDrop(next.rate === 1 ? remove(draft, "speed") : set(draft, "speed", next.rate));
   }
 
   // Timed things the renderer would refuse or never show, because the video ends first.

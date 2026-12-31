@@ -68,6 +68,22 @@ def test_trimming_keeps_effects_on_the_same_footage(parse):
     assert got["reactions"][0][0] == 5.5
 
 
+def test_trimming_the_front_takes_effects_on_that_footage_with_it(parse):
+    before = parse(DRAFT)
+    got = parse(js("d = D.retime(d, {start: 65.5}); console.log(JSON.stringify(d));"))
+    assert got["sfx"] == []  # it was on 1:04
+    assert [(a, b) for a, b, _ in got["beats"]] == [(0, 1.5)]  # 1:05-1:07, still showing when the clip opens
+    assert got["dialogue"][0][0] + got["start"] == before["dialogue"][0][0] + before["start"]
+
+
+def test_the_beat_drop_stays_inside_the_clip(parse, monkeypatch):
+    monkeypatch.setattr(meme.sounds, "info", lambda cfg, name: name)
+    song = "d = D.music(d, 'phonk', 11, false); "
+    assert parse(js(song + "console.log(JSON.stringify(d));"))["drop"] == 11
+    assert parse(js(song + "d = D.retime(d, {end: 68}); console.log(JSON.stringify(d));"))["drop"] == 7.9
+    assert parse(js("d = D.music(d, 'phonk', 99, false); console.log(JSON.stringify(d));"))["drop"] == 11.9
+
+
 def test_half_speed_moves_effects_and_going_back_restores_them(parse):
     slow = js("d = D.retime(d, {rate: 0.5}); console.log(JSON.stringify(d));")
     assert parse(slow)["sfx"][0][0] == 8 and parse(slow)["duration"] == 24
