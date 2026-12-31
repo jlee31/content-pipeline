@@ -5,7 +5,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from storypipe import openshorts_effects as effects
 
-FRAMES = ("center", "left", "right", "wide")
+FRAMES = ("center", "left", "right", "wide", "action")
 STYLES = ("plain", "pop", "highlight", "off")
 
 

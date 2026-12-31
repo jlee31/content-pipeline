@@ -630,6 +630,9 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
             f"crop={W}:{H - fg_h},pad={W}:{H}:0:{fg_h}:color=black[imgpad]",
             "[imgpad][fg]overlay=0:0[base]",
         ]
+    elif meme.get("frame") == "action":
+        from storypipe.short_motion import follow
+        graph = [f"{pre},{follow(meme, d, src, W, H, v['fps'])}{late}[base]"]
     elif meme.get("frame", "center") != "center":
         graph = short_render.framed(pre, W, H, zw, zh, late, meme["frame"])
     else:
