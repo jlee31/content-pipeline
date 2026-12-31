@@ -358,9 +358,18 @@ func (s *server) board() map[string]any {
 		out := storyJSON{Key: r.Key(), Stem: r.Stem, Script: r.Script, ID: r.ID, Status: r.Status, Words: r.Words,
 			Estimate: r.Estimate, Rendered: r.Rendered, Lo: r.Lo, Hi: r.Hi, Worst: r.Worst(), Checks: r.Checks,
 			Hook: r.Hook, Body: r.Body}
-		if r.Hook == "" { // a new story: its Reddit title
+		if r.Hook == "" { // a new story: its Reddit title, then the post itself to read before a script is written
 			if b, err := os.ReadFile(filepath.Join(s.root, storiesDir, r.Stem+".md")); err == nil {
-				out.Hook = strings.TrimSpace(strings.SplitN(string(b), "\n", 2)[0])
+				title, post, _ := strings.Cut(string(b), "\n")
+				out.Hook = strings.TrimSpace(title)
+				if r.Script == "" {
+					out.Words = words(post)
+					for _, para := range strings.Split(strings.ReplaceAll(post, "\r\n", "\n"), "\n\n") {
+						if para = strings.TrimSpace(para); para != "" {
+							out.Body = append(out.Body, para)
+						}
+					}
+				}
 			}
 		}
 		if out.Checks == nil {
