@@ -31,17 +31,32 @@ def recognize(video, track):
                 yield segment.id, word.start, word.end, word.word.strip()
 
 
-def words(project, track=1, force=False):
+def cache_info(project, track):
     video = project.video
     stat = video.stat()
     key = ["v1", str(stat.st_size), str(stat.st_mtime_ns), video.name]
     cache = project.folder / "scan" / f"speech-{MODEL}-{track}.tsv"
-    if cache.exists() and not force:
+    return cache, key
+
+
+def cached(project, track):
+    """None means unanalyzed. A silent recording has a valid, empty transcript."""
+    cache, key = cache_info(project, track)
+    if cache.exists():
         with cache.open(newline="") as f:
             rows = csv.reader(f, delimiter="\t")
             if next(rows, None) == key:
                 return [(int(i), float(a), float(b), text) for i, a, b, text in rows]
-    data = list(recognize(video, track))
+    return None
+
+
+def words(project, track=1, force=False):
+    if not force:
+        data = cached(project, track)
+        if data is not None:
+            return data
+    cache, key = cache_info(project, track)
+    data = list(recognize(project.video, track))
     cache.parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=cache.parent) as folder:
         tmp = Path(folder) / cache.name
