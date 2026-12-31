@@ -34,3 +34,34 @@ to every result of the command.
 
 The two selection helpers come from [OpenShorts clip_selection.py](https://github.com/mutonby/openshorts/blob/main/clip_selection.py).
 See [license](../../THIRD_PARTY/OpenShorts/LICENSE) and [notice](../../THIRD_PARTY/OpenShorts/NOTICE).
+
+## Make an ordered montage
+
+Run `.venv/bin/python -m storypipe.recut duo-me-and-yejin-2` to browse
+overlapping transcript windows. Combine source ranges and unique spoken
+phrases in playback order. Repeat a range for a replay. The following
+command prints the proposed edit without writing a draft.
+
+```sh
+.venv/bin/python -m storypipe.recut duo-me-and-yejin-2 \
+  --cut '@what the hell' --cut 5:23-5:29
+```
+
+Add `--name getaway-replay --burn --preview` to export with editable
+on-screen captions and a vertical preview. Use a new name for each version.
+An ambiguous phrase lists match times so you can choose an explicit range.
+Phrase cuts include 350 ms before and 450 ms after the phrase.
+Explicit ranges stay exact unless you request `--snap` to follow nearby words.
+Use 1–12 cuts, at least half a second each, up to 180 seconds total.
+
+The joined source lives in the project's ignored `cuts/` directory. Keep it
+alongside your draft. The draft points to this file, so changing cut order
+requires a new export. The source retains audio tracks. Use `--track 2` for
+a separate OBS microphone and to mix it into the vertical version.
+When words are present, the command also exports SRT captions on the new
+timeline. Review recognition errors in the draft before rendering. Editing
+the SRT alone does not change the draft. Nothing is published.
+
+The montage engine adapts [OpenShorts recut.py](https://github.com/mutonby/openshorts/blob/main/recut.py)
+and the transcript windows from clip_selection.py. Storydesk uses software
+encoding and maps all source audio tracks when joining segments.
