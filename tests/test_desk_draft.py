@@ -137,3 +137,27 @@ def test_a_late_sound_is_reported_like_a_late_voice(parse):
     assert late == ["sfx", "text", "m", "reaction"]
     with pytest.raises(SystemExit):
         parse(text)
+
+
+def test_youtube_title_is_a_draft_header_field():
+    # Edit's Caption tab writes youtube_title: through Draft.set, same path as caption.
+    # Manual Storydesk edits are not emoji-checked; blank removes the line.
+    got = js("""
+      d = D.set(d, 'youtube_title', 'She survived THAT landing 😱🔥');
+      d = D.set(d, 'title_pattern', 'curiosity-warning');
+      const on = D.fields(d);
+      const off = D.fields(D.remove(d, 'youtube_title'));
+      console.log(JSON.stringify([on.youtube_title, on.title_pattern, off.youtube_title, off.title_pattern]));""")
+    assert got == ["She survived THAT landing 😱🔥", "curiosity-warning", None, "curiosity-warning"]
+
+
+def test_clearing_youtube_title_also_removes_title_pattern():
+    # Mirrors Edit's setLine: a blank YouTube title drops both header fields so Stats does not
+    # group a caption-only upload under a YouTube title pattern.
+    got = js("""
+      d = D.set(d, 'youtube_title', 'She survived THAT landing 😱🔥');
+      d = D.set(d, 'title_pattern', 'curiosity-warning');
+      d = D.remove(D.remove(d, 'youtube_title'), 'title_pattern');
+      const f = D.fields(d);
+      console.log(JSON.stringify([f.youtube_title, f.title_pattern, /youtube_title:/.test(d), /title_pattern:/.test(d)]));""")
+    assert got == [None, None, False, False]

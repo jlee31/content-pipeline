@@ -226,7 +226,12 @@ function controls(m) {
 }
 ON.editTab = (t) => (S.editTab = t.dataset.v);
 // Buttons and fields that set one line of the draft. An empty value takes the line out.
-const setLine = (name, value) => change(pickedClip(), (d) => (value === "" ? Draft.remove(d, name) : Draft.set(d, name, value)));
+const setLine = (name, value) => change(pickedClip(), (d) => {
+  if (value !== "") return Draft.set(d, name, value);
+  d = Draft.remove(d, name);
+  // A blank YouTube title means YouTube gets the caption, so the title pattern no longer applies.
+  return name === "youtube_title" ? Draft.remove(d, "title_pattern") : d;
+});
 ON.line = (t) => setLine(t.dataset.name, t.dataset.v);
 IN.line = (t) => setLine(t.dataset.name, t.value);
 const lineChoices = (label, name, options, current) => choices(label, "line", options, current).replaceAll('data-a="line"', `data-a="line" data-name="${name}"`);
@@ -240,6 +245,9 @@ function captionTab(m, f) {
       (f.caption_style || "").toLowerCase().replace("auto", ""), 'data-in="line" data-name="caption_style"')}</div>
     ${lineChoices("Caption size", "size", sizes.some(([v]) => v === size) ? sizes : [...sizes, [size, size]], size)}
     ${btn(S.exact === "loading" ? "Drawing it" : "See the exact caption", "exact", { cls: "link", off: S.exact === "loading" || !f.caption || !!m.missing_recording })}
+    <div class="field"><label class="label" for="youtube-title">YouTube title</label>
+      <textarea id="youtube-title" rows="2" maxlength="91" data-in="line" data-name="youtube_title" placeholder="Blank uses the caption">${esc(f.youtube_title || "")}</textarea>
+      <p class="sub">YouTube only. Use 1 to 3 emojis at the end. TikTok and Instagram keep the caption. On a rendered clip, make the video again to apply a change.</p></div>
     <div class="field"><label class="label" for="ask-ai">Or ask the AI to change this clip</label>
       <textarea id="ask-ai" rows="2" maxlength="4000" data-enter="askAI" placeholder="Start two seconds later, add a laugh when she falls"></textarea></div>
     ${btn("Ask the AI", "askAI")}

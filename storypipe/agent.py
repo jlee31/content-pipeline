@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from storypipe import fetch, llm, parallel, projects, trending, usage
+from storypipe import fetch, llm, parallel, projects, titles, trending, usage
 from storypipe.config import ROOT, read_json, write_json
 
 # Headless runs can't answer permission prompts, so the agent gets exactly the tools the workflow needs.
@@ -45,7 +45,8 @@ MEMES_PROMPT = """Do AGENTS.md's "GTA 6 clips" workflow, steps 2-5, for ONE reco
 1. Read every sheet you were pointed to (flags have none yet: peek them). Keep only moments with a clear payoff (crash, ragdoll, explosion, near miss, police chaos,
    NPC doing something dumb, stunt landing). Skip plain driving, menus and loading screens.
 2. Tighten each keeper with `.venv/bin/python -m storypipe peek "{video}" <start> <end>` and read the sheet.
-3. Read docs/guides/CAPTIONS.md. Write {memes_dir}/<short-name>.md per AGENTS.md. Set format: to the one format the frames support. The on-screen caption does not describe what happened. Write a new line: never reuse or lightly reword an example from the guide. Drop the clip when none fits. 8-20 seconds, at most 2 beats. Don't overwrite
+3. Read docs/guides/CAPTIONS.md. Write {memes_dir}/<short-name>.md per AGENTS.md. Set format: to the one format the frames support. The on-screen caption does not describe what happened. Write a new line: never reuse or lightly reword an example from the guide. Drop the clip when none fits. 8-20 seconds, at most 2 beats.
+   Read docs/guides/TITLES.md too. Set youtube_title: to a new title with 1-3 emojis in the one pattern the footage supports, and title_pattern: to its slug. Don't overwrite
    an existing file. Pick a name unused across legacy and project meme folders. Several formats on one moment are fine (own files).
 4. Render them: `.venv/bin/python -m storypipe memes`
 Never edit content/reddit/stories/, content/reddit/scripts/ or config.yaml.
@@ -232,6 +233,9 @@ def finish_prompt(items, sounds, photos):
 Move start and end closer to the payoff so the clip is 8-20 seconds. Stay inside the draft's current start and end.
 Write a lowercase caption under 15 words. The caption is the joke the clip answers, not a description of the footage.
 One or two emojis only when they sell the joke. Do not describe nudity or name a real person.
+Pick the caption's shape from the caption menu and set `format:` to its slug. Then add `youtube_title:` and
+`title_pattern:` from the title menu. Keep a youtube_title that is already there. You only have the payoff notes, not
+the footage, so claim nothing they don't say.
 Add one `time | sfx: filename` line and one `time | reaction: filename` line. Time is seconds after the new start,
 on the payoff. Leave speed unset. At most one ALL CAPS beat of 1-3 words, or none.
 Use only these sounds: {', '.join(sounds) or 'none'}
@@ -240,6 +244,13 @@ Do not render anything. Return one block per file and nothing else:
 <meme-draft path="the path shown below">
 the full markdown file
 </meme-draft>
+
+<caption-menu>
+{titles.caption_guide()}
+</caption-menu>
+<title-menu>
+{titles.guide()}
+</title-menu>
 
 {chr(10).join(blocks)}
 """
@@ -270,7 +281,12 @@ def apply_finished_draft(path, revised, original):
         if not meme["caption"].strip():
             raise ValueError("caption is empty")
         if copies_example(meme["caption"]):
-            raise ValueError("caption copies an example from CAPTIONS.md, write a new one")
+            raise ValueError("caption copies an example from the guides, write a new one")
+        if before.get("youtube_title"):
+            if after.get("youtube_title") != before["youtube_title"]:
+                raise ValueError("youtube_title changed")
+        else:
+            titles.check(after.get("youtube_title", ""), after.get("title_pattern", ""), meme["caption"])
         start, end = clock_seconds(before["start"]), clock_seconds(before["end"])
         if meme["start"] < start - 0.05 or meme["end"] > end + 0.05 or meme["end"] <= meme["start"]:
             raise ValueError("trim left the original window")
@@ -534,6 +550,8 @@ not on-screen text, unless the user explicitly asks to add that text.
 Use the existing clip path and source-relative start/end in the header. Cues below --- use seconds
 into the output after playback speed. Use `time | sfx: filename` and `time | reaction: filename`
 for effects. Reactions default to two seconds, or use `start-end | reaction: filename`.
+`youtube_title:` is the title on YouTube only, at most 91 characters with 1-3 emojis. If asked to write one, follow docs/guides/TITLES.md
+and set `title_pattern:`.
 Available sounds: {', '.join(sounds) or 'none'}
 Available reaction photos: {', '.join(photos) or 'none'}
 {compilation}Return only the complete revised Markdown between <meme-draft> and </meme-draft> on their own lines.

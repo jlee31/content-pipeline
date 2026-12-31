@@ -7,7 +7,7 @@ const ST_FIELDS = [
   ["views", "Views"], ["views_24h", "First day"], ["views_72h", "3 days"], ["views_7d", "7 days"],
   ["likes", "Likes"], ["comments", "Comments"], ["shares", "Shares"], ["source", "Source"],
 ];
-const ST_GROUPS = { kind: "Format", voice: "Voice", speed: "Speed", words: "Word count", duration_s: "Length", score_band: "AI score" };
+const ST_GROUPS = { kind: "Format", voice: "Voice", speed: "Speed", words: "Word count", duration_s: "Length", score_band: "AI score", title_pattern: "YouTube title pattern" };
 const ST_METRICS = { views: "Views", engaged_views: "Engaged views", avg_view_pct: "Average viewed", kept_3s: "Watched past 3 seconds" };
 
 async function loadStats() {

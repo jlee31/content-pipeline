@@ -235,7 +235,7 @@ def test_upload_limit_error_is_explained(tmp_path, monkeypatch):
 # ---- Instagram -------------------------------------------------------------------------------------------
 
 def test_ig_caption_drops_shorts_and_caps_hashtags():
-    meta = {"title": "My wild clip #Shorts", "tags": [f"t{n}" for n in range(40)]}
+    meta = {"post_title": "My wild clip #Shorts", "tags": [f"t{n}" for n in range(40)]}
     cap = publish.ig_caption(meta)
     assert "#Shorts" not in cap and cap.startswith("My wild clip ")
     assert cap.count("#") == 30  # Instagram's per-post hashtag limit
