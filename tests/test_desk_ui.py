@@ -25,10 +25,44 @@ def test_the_page_loads_every_file_and_the_first_render_comes_last():
     assert scripts[-1] == "start.js"
 
 
+def split(code, i=0):
+    """The comma-separated parts of a call or list that starts at code[i], as source text."""
+    depth, parts, start, quote = 0, [], i, ""
+    while True:
+        ch = code[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = ""
+        elif ch in "\"'`":
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        if depth < 0 or (depth == 0 and ch == "," and not quote):
+            parts.append(code[start:i].strip())
+            start = i + 1
+        if depth < 0:
+            return parts
+        i += 1
+
+
+def calls(name):
+    return [split(CODE, m.end()) for m in re.finditer(rf"(?<![\w.]){name}\(", CODE)]
+
+
 def test_every_button_and_field_has_a_handler():
     on = set(re.findall(r"^ON\.(\w+) =", CODE, re.M)) | {"menu"}  # menu is handled by the click listener itself
-    buttons = set(re.findall(r'data-a="(\w+)"', CODE)) | set(re.findall(r'\bbtn\((?:"[^"]*"|[^,"]+), "(\w+)"', CODE))
-    assert len(buttons) > 50
+    buttons = set(re.findall(r'data-a="(\w+)"', CODE)) | set(re.findall(r'data-enter="(\w+)"', CODE))
+    for args in calls("btn"):
+        buttons |= set(re.findall(r'"(\w+)"', args[1]))
+    for args in calls("more"):  # a menu is a list of [label, action, value], some behind a condition
+        for item in split(args[1] + "]", 1) if args[1].startswith("[") else []:
+            if "[" in item:
+                buttons |= set(re.findall(r'"(\w+)"', split(item, item.index("[") + 1)[1]))
+    assert {"addMoment", "make", "deleteClip", "archive"} <= buttons  # the search above still finds them
     assert buttons <= on, f"no handler for {sorted(buttons - on)}"
     fields = set(re.findall(r'data-in="(\w+)"', CODE))
     assert len(fields) > 10
