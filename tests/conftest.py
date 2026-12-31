@@ -47,6 +47,6 @@ def render_clip(tmp_path, clip_config):
                         "-f", "lavfi", "-i", "sine=f=220", "-t", str(parsed["end"]),
                         "-pix_fmt", "yuv420p", parsed["clip"]], check=True)
         out = tmp_path / "result.mp4"
-        subprocess.run(meme.build_cmd(clip_config, parsed, tmp_path, out), check=True, timeout=60)
+        meme.encode(clip_config, meme.build_cmd(clip_config, parsed, tmp_path, out), timeout=60)
         return meme.media_duration(out)
     return render

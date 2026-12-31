@@ -602,6 +602,31 @@ def video_codec(cfg):
     raise SystemExit(f"config.yaml: memes.encoder must be hardware or software, not {encoder!r}")
 
 
+def encode(cfg, cmd, *, timeout=None):
+    """Render once, retrying only if VideoToolbox itself cannot open a session."""
+    at = cmd.index("-c:v")
+    encoder = cmd[at + 1]
+    if encoder != "h264_videotoolbox":
+        subprocess.run(cmd, check=True, timeout=timeout)
+        return encoder
+    try:
+        subprocess.run(cmd, check=True, timeout=timeout, stderr=subprocess.PIPE)
+        return encoder
+    except subprocess.CalledProcessError as exc:
+        error = (exc.stderr or b"").decode(errors="replace")
+        unavailable = ("h264_videotoolbox" in error and
+                       ("Cannot create compression session" in error or "Unknown encoder" in error))
+        if not unavailable and "Unrecognized option 'allow_sw'" not in error:
+            print(error, flush=True)
+            raise
+    # Keep the exact inputs, generated overlays and audio graph from the first attempt.
+    print("VideoToolbox unavailable. Retrying this render with libx264.", flush=True)
+    local = {**cfg, "memes": {**cfg["memes"], "encoder": "software"}}
+    fallback = cmd[:at] + video_codec(local) + cmd[at + len(video_codec(cfg)):]
+    subprocess.run(fallback, check=True, timeout=timeout)
+    return "libx264"
+
+
 def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
     v, mc = cfg["video"], cfg["memes"]
     W, H, dur, sp = v["width"], v["height"], meme["duration"], meme["speed"]
@@ -950,7 +975,7 @@ def run(cfg, path):
     game_audio = meme["audio"] in ("game", "both") and tracks > 0
     music = pick_music(cfg) if not meme["sound"] and meme["audio"] in ("music", "both") else None
     out = d / "final.mp4"
-    subprocess.run(build_cmd(cfg, meme, d, out, src_size(meme["clip"]), game_audio, music), check=True)
+    encode(cfg, build_cmd(cfg, meme, d, out, src_size(meme["clip"]), game_audio, music))
     review = cfg["review_dir"]
     review.mkdir(exist_ok=True)
     shutil.copy(out, review / f"{meme['id']}.mp4")
