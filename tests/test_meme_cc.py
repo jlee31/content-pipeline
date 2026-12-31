@@ -208,7 +208,7 @@ def test_tweet_card_sits_at_the_top(tmp_path):
     assert white > width * 0.7
 
 
-def test_reaction_plays_in_the_corner_and_sfx_ducks_the_gameplay(tmp_path):
+def test_reaction_fills_the_frame_and_sfx_ducks_the_gameplay(tmp_path):
     gif = tmp_path / "wow.gif"
     Image.new("P", (8, 8)).save(gif)
     boom = tmp_path / "boom.mp3"
@@ -224,6 +224,6 @@ def test_reaction_plays_in_the_corner_and_sfx_ducks_the_gameplay(tmp_path):
     graph = cmd[cmd.index("-filter_complex") + 1]
     assert "zoompan" not in graph
     assert f"-i {gif}" in " ".join(cmd) or str(gif) in cmd
-    assert "overlay=x=W-w-64:y=H-h-96" in graph
+    assert "[reaction1]overlay=0:0" in graph
     assert "sidechaincompress" in graph and "afade=t=in:d=0.012" in graph
     assert "dropout_transition=0" in graph

@@ -22,7 +22,7 @@
     3.5 | WAIT FOR IT          # punchline text over the clip at 3.5s (output time) for 2s
     8-10 | BRO WHAT            # ...or from 8s to 10s
     6.2 | sfx:vine-boom.mp3    # a ducked hit under the gameplay, faded in and out
-    8-10 | reaction:son.gif    # animated corner sticker; the gameplay stays visible
+    8-10 | reaction:son.gif    # full-screen reaction, whole picture on black
     cc: ultra          # optional: bakes a color-correction preset (natural | punchy | warm | crisp | ultra) into the render
 
 The default caption is white text with a black stroke over the full gameplay frame. White and badge
@@ -705,21 +705,20 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         last = f"edit{i}"
         next_in += 1
     for i, (a, b, path) in enumerate(meme.get("reactions", []), 1):
-        # A playing sticker in the corner. The payoff stays on screen; zoompan on a frozen
-        # first frame is what made these look like they stuttered.
         length = b - a
         fade = min(0.15, length / 3)
-        box = round(W * 0.38 / 2) * 2
         # Stills loop as image2 frames: ffmpeg 9 never ends `-stream_loop -1 -t` on a full-size JPEG.
         still = path.suffix.lower() in (".jpg", ".jpeg")
         inputs += [*(["-loop", "1"] if still else ["-stream_loop", "-1"]), "-t", f"{length:.3f}", "-i", str(path)]
         graph.append(
-            f"[{next_in}:v]fps={v['fps']},scale={box}:-2:flags=lanczos,format=yuva420p,"
+            # Fit the whole picture on screen, letterboxed on black, instead of cropping it to fill.
+            f"[{next_in}:v]fps={v['fps']},scale={W}:{H}:force_original_aspect_ratio=decrease:flags=lanczos,"
+            f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuva420p,"
             f"fade=t=in:d={fade:.3f}:alpha=1,fade=t=out:st={max(0, length - fade):.3f}:d={fade:.3f}:alpha=1,"
             f"setpts=PTS+{a:.6f}/TB[reaction{i}]"
         )
         graph.append(
-            f"[{last}][reaction{i}]overlay=x=W-w-64:y=H-h-96:enable='gte(t,{a:.3f})*lt(t,{b:.3f})'[rv{i}]"
+            f"[{last}][reaction{i}]overlay=0:0:enable='gte(t,{a:.3f})*lt(t,{b:.3f})'[rv{i}]"
         )
         last = f"rv{i}"
         next_in += 1
