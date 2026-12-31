@@ -749,11 +749,16 @@ func TestMemeDeleteLogsSkipForRanker(t *testing.T) {
 	os.MkdirAll(filepath.Join(root, memesDir), 0o755)
 	os.WriteFile(filepath.Join(root, memesDir, "meh.md"), []byte("clip: content/gta/recordings/x.mp4\nstart: 1:00\nend: 1:12.5\ncaption: me when\n---\n"), 0o644)
 	os.WriteFile(filepath.Join(root, memesDir, "comp.md"), []byte("clip: work/compile/a.mp4\nstart: 0\nend: 8\n---\n"), 0o644)
+	os.WriteFile(filepath.Join(root, memesDir, "undone.md"), []byte("clip: content/gta/recordings/x.mp4\nstart: 30\nend: 38\n---\n"), 0o644)
 	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
 	for _, id := range []string{"meh", "comp"} {
 		if _, err := s.act(action{Do: "meme-delete", Key: id}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// Undo right after "Add to Edit" takes the draft back; it isn't an opinion about the moment.
+	if _, err := s.act(action{Do: "meme-delete", Key: "undone", Text: "undo"}); err != nil {
+		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(root, rankEventsFile))
 	if err != nil {
@@ -762,7 +767,7 @@ func TestMemeDeleteLogsSkipForRanker(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
 	var ev RankEvent
 	if len(lines) != 1 || json.Unmarshal([]byte(lines[0]), &ev) != nil {
-		t.Fatalf("want one event (compiled clips don't count), got %q", b)
+		t.Fatalf("want one event (compiled and undone clips don't count), got %q", b)
 	}
 	if ev.Event != "meme-delete" || ev.Video != "content/gta/recordings/x.mp4" || ev.T != 60 || ev.End == nil || *ev.End != 72.5 || ev.Label != 0 || ev.Note != "me when" {
 		t.Fatalf("event = %+v", ev)

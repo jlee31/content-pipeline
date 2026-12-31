@@ -53,13 +53,14 @@ type server struct {
 	actions sync.RWMutex // keep the idle check and shutdown atomic with admitting /api/act
 	stop    chan struct{}
 
-	root  string
-	mu    sync.Mutex
-	jobs  []*Job
-	next  int
-	slots chan struct{} // at most 3 agent drafts at once
-	durs  map[string]float64
-	token string // only the Mac app has it (appOnly)
+	root   string
+	mu     sync.Mutex
+	jobs   []*Job
+	next   int
+	slots  chan struct{} // at most 3 agent drafts at once
+	thumbs chan struct{} // at most 2 frame grabs at once (thumb.go)
+	durs   map[string]float64
+	token  string // only the Mac app has it (appOnly)
 
 	projectMu    sync.Mutex // serialize project moves, metadata edits and draft ID allocation
 	statsMu      sync.Mutex
@@ -422,7 +423,7 @@ func (s *server) board() map[string]any {
 	}
 	return map[string]any{"root": s.root, "pid": os.Getpid(), "version": version, "stories": stories, "leets": leets, "jobs": jobs,
 		"memes": memes, "footage": footage, "projects": scanProjects(s.root, memes, footage), "trending": scanTrending(s.root), "reactions": scanReactions(s.root), "music": scanMusic(s.root), "llm": s.llmSwitch(),
-		"tracking": tracking, "now": time.Now()}
+		"publish": publishModes(s.root), "tracking": tracking, "now": time.Now()}
 }
 
 type action struct {
@@ -1409,7 +1410,7 @@ func (s *server) act(a action) (string, error) {
 		if s.keyBusy(meme.ID) {
 			return "", fmt.Errorf("%s is still running", meme.ID)
 		}
-		if ev, ok := memeDeleteEvent(*meme); ok {
+		if ev, ok := memeDeleteEvent(*meme); ok && a.Text != "undo" { // undoing "Add to Edit" says nothing about the moment
 			appendRankEvent(s.root, ev) // best effort: a failed log line must not block the delete
 		}
 		for _, p := range []string{
@@ -1643,20 +1644,25 @@ func (s *server) handler() http.Handler {
 	// project files the board shows: thumbnails, videos (range requests work, so <video> can seek)
 	mux.HandleFunc("/file/", func(w http.ResponseWriter, r *http.Request) {
 		rel := strings.TrimPrefix(r.URL.Path, "/file/")
-		ok := projectMedia(rel) || strings.HasPrefix(rel, reviewDir+"/") || strings.HasPrefix(rel, "work/scan/") || strings.HasPrefix(rel, cutsDir+"/") ||
-			strings.HasPrefix(rel, "work/cc-preview/") || strings.HasPrefix(rel, "work/meme-preview/") ||
-			((strings.HasPrefix(rel, recordingsDir+"/") || strings.HasPrefix(rel, legacyVideos+"/")) && videoExtRe.MatchString(rel)) || // the clips player
-			((strings.HasPrefix(rel, soundsDir+"/") || strings.HasPrefix(rel, trendingDir+"/") || strings.HasPrefix(rel, musicDir+"/")) && soundExtRe.MatchString(rel)) ||
-			(strings.HasPrefix(rel, reactionDir+"/") && reactionExtRe.MatchString(rel)) ||
-			(strings.HasPrefix(rel, leetDir+"/") && strings.Contains(rel, "/output/"))
 		p := s.safe(rel)
-		if !ok || p == "" {
+		if !boardFile(rel) || p == "" {
 			http.NotFound(w, r)
 			return
 		}
 		http.ServeFile(w, r, p)
 	})
+	mux.HandleFunc("/thumb/", s.serveThumb)
 	return localOnly(s.appOnly(mux))
+}
+
+// boardFile is the allowlist of project files the board may show.
+func boardFile(rel string) bool {
+	return projectMedia(rel) || strings.HasPrefix(rel, reviewDir+"/") || strings.HasPrefix(rel, "work/scan/") || strings.HasPrefix(rel, cutsDir+"/") ||
+		strings.HasPrefix(rel, "work/cc-preview/") || strings.HasPrefix(rel, "work/meme-preview/") ||
+		((strings.HasPrefix(rel, recordingsDir+"/") || strings.HasPrefix(rel, legacyVideos+"/")) && videoExtRe.MatchString(rel)) || // the clips player
+		((strings.HasPrefix(rel, soundsDir+"/") || strings.HasPrefix(rel, trendingDir+"/") || strings.HasPrefix(rel, musicDir+"/")) && soundExtRe.MatchString(rel)) ||
+		(strings.HasPrefix(rel, reactionDir+"/") && reactionExtRe.MatchString(rel)) ||
+		(strings.HasPrefix(rel, leetDir+"/") && strings.Contains(rel, "/output/"))
 }
 
 func serve(root, addr string) error {
@@ -1665,7 +1671,7 @@ func serve(root, addr string) error {
 	if err != nil {
 		return fmt.Errorf("app token: %w", err)
 	}
-	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: tok, stop: make(chan struct{})}
+	s := &server{root: root, slots: make(chan struct{}, 3), thumbs: make(chan struct{}, 2), durs: map[string]float64{}, token: tok, stop: make(chan struct{})}
 	fmt.Printf("storydesk server for %s on %s (Storydesk.app only)\n", root, addr)
 	srv := &http.Server{Addr: addr, Handler: s.handler()}
 	done := make(chan error, 1)
