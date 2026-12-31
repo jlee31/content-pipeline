@@ -382,14 +382,15 @@ ON.addMoment = async () => {
 // The open player owns its recording's marks; saving is a moment behind the typing.
 const marks = {}; // recording -> marks being edited
 const flagsOf = (f) => (marks[f.file] ||= f.flags.map((x) => ({ ...x })));
-const flagTimers = {};
+const flagTimers = {}, flagTurn = {}; // flagTurn: how many saves this recording has asked for
 let flagSave = Promise.resolve();
 function saveFlags(f) {
   clearTimeout(flagTimers[f.file]);
   delete flagTimers[f.file];
+  const turn = (flagTurn[f.file] = (flagTurn[f.file] || 0) + 1);
   const text = JSON.stringify(flagsOf(f).map((x) => ({ t: +x.t.toFixed(2), end: x.end == null ? null : +x.end.toFixed(2), note: x.note || "", preset: x.preset || "", size: +x.size || 0 })));
   return (flagSave = flagSave.then(() => post({ do: "flags", key: f.file, text })).then(poll).then(() => {
-    if (!flagTimers[f.file]) delete marks[f.file]; // the board has them now
+    if (!flagTimers[f.file] && turn === flagTurn[f.file]) delete marks[f.file]; // the board has the newest ones now
   }).catch((e) => toast(`Your marks were not saved. ${sentence(e.message)}`, { bad: true })));
 }
 const saveFlagsSoon = (f) => {
