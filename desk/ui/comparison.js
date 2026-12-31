@@ -37,7 +37,7 @@ function initComparison() {
   function resetView() {
     generation++;
     clearInterval(timer);
-    releasePreviewMedia(body);
+    releaseMedia(body);
     if (mediaURL) URL.revokeObjectURL(mediaURL);
     mediaURL = null;
     error.textContent = "";
@@ -306,7 +306,7 @@ function initComparison() {
   }
   document.addEventListener("click", event => {
     if (!event.target.closest("[data-blind-open]")) return;
-    pausePreviews();
+    pauseMedia();
     dialog.showModal();
     guarded(async () => { db ||= await database(); await home(); });
   });
