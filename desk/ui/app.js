@@ -1341,7 +1341,7 @@ function renderOverlayLive() {
     const m = S.data.memes.find((x) => x.id === key);
     if (!m) return;
     status = m.status;
-    const noSource = S.data.projects?.some((p) => p.missing && p.video === m.clip);
+    const noSource = m.missing_recording;
     const revise = $("[data-revise-meme]");
     if (revise) revise.disabled = live;
     actions = [
