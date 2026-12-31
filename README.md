@@ -160,7 +160,10 @@ The installer stages both builds before replacing `~/Applications/Storydesk.app`
 (`~/go/bin/storydesk` by default). Both use `git describe --always --dirty`, including the `-dirty` suffix
 for uncommitted changes to tracked files. Compare `storydesk --version` with `make version` and hover over
 STORYDESK in the header to see the running server's build. The app restarts an idle server on its next poll
-or launch. A busy server stays up. Once its jobs finish, run `scripts/restart-idle-server.sh`.
+or launch. A busy server stays up. After an upgrade, quit and reopen the installed app.
+On launch and Command-R, the new app checks for an older server from this checkout
+and requests an idle restart. If a job is running, wait for it to finish before reloading.
+You can also run `scripts/restart-idle-server.sh`.
 A server from before this update lacks the idle shutdown endpoint. For that first upgrade, quit the app
 after the queue drains, stop the old Storydesk server in Activity Monitor, then reopen the app.
 
@@ -221,6 +224,13 @@ once every `publish.intended` platform is recorded. A hand post is logged with
 `posted <id>` without those flags marks details missing and keeps the review files. `posted-check` reports store mismatches.
 No platform flag posts to all three; `--yt` / `--tt` / `--ig` pick a subset; `--at 2026-11-20T18:00:00Z` schedules the
 YouTube publish time. Settings in `config.yaml` → `publish:`.
+
+## Shorts Studio
+
+Open a project in **Clips** and choose **Shorts Studio** to select speech,
+combine cuts, follow the action, add subtitles and effects, and preview the
+whole sequence. See the [Studio guide](docs/guides/OPENSHORTS.md) for editing,
+local transcription, optional AI actions, offline tests and OpenShorts credits.
 
 ## Comparing gameplay clips with OpusClip
 

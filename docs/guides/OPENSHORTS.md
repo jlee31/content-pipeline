@@ -1,4 +1,85 @@
-# Create Storydesk drafts from speech or scan results
+# Shorts Studio in Storydesk
+
+Open **Clips**, choose a project with a recording, then click **Shorts Studio**
+beside **Render This Project**. You can also enter from the recording player.
+
+1. Set **In** and **Out** and click **Apply**. Use seconds or a time such
+   as `0:51` to `3:21` for a 2 minute 30 second cut. Use **I** and **O** to
+   mark the playhead outside text fields. **Play cut** plays the current
+   source range. **Fast preview** shows the entire edited sequence.
+2. Under **Transcript**, select an audio track. Track 1 is game or mixed
+   audio. Track 2 mixes the isolated OBS mic with the game and uses the mic
+   for transcription. **Transcribe locally** runs English speech recognition
+   on the Mac. The first run may download the model. Check recognition
+   against playback, especially with music and gunfire.
+3. Find a phrase, or click a word and Shift-click the last word. Click a
+   timestamp to select a line. **Use range** replaces the current cut.
+   **Append** adds it to the end. Select one word to listen and change
+   its time or text. Clear the text to omit the word. **Correct word**
+   applies the change to this edit. **Snap to words** adjusts the cut
+   boundaries only when requested.
+4. **Clip picks** combines existing scan moments, dialogue and scene changes.
+   Initial scores are local priorities. **Detect scenes** scans locally.
+   Fast camera movement can look like a cut. **AI rank** rates candidates
+   and explains the ratings. **Suggest 5 hooks** uses selected ranges.
+   Those two optional actions send transcript and scan text to the displayed
+   provider and can use account credits. They send no video frames.
+5. Arrange up to 12 cuts totaling 180 seconds, each at least half a second.
+   **Replay** duplicates the current cut. **Undo** restores previous cut
+   lists. Under **Style & FX**, use a centered or offset crop, follow motion,
+   or preserve the full width over a blurred background. Follow action
+   estimates movement and can follow the wrong subject. Choose a grade,
+   subtitle style and hook. Timed effects stay at their positions in the
+   finished sequence when cuts move. Automatic punch-ins use audio peaks.
+6. **Save to Clip to Edit** creates a new draft. Use **Open saved draft**
+   for the standard editor. That player shows source footage. Choose
+   **Reopen in Shorts Studio** to preview styles or change the cuts.
+   Studio loads the original edit and suggests a new version name. Later
+   changes to the text draft stay in the first file. Drafts with no hook
+   or timed text may stay in Clip to Edit during batch rendering.
+
+Keep the project's `cuts/` and `scan/` folders with the recording. A draft
+uses the original recording for one cut or a joined MP4 for multiple cuts.
+Studio saves the edit description beside the media and writes SRT when the
+selection contains speech. New transcriptions preserve previous versions so
+corrected edits can reopen. Fast previews in `work/meme-preview/` use software
+encoding at up to 540 pixels wide. Final renders use the configured encoder
+and retry with x264 if VideoToolbox cannot open. Nothing publishes from Studio.
+
+## Source and credit
+
+Storydesk adapts the MIT-licensed core of
+[OpenShorts](https://github.com/mutonby/openshorts), copyright 2024 OpenShorts.
+The [license](../../THIRD_PARTY/OpenShorts/LICENSE) and
+[notice](../../THIRD_PARTY/OpenShorts/NOTICE) are included. The separately
+licensed `cloud/` directory is excluded.
+
+| OpenShorts source | Use in Storydesk |
+| --- | --- |
+| [clip_selection.py](https://github.com/mutonby/openshorts/blob/main/clip_selection.py) | Transcript windows, word snapping, duplicate removal and batching |
+| [recut.py](https://github.com/mutonby/openshorts/blob/main/recut.py) | Cut list validation and retiming words on the edited sequence |
+| [edit_builder.py](https://github.com/mutonby/openshorts/blob/main/edit_builder.py) | Seven timed effects and limits on overlapping zooms |
+| [scene_detection.py](https://github.com/mutonby/openshorts/blob/main/scene_detection.py), [reframe_v2.py](https://github.com/mutonby/openshorts/blob/main/reframe_v2.py), [punch_in.py](https://github.com/mutonby/openshorts/blob/main/punch_in.py) | Merge short shots, send crop changes and find audio peaks |
+
+Storydesk provides the project storage, editor, local motion analysis,
+multi-track FFmpeg joins, speech rendering and provider integration.
+
+## Test the board locally
+
+`make check` runs Python and Go integration tests. Node runs the timeline tests.
+Install jsdom 26 to also run the DOM tests and the embedded board workflow.
+The latter serves real Go routes to the scripts, runs Python and FFmpeg on
+synthetic media, then saves and reopens an isolated draft. The DOM tests stub
+video playback. Verify WebKit playback separately in the Mac app.
+
+```sh
+deps=$(mktemp -d)
+npm install --prefix "$deps" --ignore-scripts jsdom@26.1.0
+NODE_PATH="$deps/node_modules" make check
+(cd desk && NODE_PATH="$deps/node_modules" go test -race -count=1 ./...)
+```
+
+## Create drafts from the command line
 
 Run from the repository root. Use a project slug from
 `.venv/bin/python -m storypipe project list`.
