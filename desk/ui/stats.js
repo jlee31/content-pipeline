@@ -1,29 +1,26 @@
+// Stats: how posted videos are doing. ST.report also feeds the views on every Posted step.
 "use strict";
 
 const ST = { report: null, error: "", loading: false, sort: "views", reverse: true, curve: null, group: "kind", metric: "views" };
 const ST_FIELDS = [
   ["name", "Video"], ["platform", "Platform"], ["privacy", "Visibility"], ["age_hours", "Age"],
-  ["views", "Views"], ["views_24h", "24h"], ["views_72h", "72h"], ["views_7d", "7d"],
+  ["views", "Views"], ["views_24h", "First day"], ["views_72h", "3 days"], ["views_7d", "7 days"],
   ["likes", "Likes"], ["comments", "Comments"], ["shares", "Shares"], ["source", "Source"],
 ];
-const ST_GROUPS = { kind: "Format", voice: "Voice", speed: "Speed", words: "Word count", duration_s: "Length", score_band: "Rubric score" };
-const ST_METRICS = { views: "Views", engaged_views: "Engaged views", avg_view_pct: "Average viewed", kept_3s: "3s watch ratio" };
+const ST_GROUPS = { kind: "Format", voice: "Voice", speed: "Speed", words: "Word count", duration_s: "Length", score_band: "AI score" };
+const ST_METRICS = { views: "Views", engaged_views: "Engaged views", avg_view_pct: "Average viewed", kept_3s: "Watched past 3 seconds" };
 
 async function loadStats() {
   if (ST.loading) return;
   ST.loading = true;
   ST.error = "";
   try {
-    const response = await fetch("/api/act", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ do: "stats" }) });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || response.statusText);
-    ST.report = JSON.parse(data.message);
+    ST.report = JSON.parse(await post({ do: "stats" }));
   } catch (error) {
-    ST.error = error.message;
+    ST.error = sentence(error.message);
   } finally {
     ST.loading = false;
-    if (S.tab === "stats") render();
+    render();
   }
 }
 
@@ -32,11 +29,11 @@ function statsName(row) {
 }
 
 function statsNumber(key, value) {
-  if (value == null || value === "") return "—";
+  if (value == null || value === "") return "";
   if (key === "avg_view_pct") return value.toFixed(1) + "%";
   if (key === "kept_3s") return (100 * value).toFixed(1) + "%";
   if (key === "age_days") return value + "d";
-  if (key === "age_hours") return value.toFixed(1) + "h";
+  if (key === "age_hours") return value < 48 ? count(Math.round(value), "hour") : count(Math.round(value / 24), "day");
   if (key === "duration_s" || key === "avg_view_seconds") return value.toFixed(1) + "s";
   if (typeof value === "number") return Math.round(value).toLocaleString();
   return String(value);
@@ -65,39 +62,29 @@ function statsBars(title, items, empty) {
 }
 
 function dueTable(due) {
-  if (!due?.length) return `<p class="stats-due-empty">No 24h, 72h or 7d snapshots are due.</p>`;
-  return `<div class="stats-table stats-due"><table><thead><tr>
-    <th>Due snapshots</th><th>Platform</th><th>Age</th><th>Bucket</th><th>State</th>
-  </tr></thead><tbody>${due.map((row) => `<tr class="${row.overdue ? "stats-overdue" : ""}">
-    <th scope="row">${esc(row.item_id)}</th><td>${esc(row.platform)}</td>
-    <td>${statsNumber("age_hours", row.age_hours)}</td><td>${esc(row.snapshot)}</td>
-    <td>${row.overdue ? "overdue" : "due"}</td></tr>`).join("")}</tbody></table></div>`;
+  if (!due?.length) return `<p class="sub">Every video's first day, 3 day and 7 day views are saved.</p>`;
+  return `<div class="stats-table"><table><thead><tr><th>Video</th><th>On</th><th>Posted</th><th>Views to save</th><th></th></tr></thead>
+    <tbody>${due.map((row) => `<tr${row.overdue ? ' class="warn"' : ""}><th scope="row">${esc(row.item_id)}</th><td>${esc(PLATFORMS[row.platform]?.name || row.platform)}</td>
+    <td>${statsNumber("age_hours", row.age_hours)} ago</td><td>${esc({ "24h": "First day", "72h": "3 days", "7d": "7 days" }[row.snapshot] || row.snapshot)}</td>
+    <td>${row.overdue ? "Late" : "Now"}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
+const STATS_NUMBERS = [["views", "Views"], ["likes", "Likes"], ["comments", "Comments"], ["shares", "Shares"], ["saves", "Saves"], ["reach", "Reach"], ["avg_view_seconds", "Average seconds watched"]];
 function statsEntryForm() {
   return `<form class="stats-entry" id="stats-entry">
-    <h3>Log Instagram or TikTok numbers</h3>
-    <p>Use this when the insights API is unavailable. Age is measured from public time, not upload time.</p>
-    <label>Item <input name="item_id" required></label>
-    <label>Platform
-      <select name="platform"><option>instagram</option><option>tiktok</option><option>youtube</option></select></label>
-    <label>Public at <input name="public_at" placeholder="2026-12-20T18:00:00Z"></label>
-    <label>Views <input name="views" type="number" min="0"></label>
-    <label>Likes <input name="likes" type="number" min="0"></label>
-    <label>Comments <input name="comments" type="number" min="0"></label>
-    <label>Shares <input name="shares" type="number" min="0"></label>
-    <label>Saves <input name="saves" type="number" min="0"></label>
-    <label>Reach <input name="reach" type="number" min="0"></label>
-    <label>Avg watch s <input name="avg_view_seconds" type="number" min="0" step="0.1"></label>
-    <button class="btn primary" type="submit">SAVE STATS</button>
-    <label class="stats-csv">CSV import
-      <textarea name="csv" rows="3" placeholder="item_id,platform,views,likes,comments,shares,saves,reach,public_at"></textarea></label>
-    <button class="btn" type="button" id="stats-import">IMPORT CSV</button>
+    <p class="sub">For videos Storydesk can't read by itself. Copy the numbers from the TikTok or Instagram app.</p>
+    <label class="field">Video name<input name="item_id" required autocomplete="off"></label>
+    <label class="field">Where<select name="platform"><option value="instagram">Instagram</option><option value="tiktok">TikTok</option><option value="youtube">YouTube</option></select></label>
+    <label class="field">When it went public<input name="public_at" type="datetime-local"></label>
+    ${STATS_NUMBERS.map(([key, label]) => `<label class="field">${label}<input name="${key}" type="number" min="0"${key === "avg_view_seconds" ? ' step="0.1"' : ""}></label>`).join("")}
+    <button class="btn primary" type="submit">Save numbers</button>
+    <label class="field full">Or paste a table (CSV)<textarea name="csv" rows="3" placeholder="item_id,platform,views,likes,comments,shares,saves,reach,public_at"></textarea></label>
+    ${btn("Import the table", "statsImport")}
   </form>`;
 }
 
-function renderStats(board) {
-  const data = ST.report;
+SCREENS.stats = () => {
+  const data = ST.report, pulling = S.data.jobs.find((j) => j.running && j.kind === "stats-pull");
   const rows = (data?.rows || []).filter((r) => matches(statsName(r), r.account, r.item_id, r.kind, r.platform));
   const sortValue = (r) => ST.sort === "name" ? statsName(r) : r[ST.sort];
   rows.sort((a, b) => {
@@ -106,99 +93,58 @@ function renderStats(board) {
     return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * (ST.reverse ? -1 : 1);
   });
   const groupBars = (data?.groups?.[ST.group] || []).filter((g) => Number.isFinite(g[ST.metric]))
-    .map((g) => ({ name: g.label, value: g[ST.metric], detail: `n = ${g.n}` }));
+    .map((g) => ({ name: g.label, value: g[ST.metric], detail: count(g.n, "video") }));
   const videoBars = rows.filter((r) => r.privacy === "public" && Number.isFinite(r[ST.metric]))
     .sort((a, b) => b[ST.metric] - a[ST.metric]).slice(0, 5)
-    .map((r) => ({ name: `${statsName(r)} · ${r.platform}`, value: r[ST.metric] }));
+    .map((r) => ({ name: statsName(r), detail: PLATFORMS[r.platform]?.name || r.platform, value: r[ST.metric] }));
   const table = rows.map((r) => {
     const retention = r.retention?.length > 0;
     const name = esc(statsName(r));
     const curveKey = `${r.item_id}:${r.platform}`;
-    return `<tr class="${r.privacy && r.privacy !== "public" ? "stats-muted" : ""}">
-      <th scope="row">${retention ? `<button class="stats-video" data-stats-curve="${esc(curveKey)}" aria-expanded="${ST.curve === curveKey}">${name}</button>` : name}
-        <small>${esc(r.account || r.platform)}${r.content_type === "SHORTS" ? " · Shorts" : ""}</small></th>
-      <td>${esc(r.platform || "—")}</td><td>${esc(r.privacy || "Not pulled")}</td>
+    return `<tr data-k="${esc(curveKey)}"${r.privacy && r.privacy !== "public" ? ' class="stats-muted"' : ""}>
+      <th scope="row">${retention ? `<button class="stats-video" data-a="statsCurve" data-v="${esc(curveKey)}" aria-expanded="${ST.curve === curveKey}">${name}</button>` : name}</th>
+      <td>${esc(PLATFORMS[r.platform]?.name || r.platform || "")}</td><td>${esc(sentence(r.privacy || "") || "Not known")}</td>
       ${ST_FIELDS.slice(3).map(([key]) => `<td>${statsNumber(key, r[key])}</td>`).join("")}</tr>
-      ${retention && ST.curve === curveKey ? `<tr><td class="stats-curve" colspan="${ST_FIELDS.length}">${retentionChart(r)}</td></tr>` : ""}`;
+      ${retention && ST.curve === curveKey ? `<tr data-k="${esc(curveKey)}-curve"><td class="stats-curve" colspan="${ST_FIELDS.length}">How many are still watching ${retentionChart(r)}</td></tr>` : ""}`;
   }).join("");
-  const html = `<section class="stats-panel" aria-label="Video statistics">
-    ${ST.error ? `<p class="stats-error" role="alert">${esc(ST.error)}</p>` : ""}
-    ${dueTable(data?.due)}
-    ${statsEntryForm()}
-    ${data?.rows.length ? `<div class="stats-toolbar"><label>Chart metric
-      <select id="stats-metric">${Object.entries(ST_METRICS).map(([key, label]) =>
-        `<option value="${key}" ${ST.metric === key ? "selected" : ""}>${label}</option>`).join("")}</select></label>
-      <label>Group by
-      <select id="stats-group">${Object.entries(ST_GROUPS).map(([key, label]) =>
-        `<option value="${key}" ${ST.group === key ? "selected" : ""}>${label}</option>`).join("")}</select></label>
-      <span>YouTube engaged views count sustained watches. Instagram and TikTok rows use API pulls when available, otherwise manual or CSV entry.</span></div>
+  const search = data?.rows.length ? `<input id="search" type="search" data-in="search" aria-label="Search videos" placeholder="Search videos" autocomplete="off" value="">` : "";
+  return title("Stats", `${search}${btn(pulling ? "Updating" : "Update now", "act", { cls: "primary", v: "stats-pull", off: !!pulling })}`) + `
+    ${ST.error ? `<p class="notice" role="alert">${esc(ST.error)}</p>` : ""}
+    ${data?.last_pulled ? `<p class="sub">Updated ${ago(data.last_pulled)}.</p>` : ""}
+    ${data?.rows.length ? `<div class="row">
+        <label class="field">Show${select("stats-metric", Object.entries(ST_METRICS), ST.metric, 'data-in="statsMetric"')}</label>
+        <label class="field">Compare by${select("stats-group", Object.entries(ST_GROUPS), ST.group, 'data-in="statsGroup"')}</label></div>
       <div class="stats-charts">
-        ${statsBars("Top public videos", videoBars, "No public videos have this metric yet.")}
-        ${statsBars("Public video averages", groupBars, "No public groups have this metric yet.")}
+        ${statsBars("Top public videos", videoBars, "No public videos have this number yet.")}
+        ${statsBars("Average for public videos", groupBars, "Nothing to compare yet.")}
       </div>
       <div class="stats-table"><table><thead><tr>${ST_FIELDS.map(([key, label]) =>
         `<th scope="col" aria-sort="${key !== ST.sort ? "none" : ST.reverse ? "descending" : "ascending"}">
-          <button data-stats-sort="${key}">${label}${key === ST.sort ? ST.reverse ? " ↓" : " ↑" : ""}</button></th>`).join("")}
-      </tr></thead><tbody>${table || `<tr><td colspan="${ST_FIELDS.length}">No matching videos.</td></tr>`}</tbody></table></div>
+          <button data-a="statsSort" data-v="${key}">${label}${key === ST.sort ? ST.reverse ? " ↓" : " ↑" : ""}</button></th>`).join("")}
+      </tr></thead><tbody>${table || `<tr><td colspan="${ST_FIELDS.length}">No video matches that.</td></tr>`}</tbody></table></div>
       ${rows.some((r) => r.platform === "youtube" && r.privacy === "public" && r.analytics_status === "unavailable") ?
-        "<p>To enable watch metrics, sign in again from YouTube Accounts.</p>" : ""}` :
-      `<div class="empty">${ST.loading ? "Loading stats…" : data ? "No linked posts yet." : "Stats unavailable."}</div>`}
-  </section>`;
-  if (board._html !== html) board.innerHTML = board._html = html;
-}
-
-function statsFormNumber(form, name) {
-  const value = form.elements[name].value;
-  return value === "" ? null : Number(value);
-}
-
-async function statsAct(body) {
-  const response = await fetch("/api/act", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body) });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || response.statusText);
-  return data.message;
-}
-
-document.addEventListener("change", (event) => {
-  if (event.target.id === "stats-group") ST.group = event.target.value;
-  else if (event.target.id === "stats-metric") ST.metric = event.target.value;
-  else return;
-  renderBoard();
-});
+        `<div class="row"><p class="sub">YouTube isn't sharing watch time. Signing in again turns it on.</p>${go("settings", "Open Settings")}</div>` : ""}` :
+      ST.loading || !data && !ST.error ? '<p class="sub">Getting your numbers</p>' : empty("No numbers yet", "Post a video and its views show up here.")}
+    <details class="fold"><summary>Add numbers by hand</summary>${statsEntryForm()}</details>
+    <details class="fold"><summary>Views still to save${data?.due?.length ? ` (${data.due.length})` : ""}</summary>${dueTable(data?.due)}</details>`;
+};
+IN.statsMetric = (t) => (ST.metric = t.value);
+IN.statsGroup = (t) => (ST.group = t.value);
+ON.statsSort = (t) => {
+  ST.reverse = ST.sort === t.dataset.v ? !ST.reverse : t.dataset.v !== "name";
+  ST.sort = t.dataset.v;
+};
+ON.statsCurve = (t) => (ST.curve = ST.curve === t.dataset.v ? null : t.dataset.v);
 
 document.addEventListener("submit", async (event) => {
   if (event.target.id !== "stats-entry") return;
   event.preventDefault();
-  const form = event.target;
-  try {
-    await statsAct({ do: "stats-enter", text: JSON.stringify({
-      item_id: form.elements.item_id.value.trim(),
-      platform: form.elements.platform.value,
-      public_at: form.elements.public_at.value.trim(),
-      views: statsFormNumber(form, "views"),
-      likes: statsFormNumber(form, "likes"),
-      comments: statsFormNumber(form, "comments"),
-      shares: statsFormNumber(form, "shares"),
-      saves: statsFormNumber(form, "saves"),
-      reach: statsFormNumber(form, "reach"),
-      avg_view_seconds: statsFormNumber(form, "avg_view_seconds"),
-    }) });
-    await loadStats();
-  } catch (error) {
-    ST.error = error.message;
-    renderBoard();
-  }
+  const form = event.target, field = (name) => form.elements[name].value;
+  const numbers = Object.fromEntries(STATS_NUMBERS.map(([key]) => [key, field(key) === "" ? null : Number(field(key))]));
+  const at = field("public_at");
+  if (await act({ do: "stats-enter", text: JSON.stringify({ item_id: field("item_id").trim(), platform: field("platform"),
+    public_at: at ? new Date(at).toISOString() : "", ...numbers }) }, "Saved the numbers")) loadStats();
 });
-
-document.addEventListener("click", async (event) => {
-  if (event.target.id !== "stats-import") return;
-  const csv = document.querySelector("#stats-entry textarea[name=csv]")?.value || "";
-  try {
-    await statsAct({ do: "stats-import", text: csv });
-    await loadStats();
-  } catch (error) {
-    ST.error = error.message;
-    renderBoard();
-  }
-});
+ON.statsImport = async () => {
+  if (await act({ do: "stats-import", text: $("#stats-entry textarea").value }, "Imported the table")) loadStats();
+};
