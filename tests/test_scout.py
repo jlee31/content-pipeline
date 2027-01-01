@@ -80,6 +80,7 @@ def test_finish_retries_and_renders(ctx, monkeypatch, invalid, success):
     monkeypatch.setattr(scout.scan, "contact_sheet", lambda *a, **kw: None)
     monkeypatch.setattr(scout.meme, "run", lambda *a: 20)
     monkeypatch.setattr(scout, "captions", lambda *a, **kw: ["me when", "when i"], raising=False)
+    monkeypatch.setattr(scout, "youtube_titles", lambda c, events, lines, use: [None] * len(lines))
     results = scout.finish(cfg, video, KEEPER)
     assert [len(images) for images in calls] == [1,2] + [2]*bool(invalid)
     assert [kind for kind,_ in results] == (["RESULT"]*2 if success else ["SKIPPED"])
@@ -141,7 +142,7 @@ def test_captions_copied_from_the_guide_are_rejected(ctx, monkeypatch):
                     {"best": 0, "runner_up": None, "why": "ok"}])
     monkeypatch.setattr(scout.llm, "ask", lambda c, t, prompt, *a: prompts.append(prompt) or json.dumps(next(replies)))
     assert scout.captions(cfg, KEEPER, "car flips") == ["one"]
-    assert "is an example from CAPTIONS.md" in prompts[1]
+    assert "is an example from the guides" in prompts[1]
 
 
 def test_failed_render_can_retry_without_overwriting_review(ctx, monkeypatch):
@@ -200,16 +201,17 @@ def test_two_images_then_caption_judge_share_one_retry(ctx, monkeypatch):
     monkeypatch.setattr(scout, "sounds", lambda: ["vine-boom.mp3"])
     choices = ["me when i park","just five more minutes","when rent is due","me after work","my first day"]
     answers = iter([json.dumps(LOCATED), "garbage", "```json\n" + json.dumps(opts) + "\n```",
-                    json.dumps(choices), '{"best":0,"runner_up":null,"why":"fits"}'])
+                    json.dumps(choices), '{"best":0,"runner_up":null,"why":"fits"}',
+                    json.dumps([dict(title="Never park here in GTA 6 ⚠️", pattern="curiosity-warning")])])
     sizes = []
     def ask(cfg, task, prompt, images, use):
         sizes.append(len(images))
         return next(answers)
     monkeypatch.setattr(scout.llm, "ask", ask)
     rows = scout.finish(cfg, video, KEEPER)
-    assert sizes == [1,2,2,0,0] and rows[0][0] == "RESULT"
+    assert sizes == [1,2,2,0,0,0] and rows[0][0] == "RESULT"
     draft, = cfg["memes_dir"].glob("*.md")
-    assert all(line in draft.read_text() for line in ("speed: 0.5","1.5 | WAIT FOR IT","6.0 | sfx:vine-boom.mp3"))
+    assert all(line in draft.read_text() for line in ("youtube_title: Never park here in GTA 6 ⚠️","title_pattern: curiosity-warning","speed: 0.5","1.5 | WAIT FOR IT","6.0 | sfx:vine-boom.mp3"))
 
 
 def test_first_second_motion_threshold(ctx):
@@ -287,7 +289,8 @@ def test_two_keepers_share_caption_examples_and_sounds(ctx,monkeypatch):
     replies = []
     for t in (0,30):
         replies.extend([dict(LOCATED,payoff=t+14),dict(CUT,start=t,end=t+20,sfx=dict(at=1,file="boom.wav")),
-                        ["one","two","three","four","five"],dict(best=0)])
+                        ["one","two","three","four","five"],dict(best=0),
+                        [dict(title=f"Jason finds trouble {t} in GTA 6 😭",pattern="character-moment")]])
     answers = iter(replies)
     monkeypatch.setattr(scout.llm,"ask",lambda *a: json.dumps(next(answers)))
     assert [k for k,_ in scout.run(cfg,video)] == ["RESULT","RESULT"]

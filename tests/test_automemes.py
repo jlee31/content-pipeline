@@ -183,7 +183,8 @@ def test_finish_memes_saves_a_tightened_draft_and_retries_a_bad_one(tmp_path, mo
         {"peak": 80, "start": 70, "end": 100, "clip_score": 22, "clip_reason": "Menu.", "editing": "Skip the menu."},
     ]}))
     finished = (
-        "clip: rec.mov\nstart: 16\nend: 28\nscore: 40\ncaption: bro the truck had the right of way\n---\n"
+        "clip: rec.mov\nstart: 16\nend: 28\nscore: 40\ncaption: bro the truck had the right of way\n"
+        "youtube_title: Never cut off a truck in GTA 6 😳\ntitle_pattern: curiosity-warning\n---\n"
         "6 | sfx:vine-boom.mp3\n5 | reaction:this-is-fine.gif\n"
     )
     calls = {"n": 0}
@@ -191,6 +192,7 @@ def test_finish_memes_saves_a_tightened_draft_and_retries_a_bad_one(tmp_path, mo
     def fake_run(cfg, task, prompt, *args, **kw):
         calls["n"] += 1
         assert kw.get("read_only") is True
+        assert "## curiosity-warning" in prompt and "## character-moment" in prompt and "## event-hook" in prompt
         assert "vine-boom.mp3" in prompt and "this-is-fine.gif" in prompt
         if calls["n"] == 1:
             assert "Bike hits a truck" in prompt and "Menu." in prompt
@@ -210,6 +212,7 @@ def test_finish_memes_saves_a_tightened_draft_and_retries_a_bad_one(tmp_path, mo
     assert summary == ["  ok   rec-10", "  SKIP rec-80"]
     assert "caption: bro the truck had the right of way" in good.read_text()
     assert "score: 40" in good.read_text()
+    assert "youtube_title: Never cut off a truck in GTA 6 😳" in good.read_text()
     assert bad.read_text() == "clip: rec.mov\nstart: 70\nend: 100\nscore: 22\ncaption:\n---\n"
     assert calls["n"] == 2
 

@@ -1,4 +1,5 @@
 import subprocess
+import sys
 
 import pytest
 
@@ -30,6 +31,7 @@ def test_unknown_encoder_is_refused(tmp_path, draft, clip_config):
         meme.build_cmd(clip_config, draft(), tmp_path, "out")
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="h264_videotoolbox is Mac-only")
 def test_hardware_clip_renders_full_length_h264(tmp_path, draft, clip_config, render_clip):
     clip_config["memes"].update(encoder="hardware", bitrate="14M")
     assert abs(render_clip(draft("", "1 | LOOK", end=3)) - 3) < 0.1
@@ -90,6 +92,7 @@ def test_bad_input_is_never_retried(tmp_path, draft, clip_config, monkeypatch, e
     assert calls == [cmd]
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="h264_videotoolbox is Mac-only")
 def test_dialogue_preview_works_with_the_hardware_setting(tmp_path, monkeypatch, clip_config):
     clip_config["memes"].update(encoder="hardware", bitrate="14M")
     clip_config["work_dir"] = tmp_path / "work"

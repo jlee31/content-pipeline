@@ -54,13 +54,14 @@ type server struct {
 	actions sync.RWMutex // keep the idle check and shutdown atomic with admitting /api/act
 	stop    chan struct{}
 
-	root  string
-	mu    sync.Mutex
-	jobs  []*Job
-	next  int
-	slots chan struct{} // at most 3 agent drafts at once
-	durs  map[string]float64
-	token string // only the Mac app has it (appOnly)
+	root   string
+	mu     sync.Mutex
+	jobs   []*Job
+	next   int
+	slots  chan struct{} // at most 3 agent drafts at once
+	thumbs chan struct{} // at most 2 frame grabs at once (thumb.go)
+	durs   map[string]float64
+	token  string // only the Mac app has it (appOnly)
 
 	projectMu    sync.Mutex // serialize project moves, metadata edits and draft ID allocation
 	statsMu      sync.Mutex
@@ -360,9 +361,18 @@ func (s *server) board() map[string]any {
 		out := storyJSON{Key: r.Key(), Stem: r.Stem, Script: r.Script, ID: r.ID, Status: r.Status, Words: r.Words,
 			Estimate: r.Estimate, Rendered: r.Rendered, Lo: r.Lo, Hi: r.Hi, Worst: r.Worst(), Checks: r.Checks,
 			Hook: r.Hook, Body: r.Body}
-		if r.Hook == "" { // a new story: its Reddit title
+		if r.Hook == "" { // a new story: its Reddit title, then the post itself to read before a script is written
 			if b, err := os.ReadFile(filepath.Join(s.root, storiesDir, r.Stem+".md")); err == nil {
-				out.Hook = strings.TrimSpace(strings.SplitN(string(b), "\n", 2)[0])
+				title, post, _ := strings.Cut(string(b), "\n")
+				out.Hook = strings.TrimSpace(title)
+				if r.Script == "" {
+					out.Words = words(post)
+					for _, para := range strings.Split(strings.ReplaceAll(post, "\r\n", "\n"), "\n\n") {
+						if para = strings.TrimSpace(para); para != "" {
+							out.Body = append(out.Body, para)
+						}
+					}
+				}
 			}
 		}
 		if out.Checks == nil {
@@ -425,7 +435,7 @@ func (s *server) board() map[string]any {
 	}
 	return map[string]any{"root": s.root, "pid": os.Getpid(), "version": version, "stories": stories, "leets": leets, "jobs": jobs,
 		"memes": memes, "footage": footage, "projects": scanProjects(s.root, memes, footage), "trending": scanTrending(s.root), "reactions": scanReactions(s.root), "music": scanMusic(s.root), "llm": s.llmSwitch(),
-		"tracking": tracking, "now": time.Now()}
+		"publish": publishModes(s.root), "tracking": tracking, "now": time.Now()}
 }
 
 type action struct {
@@ -1302,10 +1312,11 @@ func (s *server) act(a action) (string, error) {
 		if err := needMeme(); err != nil {
 			return "", err
 		}
-		if p, err := s.boardProject(meme.Project); err == nil && meme.Clip == p.Video {
-			if err := p.needsRecording(); err != nil {
-				return "", err
+		if meme.MissingRecording {
+			if p, err := s.boardProject(meme.Project); err == nil && (meme.Parts != nil || meme.Clip == p.Video) {
+				return "", p.needsRecording()
 			}
+			return "", fmt.Errorf("recording missing: put %s in %s", filepath.Base(meme.Clip), filepath.Dir(meme.Clip))
 		}
 		s.storypipe("render "+meme.ID, meme.ID, "memes", "meme", meme.File)
 		return "rendering " + meme.ID, nil
@@ -1446,7 +1457,7 @@ func (s *server) act(a action) (string, error) {
 		if s.keyBusy(meme.ID) {
 			return "", fmt.Errorf("%s is still running", meme.ID)
 		}
-		if ev, ok := memeDeleteEvent(*meme); ok {
+		if ev, ok := memeDeleteEvent(*meme); ok && a.Text != "undo" { // undoing "Add to Edit" says nothing about the moment
 			appendRankEvent(s.root, ev) // best effort: a failed log line must not block the delete
 		}
 		for _, p := range []string{
@@ -1680,20 +1691,25 @@ func (s *server) handler() http.Handler {
 	// project files the board shows: thumbnails, videos (range requests work, so <video> can seek)
 	mux.HandleFunc("/file/", func(w http.ResponseWriter, r *http.Request) {
 		rel := strings.TrimPrefix(r.URL.Path, "/file/")
-		ok := projectMedia(rel) || strings.HasPrefix(rel, reviewDir+"/") || strings.HasPrefix(rel, "work/scan/") || strings.HasPrefix(rel, cutsDir+"/") ||
-			strings.HasPrefix(rel, "work/editor-export/") || strings.HasPrefix(rel, "work/cc-preview/") || strings.HasPrefix(rel, "work/meme-preview/") ||
-			((strings.HasPrefix(rel, recordingsDir+"/") || strings.HasPrefix(rel, legacyVideos+"/")) && videoExtRe.MatchString(rel)) || // the clips player
-			((strings.HasPrefix(rel, soundsDir+"/") || strings.HasPrefix(rel, trendingDir+"/") || strings.HasPrefix(rel, musicDir+"/")) && soundExtRe.MatchString(rel)) ||
-			(strings.HasPrefix(rel, reactionDir+"/") && reactionExtRe.MatchString(rel)) ||
-			(strings.HasPrefix(rel, leetDir+"/") && strings.Contains(rel, "/output/"))
 		p := s.safe(rel)
-		if !ok || p == "" {
+		if !boardFile(rel) || p == "" {
 			http.NotFound(w, r)
 			return
 		}
 		http.ServeFile(w, r, p)
 	})
+	mux.HandleFunc("/thumb/", s.serveThumb)
 	return localOnly(s.appOnly(mux))
+}
+
+// boardFile is the allowlist of project files the board may show.
+func boardFile(rel string) bool {
+	return projectMedia(rel) || strings.HasPrefix(rel, reviewDir+"/") || strings.HasPrefix(rel, "work/scan/") || strings.HasPrefix(rel, cutsDir+"/") ||
+		strings.HasPrefix(rel, "work/cc-preview/") || strings.HasPrefix(rel, "work/meme-preview/") ||
+		((strings.HasPrefix(rel, recordingsDir+"/") || strings.HasPrefix(rel, legacyVideos+"/")) && videoExtRe.MatchString(rel)) || // the clips player
+		((strings.HasPrefix(rel, soundsDir+"/") || strings.HasPrefix(rel, trendingDir+"/") || strings.HasPrefix(rel, musicDir+"/")) && soundExtRe.MatchString(rel)) ||
+		(strings.HasPrefix(rel, reactionDir+"/") && reactionExtRe.MatchString(rel)) ||
+		(strings.HasPrefix(rel, leetDir+"/") && strings.Contains(rel, "/output/"))
 }
 
 func serve(root, addr string) error {
@@ -1702,7 +1718,7 @@ func serve(root, addr string) error {
 	if err != nil {
 		return fmt.Errorf("app token: %w", err)
 	}
-	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: tok, stop: make(chan struct{})}
+	s := &server{root: root, slots: make(chan struct{}, 3), thumbs: make(chan struct{}, 2), durs: map[string]float64{}, token: tok, stop: make(chan struct{})}
 	fmt.Printf("storydesk server for %s on %s (Storydesk.app only)\n", root, addr)
 	srv := &http.Server{Addr: addr, Handler: s.handler()}
 	done := make(chan error, 1)

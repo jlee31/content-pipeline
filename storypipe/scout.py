@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from storypipe import clip_review, flag_window, flags, llm, meme, projects, scan, stats, trending
+from storypipe import clip_review, flag_window, flags, llm, meme, projects, scan, stats, titles, trending
 from storypipe.background import probe_duration
 from storypipe.config import ROOT, posted
 
@@ -83,11 +83,13 @@ def covered(cfg, video, start, end):
     return False
 
 
-def write_meme(path, video, start, end, caption="", beats=(), options=None, *, score=None):
+def write_meme(path, video, start, end, caption="", beats=(), options=None, *, score=None, title=None):
     clip = video.resolve()
     if clip.is_relative_to(ROOT):
         clip = clip.relative_to(ROOT)
     lines = [f"clip: {clip}", f"start: {flags.clock(start)}", f"end: {flags.clock(end)}", f"caption: {caption}"]
+    if title:
+        lines += [f"youtube_title: {title['title']}", f"title_pattern: {title['pattern']}"]
     if score is not None:
         lines.append(f"score: {score}")
     options = options or {}
@@ -221,7 +223,7 @@ Choose 8-20 seconds, or 30-60 only for multiple escalating stages (long allowed:
 Start and end at shown absolute times within [{lo}, {hi}]: {times}.
 Return JSON with start, end, speed (0.5-2), layout (fit/crop), zoom (1-1.5), audio (game/music/both),
 sfx (null or {{at,file}} from {sound_files}), beats (0-2 {{at,text}} of 1-3 uppercase words), and events
-(one line describing what happens). Cue times are seconds from the start of the output after applying speed."""
+(one line describing what happens; name Jason, Lucia or another character only when you are sure it is them). Cue times are seconds from the start of the output after applying speed."""
     for attempt in range(2):
         try:
             cut = parse_json(llm.ask(cfg, "automemes", prompt, images, use))
@@ -255,10 +257,11 @@ def finish(cfg, video, keeper, use=None, *, draft=False, sound_files=None, top_e
             raise ValueError("already covered by an existing meme")
         lines = [""] if draft else captions(cfg, keeper, cut["events"], use, retry=not retried, top_examples=top_examples)
         beats = [(b["at"], b["text"]) for b in cut.get("beats", [])]
+        named = [None] if draft else youtube_titles(cfg, cut["events"], lines, use)
         results = []
-        for caption in lines:
+        for caption, title in zip(lines, named):
             path = free_path(cfg, draft_name(video, peak), video)
-            write_meme(path, video, start, end, caption, beats, cut, score=keeper.get("score"))
+            write_meme(path, video, start, end, caption, beats, cut, score=keeper.get("score"), title=title)
             try:
                 duration = end-start if draft else meme.run(cfg, path)
             except (SystemExit, OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -319,7 +322,7 @@ def captions(cfg, keeper, events, use=None, *, retry=True, top_examples=None):
     if not heading:
         raise ValueError("Missing **Captions:** heading in AGENTS.md")
     rules = body.split("\n\n", 1)[0]
-    context = f"Events: {events}\nCaption rules: {rules}\nEditor's context: {json.dumps(keeper)}"
+    context = f"Events: {events}\nCaption rules: {rules}\n{titles.caption_guide()}\nEditor's context: {json.dumps(keeper)}"
     prompt = context + "\nWrite five different captions as a JSON list of strings.\n" + (trending.manual_context() or "")
     top = examples(cfg) if top_examples is None else top_examples
     if top:
@@ -343,7 +346,7 @@ def captions(cfg, keeper, events, use=None, *, retry=True, top_examples=None):
                     or row != row.strip() or "  #" in row):
                 raise ValueError("each caption needs one line of 1-15 words")
             if meme.copies_example(row):
-                raise ValueError(f"{row!r} is an example from CAPTIONS.md, write a new caption")
+                raise ValueError(f"{row!r} is an example from the guides, write a new caption")
         if len(set(rows)) != 5:
             raise ValueError("write five distinct captions")
         return rows
@@ -366,3 +369,28 @@ def captions(cfg, keeper, events, use=None, *, retry=True, top_examples=None):
                      '\nDisqualify real people’s names and any violation of the rules. Return JSON '
                      '{"best": index or null if none qualify, "runner_up": index or null, "why": string}. '
                      'Include a runner-up only if nearly as strong.', winners)
+
+
+def youtube_titles(cfg, events, captions, use=None):
+    """One YouTube title per caption. A clip whose title fails twice still renders and uploads with its caption."""
+    prompt = f"""{titles.guide()}
+
+Events: {events}
+On-screen captions, one per video of this clip: {json.dumps(captions)}
+Write one YouTube title with 1-3 emojis for each caption, in the same order, using only what the events say. Return a JSON list of
+{len(captions)} objects {{"title": string, "pattern": one of {json.dumps(titles.PATTERNS)}}}."""
+    for attempt in range(2):
+        try:
+            rows = parse_reply(llm.ask(cfg, "automemes", prompt, [], use))
+            if not isinstance(rows, list) or len(rows) != len(captions) or not all(isinstance(r, dict) for r in rows):
+                raise ValueError(f"expected {len(captions)} titles")
+            for row, caption in zip(rows, captions):
+                titles.check(row.get("title"), row.get("pattern"), caption)
+            if len({row["title"].lower() for row in rows}) != len(rows):
+                raise ValueError("write distinct titles")
+            return rows
+        except (ValueError, SystemExit, OSError, subprocess.SubprocessError) as exc:
+            if attempt:
+                print(f"  no YouTube title, the caption will be used: {exc}", flush=True)
+                return [None] * len(captions)
+            prompt += f"\nCorrect this error: {exc}"

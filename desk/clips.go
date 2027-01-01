@@ -330,6 +330,7 @@ type Meme struct {
 	Recorded         []string `json:"recorded,omitempty"`
 	MissingPlatforms []string `json:"missing_platforms,omitempty"`
 	DetailsMissing   bool     `json:"details_missing,omitempty"`
+	MissingRecording bool     `json:"missing_recording,omitempty"` // rendering needs a project video this computer lacks
 }
 
 // rampDelta is how many seconds a draft's `ramp: 3-5 0.5x, 9-10 2x` ranges add to the clip
@@ -446,6 +447,7 @@ func scanMemes(root string) []Meme {
 		out = append(out, m)
 	}
 	compilations(root, out)
+	missingRecordings(root, out)
 	return out
 }
 
@@ -467,6 +469,35 @@ func compilations(root string, memes []Meme) {
 			}
 			if m.Status == "rendered" && part.Modified > video {
 				memes[i].Status = "stale"
+			}
+		}
+	}
+}
+
+// missingRecordings marks memes that can't render because their project was pulled without its videos: the recording,
+// or an edit in cuts/ that the draft uses as its clip. A compilation needs them only for parts that storypipe/meme.py join_parts would render again.
+func missingRecordings(root string, memes []Meme) {
+	absent := map[string]bool{}
+	for _, p := range loadProjects(root) {
+		if p.Missing {
+			absent[p.Slug] = true
+		}
+	}
+	if len(absent) == 0 {
+		return
+	}
+	needs := map[string]bool{}
+	for i, m := range memes {
+		memes[i].MissingRecording = m.Parts == nil && absent[m.Project] && m.Clip != "" && mtime(filepath.Join(root, m.Clip)) == 0
+		cached := mtime(filepath.Join(root, "work/memes", m.ID, "final.mp4"))
+		if memes[i].MissingRecording && (cached == 0 || cached < mtime(filepath.Join(root, m.File))) {
+			needs[filepath.Dir(m.File)+"/"+m.ID] = true
+		}
+	}
+	for i, m := range memes {
+		for _, id := range m.Parts {
+			if needs[filepath.Dir(m.File)+"/"+id] {
+				memes[i].MissingRecording = true
 			}
 		}
 	}

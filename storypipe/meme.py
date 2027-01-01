@@ -16,6 +16,8 @@
     sound: phonk       # imported with storypipe sound
     drop: 3.5          # output seconds
     title: post text (defaults to the caption)
+    youtube_title: NEVER...   # YouTube only (docs/guides/TITLES.md); without it YouTube gets the post text
+    title_pattern: curiosity-warning  # which TITLES.md pattern it follows, kept to compare views
     size: 80           # optional caption font size in px (36-160); omit for memes.size in config.yaml
     ---
     1-2 | sub:hello    # footage seconds at 1x, mapped through ramps and speed. Other cues use output seconds.
@@ -43,7 +45,7 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from storypipe import config, db, projects, sound as sounds, trending
+from storypipe import config, db, projects, publish, sound as sounds, titles, trending
 from storypipe import ramp, short_render
 from storypipe.background import pick_music, probe_duration
 from storypipe.clean import human
@@ -55,7 +57,7 @@ PRE_DROP_LOWPASS = 500
 PRE_DROP_MUSIC_VOL = 0.5
 POST_DROP_GAME_VOL = 0.35
 
-KEYS = {"parts", "sound", "drop", "clip", "start", "end", "caption", "caption_seconds", "caption_style", "layout", "zoom", "image", "speed", "ramp", "audio", "mic", "title", "cc", "size", "score", "format", "voices"}
+KEYS = {"parts", "sound", "drop", "clip", "start", "end", "caption", "caption_seconds", "caption_style", "layout", "zoom", "image", "speed", "ramp", "audio", "mic", "title", "youtube_title", "title_pattern", "cc", "size", "score", "format", "voices"}
 KEYS.update({"frame", "subtitles"})
 CAPTION_STYLES = {"auto", "white", "badge", "tweet"}
 TWEET_BLUE = (29, 155, 240, 255)
@@ -134,6 +136,8 @@ def parse(path, cfg=None):
         "audio": f.get("audio", "game").lower(),
         "voices": f.get("voices", "on").lower(),  # off: dialogue shows as subtitles only, no speech
         "title": human(f.get("title") or f.get("caption", "")),
+        "youtube_title": human(f.get("youtube_title", "")),
+        "title_pattern": f.get("title_pattern", "").lower(),
         "cc": f.get("cc", "").strip().lower(),
         "format": f.get("format", ""),
         "size": int(f["size"]) if f.get("size") else None,
@@ -152,6 +156,8 @@ def parse(path, cfg=None):
         if not 0 < duration < float("inf"):
             raise SystemExit(f"{path}: caption_seconds must be a positive number")
         meme["caption_seconds"] = duration
+    if error := titles.problem(meme["youtube_title"], meme["title_pattern"]):
+        raise SystemExit(f"{path}: {error}")
     if meme["caption_style"] not in CAPTION_STYLES:
         raise SystemExit(f"{path}: caption_style must be {', '.join(sorted(CAPTION_STYLES))}")
     if meme["size"] is not None and not 36 <= meme["size"] <= 160:
@@ -423,15 +429,11 @@ def _draw_tweet(img, cfg, meme):
     _tweet_actions(draw, x0 + pad, y + pad * 0.35, max(22, body_px * 0.42), replies, reposts, likes, handle)
 
 
-def _plain(text):
-    return " ".join(re.findall(r"[a-z0-9]+", text.lower().replace("'", "").replace("’", "")))
-
-
 def copies_example(caption):
-    """True when a caption is one of the example lines in CAPTIONS.md, ignoring case, punctuation and emoji."""
-    menu = (Path(__file__).resolve().parents[1] / "docs/guides/CAPTIONS.md").read_text().partition("\n## ")[2].partition("\n## From winners")[0]
-    examples = {_plain(line[2:]) for line in menu.splitlines() if line.startswith("- ") and not line.startswith("- (")}
-    return _plain(caption) in examples
+    """True when a caption is one of the example lines in CAPTIONS.md or TITLES.md, ignoring case, punctuation and emoji."""
+    menu = titles.caption_guide().partition("\n## ")[2]
+    examples = {" ".join(titles.words(line[2:])) for line in menu.splitlines() if line.startswith("- ") and not line.startswith("- (")}
+    return " ".join(titles.words(caption)) in examples or titles.copies_example(caption)
 
 
 def caption_png(cfg, meme, fg_y, dest):
@@ -923,6 +925,8 @@ def post_text(cfg, meme, music):
     cap = (cfg.get("trending") or {}).get("max_tags", 8)
     tags = trending.merge_tags(cfg["memes"]["tags"], trending.youtube_trending(cfg, "gta"), cap)
     parts = [meme["title"], tags]
+    if meme.get("youtube_title"):
+        parts.append(publish.YOUTUBE_TITLE + meme["youtube_title"])
     if meme.get("sound"):
         parts.append(f"Sound: {meme['sound']['title']}")
     elif music:
