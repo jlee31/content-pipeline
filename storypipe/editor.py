@@ -3,6 +3,7 @@ import hashlib
 import json
 import sys
 from contextlib import contextmanager, redirect_stdout
+from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
@@ -52,4 +53,12 @@ def command(cfg, args):
             result = palmier_layers.send_layers(cfg, layers, Path(args.source).stem + "-edit", client, args.export)
         else:
             result = export(cfg, args.source, draft, args.out)
+    folder = cfg["work_dir"] / "editor-export"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = Path(args.source).resolve()
+    current = dict(meme=path.stem, file=str(path), editor="palmier" if "timeline" in result else "capcut",
+                   timeline=result.get("timeline"), at=datetime.now(timezone.utc).isoformat())
+    with NamedTemporaryFile("w", dir=folder, delete=False) as f:
+        json.dump(current, f)
+    Path(f.name).replace(folder / "current.json")
     print(json.dumps(result))

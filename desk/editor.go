@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"time"
 )
 
 type editorResult struct {
@@ -87,4 +89,19 @@ func (s *server) launchEditor(j *Job) bool {
 		s.log(j, "CapCut isn't installed as \"CapCut\"; revealed the cut clip in Finder instead")
 	}
 	return true
+}
+
+type currentEdit struct {
+	Meme, File, Editor string
+	Timeline           *string
+	At                 time.Time
+}
+
+func (s *server) currentEdit() (currentEdit, error) {
+	var current currentEdit
+	data, err := os.ReadFile(filepath.Join(s.root, "work/editor-export/current.json"))
+	if err == nil {
+		err = json.Unmarshal(data, &current)
+	}
+	return current, err
 }

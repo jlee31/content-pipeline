@@ -192,6 +192,27 @@ Old flag presets and sound cues still carry over when their range is added to Me
 
 The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edit:` lines. Use output seconds for their ranges. Without an end they last up to 2.5 seconds or until the next edit.
 
+## Editing an open clip
+
+When no id is given, read `work/editor-export/current.json` for the last successful handoff, its meme file,
+editor and Palmier timeline. Check the file still matches. Unsaved Storydesk fields can differ from disk.
+Apply every supported edit to the meme Markdown first, including `size:` for caption size.
+Run `.venv/bin/python -m storypipe palmier-edit "<file>"` or
+`.venv/bin/python -m storypipe editor-export "<file>"` and reopen the returned video with
+`open -a CapCut "<video>"`. CapCut receives a flattened video. Changes there never sync back.
+Palmier’s optional `--export` writes to cuts/palmier/ and leaves Review alone.
+
+Use Palmier MCP only for edits without a meme field. Name each live-only edit in your reply.
+Rebuilding replaces Storydesk tracks named `sd:…`, including manual changes on them. Keep hand edits
+on untagged tracks. Without track controls, each changed draft opens a separate flattened timeline.
+For Claude run `claude mcp add --transport http palmier http://127.0.0.1:19789/mcp`.
+For Codex the equivalent entry in `~/.codex/config.toml` is
+
+```toml
+[mcp_servers.palmier]
+url = "http://127.0.0.1:19789/mcp"
+```
+
 ## Commands
 
 - `make check` runs the tracked secret guard, Go formatting, vet, Staticcheck, Go tests, Ruff, pytest and ShellCheck.

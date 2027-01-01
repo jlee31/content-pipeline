@@ -48,6 +48,11 @@ func testEditedOpen(t *testing.T, editor string) {
 		t.Fatal(err)
 	}
 	j := waitJob(t, s, a.Key)
+	current, err := s.currentEdit()
+	realFile, _ := filepath.EvalSymlinks(file)
+	if err != nil || current.Meme != a.Key || current.File != realFile || current.Editor != editor || current.At.IsZero() || (current.Timeline != nil) != (editor == "palmier") {
+		t.Fatalf("%+v %v %v", current, err, j.Lines)
+	}
 	opened, _ := os.ReadFile(os.Getenv("OPEN_LOG"))
 	if editor == "palmier" {
 		if !j.OK || strings.TrimSpace(string(opened)) != "-a PalmierPro" || !strings.Contains(j.Lines[len(j.Lines)-1], "layout") {
