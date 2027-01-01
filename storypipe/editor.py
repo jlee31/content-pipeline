@@ -45,5 +45,11 @@ def export(cfg, path, draft=None, out=None):
 def command(cfg, args):
     with redirect_stdout(sys.stderr):
         draft = args.draft_file.read_text() if args.draft_file else None
-        result = export(cfg, args.source, draft, args.out)
+        if args.command == "palmier-edit":
+            from storypipe import palmier, palmier_layers
+            client = palmier.Palmier()
+            layers = palmier_layers.plan(cfg, args.source, draft)
+            result = palmier_layers.send_layers(cfg, layers, Path(args.source).stem + "-edit", client, args.export)
+        else:
+            result = export(cfg, args.source, draft, args.out)
     print(json.dumps(result))

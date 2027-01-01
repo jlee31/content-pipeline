@@ -85,11 +85,11 @@ class Palmier:
             return {"text": text}
 
 
-def open_project(p):
+def open_project(p, project=PROJECT, aspect="16:9"):
     listed = p.call("manage_project", action="list").get("projects", [])
-    if any(x["name"] == PROJECT for x in listed):
-        return p.call("manage_project", action="open", name=PROJECT)
-    return p.call("manage_project", action="create", name=PROJECT, fps=60, aspectRatio="16:9", quality="1080p")
+    if any(x["name"] == project for x in listed):
+        return p.call("manage_project", action="open", name=project)
+    return p.call("manage_project", action="create", name=project, fps=60, aspectRatio=aspect, quality="1080p")
 
 
 def media_ref(p, video):

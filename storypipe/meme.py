@@ -682,6 +682,8 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
                      f"volume=8dB,apad,atrim=0:{dur:.3f},asplit=2[voice][voicekey]")
         next_in += 1
         for i, (a, b, speaker, text) in enumerate(subtitles):
+            if meme.get("external_dialogue"):
+                break
             image = d / f"line{i}.png"
             dialogue_png(cfg, speaker, text, image)
             inputs += ["-loop", "1", "-i", str(image)]
@@ -964,7 +966,10 @@ def join_parts(cfg, path, ids, scratch=None):
 
 
 def render_only(cfg, path, out_dir):
-    meme = parse(path, cfg)
+    return render_parsed(cfg, path, out_dir, parse(path, cfg))
+
+
+def render_parsed(cfg, path, out_dir, meme):
     if not meme["clip"].exists():
         raise SystemExit(f"{path}: clip not found: {meme['clip']}")
     if meme["end"] > probe_duration(meme["clip"]) + 0.5:

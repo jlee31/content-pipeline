@@ -15,6 +15,7 @@ def scene(tmp_path, monkeypatch):
     cfg["memes"]["encoder"] = "software"
     monkeypatch.setattr(config, "load", lambda: cfg)
     monkeypatch.setattr(db, "upsert_item", lambda *a, **kw: pytest.fail("unexpected status change"))
+    monkeypatch.setattr(db, "check_files", lambda *_: pytest.fail("unexpected database reconciliation"))
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=blue:s=640x360:d=2",
                     str(tmp_path / "source.mp4")], check=True)
     path = tmp_path / "sample.md"
@@ -55,3 +56,22 @@ def test_plan(scene):
     assert len(result["overlays"][-1]["frames"]) == 2
     assert all(Path(x["png"]).is_file() for x in result["overlays"])
     assert [(x["track"], x["start"]) for x in result["audio"]] == [("sd:sfx", 30)]
+
+
+@pytest.mark.parametrize("images", [True, False])
+def test_rebuild(scene, images):
+    from fake_editor import FakePalmier
+    from storypipe.palmier_layers import plan, send_layers
+    cfg, path = scene
+    fake = FakePalmier(images)
+    cue = path.with_suffix(".wav")
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=0.2", str(cue)], check=True)
+    data = plan(cfg, path, path.read_text().replace("---", "cc: warm\n---") + f"0.5 | sfx:{cue}\n")
+    for _ in range(2):
+        result = send_layers(cfg, data, "sample-edit", fake)
+        assert result["timeline"] == "existing"
+        assert ("caption" in result["fallbacks"]) == (not images)
+        assert [t["name"] for t in fake.tracks] == ["manual", "sd:base"] + (["sd:caption"] if images else []) + ["sd:sfx"]
+    assert dict(fake.calls)["apply_color"]["temperature"] == 7300
+    assert dict(fake.calls)["add_clips"]["entries"][0]["startFrame"] == 30
+    assert "export_project" not in dict(fake.calls)

@@ -64,3 +64,134 @@ def plan(cfg, meme_path, draft=None):
                 transform={k: item[k] for k in ("layout", "zoom", "frame")})
     return dict(fps=fps, size=[video["width"], height], base=base, overlays=overlays, audio=audio,
                 key=key, file=str(path), text=text, duration=dur, cc=item["cc"])
+
+
+def prepare_base(cfg, data, images, audio):
+    """Keep effects with no editable equivalent in the vertical backing video."""
+    from tempfile import TemporaryDirectory
+
+    path = Path(data["file"])
+    with editor.snapshot(cfg, path, data["text"]) as (temp, _):
+        item = meme.parse(temp, cfg)
+    baked = ["layout"]
+    for field in ("ramps", "effects", "reactions", "subwords"):
+        if item.get(field):
+            baked.append(field)
+    if item["speed"] != 1:
+        baked.append("speed")
+    if item["zoom"] != 1:
+        baked.append("zoom")
+    if item["mic"] != "off":
+        baked.append("mic")
+    if item["audio"] in ("music", "both") and not item["sound"]:
+        baked.append("music")
+    item["cc"] = ""
+    if images:
+        item.update(caption="", beats=[], edits=[], external_dialogue=True)
+    if audio:
+        item.update(sfx=[], voices="off")
+        if item["sound"] and not item["drop"]:
+            item.update(sound=None, drop=None)
+            if item["audio"] == "music":
+                item["audio"] = "silent"
+            else:
+                item["audio"] = "game"
+    if images and audio:
+        item["dialogue"] = []
+    folder = cfg["work_dir"] / "editor-export" / path.stem / "layers"
+    video = folder / f"{path.stem}-{data['key']}-{int(images)}{int(audio)}-base.mp4"
+    if not video.exists():
+        with TemporaryDirectory(dir=folder) as scratch:
+            _, out, _ = meme.render_parsed(cfg, path, scratch, item)
+            out.replace(video)
+    return video, baked, bool(item["drop"])
+
+
+def send_layers(cfg, plan, name, client=None, export=False):
+    from storypipe import palmier, palmier_tools
+
+    p = client or palmier.Palmier()
+    tools = palmier_tools.discover(p)
+    props = lambda tool: palmier_tools.properties(tools, tool)
+    entry = props("add_clips").get("entries", {}).get("items", {}).get("properties", {})
+    create = next((t for t in ("create_track", "add_track") if {"name", "type"} <= props(t).keys()), None)
+    tagged = bool(create and "trackId" in props("delete_track") and "trackId" in entry)
+    palmier.open_project(p, "Storydesk 9x16", "9:16")
+    fps = plan["fps"]
+    layers = []
+    baked = set()
+
+    def imports(items, key):
+        refs = {}
+        for layer in items:
+            for part in layer.get("frames", [layer]):
+                file = part[key]
+                if file not in refs:
+                    refs[file] = p.call("import_media", source={"path": file})["mediaRef"]
+        return refs
+
+    def try_import(items, key, supported):
+        if not items or not supported:
+            return {}
+        try:
+            return imports(items, key)
+        except (SystemExit, KeyError):
+            return {}
+
+    images = try_import(plan["overlays"], "png", tagged)
+    sounds = try_import(plan["audio"], "path", tagged and "gain" in entry)
+    video, effects, drop = prepare_base(cfg, plan, bool(images), bool(sounds))
+    baked.update(effects)
+    base = palmier.media_ref(p, video)
+    layers.append(("sd:base", "video", [dict(mediaRef=base, startFrame=0, source=[0, plan["duration"]])]))
+    for layer in plan["overlays"] + plan["audio"]:
+        visual = "png" in layer
+        refs = images if visual else sounds
+        if not refs or (layer["track"] == "sd:sound" and drop):
+            baked.add(layer["track"][3:])
+            continue
+        entries = []
+        for frame in layer.get("frames", [layer]):
+            length = frame["end"] - frame["start"]
+            if length <= 0:
+                continue
+            start = frame.get("offset", 0)
+            clip = dict(mediaRef=refs[frame["png" if visual else "path"]], startFrame=frame["start"],
+                        source=[start / fps, (start + length) / fps])
+            if not visual:
+                clip["gain"] = layer["gain"]
+            entries.append(clip)
+        if entries:
+            layers.append((layer["track"], "video" if visual else "audio", entries))
+
+    # Without track ownership, reuse only an identical render. Never clear an unlabelled track.
+    if not tagged:
+        name += "-" + plan["key"]
+    old = next((t for t in p.call("get_media").get("timelines", []) if t["name"] == name), None)
+    if old:
+        timeline = old["timelineId"]
+        p.call("set_active_timeline", timelineId=timeline)
+    else:
+        options = {"aspectRatio": "9:16"} if "aspectRatio" in props("create_timeline") else {}
+        timeline = p.call("create_timeline", name=name, **options)["timelineId"]
+    if not old or tagged:
+        previous = p.call("get_timeline").get("tracks", []) if old else []
+        for track, kind, entries in layers:
+            if tagged:
+                created = p.call(create, name=track, type=kind)
+                track_id = created.get("trackId") or created["id"]
+                for entry_data in entries:
+                    entry_data["trackId"] = track_id
+            clips = p.call("add_clips", entries=entries)["clips"]
+            if track == "sd:base" and plan["cc"]:
+                p.call("apply_color", clipIds=[clips[0]["id"]], reset=True, **palmier.LOOKS[plan["cc"]])
+        for tr in previous:
+            if tr.get("name", "").startswith("sd:"):
+                p.call("delete_track", trackId=tr.get("trackId") or tr["id"])
+    if export:
+        dest = cfg["cuts_dir"] / "palmier" / f"{name}.mp4"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        job = p.call("export_project", timelineId=timeline, outputPath=str(dest), codec="H.264",
+                     resolution="Match Timeline")["jobId"]
+        palmier.wait_export(p, job)
+    return dict(timeline=timeline, layers=len(layers), fallbacks=sorted(baked))
