@@ -1187,3 +1187,37 @@ func TestCancelKillsRunningJob(t *testing.T) {
 		t.Fatal("canceled a missing job")
 	}
 }
+
+func TestFullDraftPreviewRange(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	root := t.TempDir()
+	key := filepath.Join(recordingsDir, "long.mp4")
+	if err := os.MkdirAll(filepath.Join(root, recordingsDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=64x36:rate=1:duration=210", filepath.Join(root, key)).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}}
+	for _, kind := range []string{"meme-preview", "cc-preview"} {
+		msg, err := s.act(action{Do: kind, Key: key, Text: `{"t":51,"end":201,"preset":"punchy"}`})
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths := []string{msg}
+		if kind == "cc-preview" {
+			var pair struct{ Original, Corrected string }
+			if err := json.Unmarshal([]byte(msg), &pair); err != nil {
+				t.Fatal(err)
+			}
+			paths = []string{pair.Original, pair.Corrected}
+		}
+		for _, path := range paths {
+			if got := s.duration(filepath.Join(root, path)); got != 150 {
+				t.Errorf("%s duration = %v, want 150", path, got)
+			}
+		}
+	}
+}

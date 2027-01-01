@@ -39,7 +39,57 @@ def test_hardware_clip_renders_full_length_h264(tmp_path, draft, clip_config, re
                                       "stream=codec_name,pix_fmt,width,height", "-of", "csv=p=0",
                                       tmp_path / "result.mp4"], text=True).strip()
     assert stream == "h264,360,640,yuv420p"
-    assert b"x264" not in (tmp_path / "result.mp4").read_bytes()  # x264 signs its output
+    # Check the real machine independently. Some Mac VMs expose the codec but reject
+    # even a single solid frame, including when VideoToolbox's allow_sw is on.
+    probe = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=360x640:rate=24",
+                            "-frames:v", "1", "-c:v", "h264_videotoolbox", "-allow_sw", "1",
+                            "-b:v", "14M", "-pix_fmt", "yuv420p", "-f", "null", "-"], capture_output=True)
+    signed = b"x264" in (tmp_path / "result.mp4").read_bytes()
+    if probe.returncode:
+        assert any(marker in probe.stderr for marker in (
+            b"Cannot create compression session", b"Unknown encoder 'h264_videotoolbox'",
+            b"Unrecognized option 'allow_sw'")), probe.stderr
+        assert signed, "an unavailable native encoder must fall back to x264"
+    else:
+        assert not signed, "a functioning native encoder must not fall back to x264"
+
+
+def test_failed_hardware_open_reuses_the_edit_for_software(tmp_path, draft, clip_config, monkeypatch):
+    clip_config["memes"].update(encoder="hardware", bitrate="14M")
+    cmd = meme.build_cmd(clip_config, draft(), tmp_path, "out.mp4")
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(args)
+        if len(calls) == 1:
+            raise subprocess.CalledProcessError(187, args, stderr=b"[h264_videotoolbox] Cannot create compression session: -12908")
+        return subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert meme.encode(clip_config, cmd) == "libx264"
+    assert len(calls) == 2
+    assert option(calls[0], "-c:v") == "h264_videotoolbox"
+    assert option(calls[1], "-c:v") == "libx264"
+    assert option(calls[1], "-filter_complex") == option(calls[0], "-filter_complex")
+    assert calls[1][calls[1].index("-pix_fmt"):] == calls[0][calls[0].index("-pix_fmt"):]
+    assert "-b:v" not in calls[1] and "-allow_sw" not in calls[1]
+    assert clip_config["memes"]["encoder"] == "hardware"
+
+
+@pytest.mark.parametrize("encoder", ["hardware", "software"])
+def test_bad_input_is_never_retried(tmp_path, draft, clip_config, monkeypatch, encoder):
+    clip_config["memes"].update(encoder=encoder, bitrate="14M")
+    cmd = meme.build_cmd(clip_config, draft(), tmp_path, "out.mp4")
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append(args)
+        raise subprocess.CalledProcessError(1, args, stderr=b"Could not decode input")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(subprocess.CalledProcessError):
+        meme.encode(clip_config, cmd)
+    assert calls == [cmd]
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="h264_videotoolbox is Mac-only")

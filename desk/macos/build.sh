@@ -51,6 +51,7 @@ cat >"$app/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+plutil -insert StorydeskProjectRoot -string "$root" "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 codesign --force --deep --sign - "$app"
 

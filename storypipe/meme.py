@@ -4,12 +4,14 @@
     start: 12:31.5
     end: 12:44
     caption: when the cop says pull over but you just stole a jet
+    caption_seconds: 5  # optional, from the start of the finished clip; omit for full duration
     caption_style: white  # auto (layout default) | white (text overlay) | badge (rounded white label) | tweet (tweet card at the top)
     layout: fit        # fit (default) and crop: gameplay fills the frame, caption overlaid on top |
                        #   half: gameplay fills the top half, a reaction image fills the bottom half
     zoom: 1.2          # fit/half only: >1 crops the sides so the gameplay is bigger
     image: shocked.jpg # half only: reaction image from assets/images/, fills the bottom half
-    speed: 1           # 0.5-2
+    speed: 1           # 0.5-4
+    ramp: 3-5 0.5x, 9-10 2x  # optional: footage seconds into the clip (as at 1x) that play slower/faster
     audio: game        # game (default) | music | both
     sound: phonk       # imported with storypipe sound
     drop: 3.5          # output seconds
@@ -18,13 +20,14 @@
     title_pattern: curiosity-warning  # which TITLES.md pattern it follows, kept to compare views
     size: 80           # optional caption font size in px (36-160); omit for memes.size in config.yaml
     ---
+    1-2 | sub:hello    # footage seconds at 1x, mapped through ramps and speed. Other cues use output seconds.
     0 | M: What are you doing...
     2 | F: I'm trying
     0-2 | edit:YES SIR, I      # glowing words over the previous edit line
     3.5 | WAIT FOR IT          # punchline text over the clip at 3.5s (output time) for 2s
     8-10 | BRO WHAT            # ...or from 8s to 10s
     6.2 | sfx:vine-boom.mp3    # a ducked hit under the gameplay, faded in and out
-    8-10 | reaction:son.gif    # animated corner sticker; the gameplay stays visible
+    8-10 | reaction:son.gif    # full-screen reaction, whole picture on black
     cc: ultra          # optional: bakes a color-correction preset (natural | punchy | warm | crisp | ultra) into the render
 
 The default caption is white text with a black stroke over the full gameplay frame. White and badge
@@ -43,6 +46,7 @@ from tempfile import TemporaryDirectory
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from storypipe import config, db, projects, publish, sound as sounds, titles, trending
+from storypipe import ramp, short_render
 from storypipe.background import pick_music, probe_duration
 from storypipe.clean import human
 from storypipe.config import ROOT, done
@@ -53,7 +57,8 @@ PRE_DROP_LOWPASS = 500
 PRE_DROP_MUSIC_VOL = 0.5
 POST_DROP_GAME_VOL = 0.35
 
-KEYS = {"parts", "sound", "drop", "clip", "start", "end", "caption", "caption_style", "layout", "zoom", "image", "speed", "audio", "mic", "title", "youtube_title", "title_pattern", "cc", "size", "score", "format"}
+KEYS = {"parts", "sound", "drop", "clip", "start", "end", "caption", "caption_seconds", "caption_style", "layout", "zoom", "image", "speed", "ramp", "audio", "mic", "title", "youtube_title", "title_pattern", "cc", "size", "score", "format", "voices"}
+KEYS.update({"frame", "subtitles"})
 CAPTION_STYLES = {"auto", "white", "badge", "tweet"}
 TWEET_BLUE = (29, 155, 240, 255)
 TWEET_INK = (15, 20, 25, 255)
@@ -114,6 +119,8 @@ def parse(path, cfg=None):
     if missing:
         raise SystemExit(f"{path}: missing {', '.join(sorted(missing))}")
     clip = Path(f["clip"])
+    if not clip.is_absolute() and not (ROOT / clip).exists():
+        clip = (Path(path).parent / clip).resolve() if (Path(path).parent / clip).is_file() else clip
     meme = {
         "id": Path(path).stem,
         "clip": clip if clip.is_absolute() else ROOT / clip,
@@ -127,6 +134,7 @@ def parse(path, cfg=None):
         "speed": float(f.get("speed", 1)),
         "mic": f.get("mic", "off").lower(),
         "audio": f.get("audio", "game").lower(),
+        "voices": f.get("voices", "on").lower(),  # off: dialogue shows as subtitles only, no speech
         "title": human(f.get("title") or f.get("caption", "")),
         "youtube_title": human(f.get("youtube_title", "")),
         "title_pattern": f.get("title_pattern", "").lower(),
@@ -138,7 +146,16 @@ def parse(path, cfg=None):
         "dialogue": [],
         "sfx": [],
         "reactions": [],
+        **short_render.settings(f),
     }
+    if "caption_seconds" in f:
+        try:
+            duration = float(f["caption_seconds"])
+        except ValueError:
+            duration = 0
+        if not 0 < duration < float("inf"):
+            raise SystemExit(f"{path}: caption_seconds must be a positive number")
+        meme["caption_seconds"] = duration
     if error := titles.problem(meme["youtube_title"], meme["title_pattern"]):
         raise SystemExit(f"{path}: {error}")
     if meme["caption_style"] not in CAPTION_STYLES:
@@ -154,8 +171,8 @@ def parse(path, cfg=None):
             raise SystemExit(f"{path}: image not found: {meme['image']}")
     if meme["end"] <= meme["start"]:
         raise SystemExit(f"{path}: end must be after start")
-    if not 0.5 <= meme["speed"] <= 2:
-        raise SystemExit(f"{path}: speed must be 0.5-2")
+    if not ramp.LOW <= meme["speed"] <= ramp.HIGH:
+        raise SystemExit(f"{path}: speed must be 0.5-4")
     if not 1 <= meme["zoom"] <= 1.5:
         raise SystemExit(f"{path}: zoom must be 1-1.5")
     if meme["layout"] not in ("fit", "crop", "half"):
@@ -164,7 +181,10 @@ def parse(path, cfg=None):
         raise SystemExit(f"{path}: mic must be off, normal or chipmunk")
     if meme["audio"] not in ("game", "music", "both"):
         raise SystemExit(f"{path}: audio must be game, music or both")
-    duration = (meme["end"] - meme["start"]) / meme["speed"]
+    if meme["voices"] not in ("on", "off"):
+        raise SystemExit(f"{path}: voices must be on or off")
+    meme["ramps"] = ramp.parse(f.get("ramp", ""), meme["end"] - meme["start"])
+    duration = ramp.output(meme["ramps"], meme["end"] - meme["start"]) / meme["speed"]
     meme["duration"] = duration
     meme["sound"] = meme["drop"] = None
     if "sound" in f:
@@ -198,7 +218,14 @@ def parse(path, cfg=None):
             continue
         a, _, b = when.strip().partition("-")
         t = seconds(a)
-        if text.lower().startswith("sfx:"):
+        if text.lower().startswith(("fx:", "sub:")):
+            end = seconds(b) if b else None
+            if text.lower().startswith("sub:"):  # subtitles follow the speech in the footage
+                t = ramp.output(meme["ramps"], t) / meme["speed"]
+                if end is not None:
+                    end = ramp.output(meme["ramps"], end) / meme["speed"]
+            short_render.add_cue(meme, t, end, text)
+        elif text.lower().startswith("sfx:"):
             name = text[4:].strip()
             sound = ROOT / "assets" / "soundeffects" / name
             if not sound.is_file():
@@ -215,11 +242,12 @@ def parse(path, cfg=None):
             reaction = ROOT / "assets" / "reactions" / name
             if Path(name).name != name or not reaction.is_file():
                 raise SystemExit(f"{path}: reaction image not found: {name}")
-            end = min(seconds(b) if b else t + 2, (meme["end"] - meme["start"]) / meme["speed"])
+            end = min(seconds(b) if b else t + 2, duration)
             if t < end:
                 meme["reactions"].append((t, end, reaction))
         else:
             beats.append((t, seconds(b) if b else None, human(text)))
+    short_render.validate(meme)
     meme["edits"] = []
     edits.sort(key=lambda cue: cue[0])
     for i, (start, end, text) in enumerate(edits):
@@ -584,7 +612,7 @@ def src_size(path):
 
 
 def atempo(speed):
-    return f"atempo={speed}," if speed != 1 else ""
+    return f"{ramp.tempo_filter(speed)}," if speed != 1 else ""
 
 
 def video_codec(cfg):
@@ -598,6 +626,31 @@ def video_codec(cfg):
     raise SystemExit(f"config.yaml: memes.encoder must be hardware or software, not {encoder!r}")
 
 
+def encode(cfg, cmd, *, timeout=None):
+    """Render once, retrying only if VideoToolbox itself cannot open a session."""
+    at = cmd.index("-c:v")
+    encoder = cmd[at + 1]
+    if encoder != "h264_videotoolbox":
+        subprocess.run(cmd, check=True, timeout=timeout)
+        return encoder
+    try:
+        subprocess.run(cmd, check=True, timeout=timeout, stderr=subprocess.PIPE)
+        return encoder
+    except subprocess.CalledProcessError as exc:
+        error = (exc.stderr or b"").decode(errors="replace")
+        unavailable = ("h264_videotoolbox" in error and
+                       ("Cannot create compression session" in error or "Unknown encoder" in error))
+        if not unavailable and "Unrecognized option 'allow_sw'" not in error:
+            print(error, flush=True)
+            raise
+    # Keep the exact inputs, generated overlays and audio graph from the first attempt.
+    print("VideoToolbox unavailable. Retrying this render with libx264.", flush=True)
+    local = {**cfg, "memes": {**cfg["memes"], "encoder": "software"}}
+    fallback = cmd[:at] + video_codec(local) + cmd[at + len(video_codec(cfg)):]
+    subprocess.run(fallback, check=True, timeout=timeout)
+    return "libx264"
+
+
 def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
     v, mc = cfg["video"], cfg["memes"]
     W, H, dur, sp = v["width"], v["height"], meme["duration"], meme["speed"]
@@ -607,7 +660,9 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
     inputs = ["-ss", f"{meme['start']:.3f}", "-t", f"{meme['end'] - meme['start']:.3f}", "-i", str(meme["clip"]),
               "-loop", "1", "-i", str(d / "caption.png")]
     next_in = 2
-    pre = f"[0:v]setpts=(PTS-STARTPTS)/{sp},fps={v['fps']},setsar=1"
+    ramped = bool(meme.get("ramps"))
+    video, game_in, mic_in = ("[rampv]", "[rampa0]", "[rampa1]") if ramped else ("[0:v]", "[0:a:0]", "[0:a:1]")
+    pre = f"{video}setpts=(PTS-STARTPTS)/{sp},fps={v['fps']},setsar=1"
     late = f",{CC_PRESETS[meme['cc']]}" if meme["cc"] in AFTER_SCALE else ""
     if meme["cc"] and not late:
         pre += f",{CC_PRESETS[meme['cc']]}"
@@ -626,27 +681,46 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
             f"crop={W}:{H - fg_h},pad={W}:{H}:0:{fg_h}:color=black[imgpad]",
             "[imgpad][fg]overlay=0:0[base]",
         ]
+    elif meme.get("frame") == "action":
+        from storypipe.short_motion import follow
+        graph = [f"{pre},{follow(meme, d, src, W, H, v['fps'])}{late}[base]"]
+    elif meme.get("frame", "center") != "center":
+        graph = short_render.framed(pre, W, H, zw, zh, late, meme["frame"])
     else:
         # fit: cover-crop the full frame. The caption is overlaid on top.
         graph = [f"{pre},scale={zw}:{zh}:force_original_aspect_ratio=increase,crop={W}:{H}{late}[base]"]
-    graph.append("[base][1:v]overlay=0:0[v0]")
+    base = "base"
+    if meme.get("effects"):
+        fx, _ = short_render.effects.build_filter_string(meme["effects"], dur, v["fps"], W, H)
+        graph.append(f"[base]{fx}[styled]")
+        base = "styled"
+    seconds_visible = meme.get("caption_seconds")
+    enable = f":enable='lt(t,{seconds_visible})'" if seconds_visible else ""
+    graph.append(f"[{base}][1:v]overlay=0:0{enable}[v0]")
     last = "v0"
+    spoken = meme.get("dialogue") and meme.get("voices", "on") == "on"
     if meme.get("dialogue"):
         from storypipe import dialogue
         speech = d / "dialogue.wav"
+        # Subtitles keep the voices' timing even when the voices are left out of the mix.
         subtitles = dialogue.synthesize(cfg, meme["dialogue"], dur, speech)
+    if spoken:
         inputs += ["-i", str(speech)]
         # Kokoro is quieter than the -14 LUFS gameplay. Boost before keying the compressor.
         graph.append(f"[{next_in}:a]aformat=sample_rates=48000:channel_layouts=stereo,"
                      f"volume=8dB,apad,atrim=0:{dur:.3f},asplit=2[voice][voicekey]")
         next_in += 1
+    if meme.get("dialogue"):
         for i, (a, b, speaker, text) in enumerate(subtitles):
+            if meme.get("external_dialogue"):
+                break
             image = d / f"line{i}.png"
             dialogue_png(cfg, speaker, text, image)
             inputs += ["-loop", "1", "-i", str(image)]
             graph.append(f"[{last}][{next_in}:v]overlay=0:0:enable='gte(t,{a:.3f})*lt(t,{b:.3f})'[line{i}]")
             last = f"line{i}"
             next_in += 1
+    next_in, last = short_render.overlay(cfg, meme, d, inputs, graph, next_in, last)
     for i, (a, b, text) in enumerate(meme["beats"], 1):
         beat_png(cfg, text, beat_y, d / f"beat{i}.png")
         inputs += ["-loop", "1", "-i", str(d / f"beat{i}.png")]
@@ -665,21 +739,20 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         last = f"edit{i}"
         next_in += 1
     for i, (a, b, path) in enumerate(meme.get("reactions", []), 1):
-        # A playing sticker in the corner. The payoff stays on screen; zoompan on a frozen
-        # first frame is what made these look like they stuttered.
         length = b - a
         fade = min(0.15, length / 3)
-        box = round(W * 0.38 / 2) * 2
         # Stills loop as image2 frames: ffmpeg 9 never ends `-stream_loop -1 -t` on a full-size JPEG.
         still = path.suffix.lower() in (".jpg", ".jpeg")
         inputs += [*(["-loop", "1"] if still else ["-stream_loop", "-1"]), "-t", f"{length:.3f}", "-i", str(path)]
         graph.append(
-            f"[{next_in}:v]fps={v['fps']},scale={box}:-2:flags=lanczos,format=yuva420p,"
+            # Fit the whole picture on screen, letterboxed on black, instead of cropping it to fill.
+            f"[{next_in}:v]fps={v['fps']},scale={W}:{H}:force_original_aspect_ratio=decrease:flags=lanczos,"
+            f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuva420p,"
             f"fade=t=in:d={fade:.3f}:alpha=1,fade=t=out:st={max(0, length - fade):.3f}:d={fade:.3f}:alpha=1,"
             f"setpts=PTS+{a:.6f}/TB[reaction{i}]"
         )
         graph.append(
-            f"[{last}][reaction{i}]overlay=x=W-w-64:y=H-h-96:enable='gte(t,{a:.3f})*lt(t,{b:.3f})'[rv{i}]"
+            f"[{last}][reaction{i}]overlay=0:0:enable='gte(t,{a:.3f})*lt(t,{b:.3f})'[rv{i}]"
         )
         last = f"rv{i}"
         next_in += 1
@@ -689,13 +762,17 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
     if sound:
         music = None
         game_audio = game_audio and meme["audio"] != "music"
+        duck = f",volume={POST_DROP_GAME_VOL}"  # no drop: the song leads from the first frame
     if drop:
         inputs += ["-f", "lavfi", "-i", f"color=c=white:s={W}x{H}:r={v['fps']}"]
         graph.append(f"[{last}][{next_in}:v]overlay=0:0:enable='between(t,{drop:.3f},{drop + DROP_FLASH:.3f})'[flash]")
         last = "flash"
         next_in += 1
         duck = f",volume='if(lt(t,{drop:.3f}),1,{POST_DROP_GAME_VOL})':eval=frame"
-    game = f"[0:a:0]asetpts=PTS-STARTPTS,{atempo(sp)}loudnorm=I={mc['loudness']}:TP=-1.5:LRA=11{duck}[game]"
+    game = f"{game_in}asetpts=PTS-STARTPTS,{atempo(sp)}loudnorm=I={mc['loudness']}:TP=-1.5:LRA=11{duck}[game]"
+    if cfg.get("joined_editor_audio"):
+        # Joined parts already passed through loudnorm. Normalizing a silent join can produce NaNs.
+        game = f"{game_in}asetpts=PTS-STARTPTS,{atempo(sp)}anull{duck}[game]"
     if music:
         inputs += ["-stream_loop", "-1", "-ss", str(music["start"]), "-i", music["file"]]
         mus = cfg["music"]
@@ -728,7 +805,7 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         beds.append("[silence]")
     if meme.get("mic", "off") != "off":
         pitch = "aresample=48000,asetrate=72000,aresample=48000,atempo=0.666667," if meme["mic"] == "chipmunk" else ""
-        graph.append(f"[0:a:1]asetpts=PTS-STARTPTS,{pitch}{atempo(sp)}apad,atrim=0:{dur:.3f}[mic]")
+        graph.append(f"{mic_in}asetpts=PTS-STARTPTS,{pitch}{atempo(sp)}apad,atrim=0:{dur:.3f}[mic]")
         beds.append("[mic]")
     sfx_labels = []
     for i, (t, path) in enumerate(meme["sfx"], 1):
@@ -763,11 +840,16 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
     mix = "amix=inputs={n}:duration=first:normalize=0:dropout_transition=0[a]".format(n=len(beds))
     graph.append(f"{''.join(beds)}{mix}" if len(beds) > 1 else f"{beds[0]}anull[a]")
     audio_out = "[a]"
-    if meme.get("dialogue"):
+    if spoken:
         graph.append(f"[a]apad,aresample=48000,atrim=0:{dur:.3f}[bed]")
         graph.append("[bed][voicekey]sidechaincompress=threshold=0.03:ratio=3:attack=8:release=250[ducked]")
         graph.append("[voice][ducked]amix=inputs=2:duration=first:normalize=0,alimiter=latency=1[spoken]")
         audio_out = "[spoken]"
+    if ramped:
+        tracks = [0] if game_audio else []
+        if meme.get("mic", "off") != "off":
+            tracks.append(1)
+        graph[:0] = ramp.filters(meme["end"] - meme["start"], meme["ramps"], tracks)
     return [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *inputs,
         "-filter_complex", ";".join(graph), "-map", f"[{last}]", "-map", audio_out,
@@ -784,7 +866,7 @@ def preview_dialogue(cfg, source, draft):
         raise SystemExit("Select a recording inside the project.")
     head, _, body = draft.partition("\n---")
     fields = [line for line in head.splitlines()
-              if line.partition(":")[0].strip().lower() in {"start", "end", "speed", "zoom", "audio"}]
+              if line.partition(":")[0].strip().lower() in {"start", "end", "speed", "ramp", "zoom", "audio"}]
     lines = [line for line in body.splitlines() if re.match(r"^[^|]*\|\s*[mf]:", line, re.I)]
     if not lines:
         raise SystemExit("Add an M or F line first.")
@@ -887,7 +969,7 @@ def joined_path(path):
     return path.parent.parent / "cuts" / f"{path.stem}.mp4"
 
 
-def join_parts(cfg, path, ids):
+def join_parts(cfg, path, ids, scratch=None):
     """Render any stale part, then join the parts end to end into joined_path(path).
 
     The compilation draft then renders like any meme, with that file as its clip, so trims, captions,
@@ -896,11 +978,14 @@ def join_parts(cfg, path, ids):
     path = Path(path)
     videos = []
     for src in check_parts(path, ids):
+        if scratch is not None:
+            videos.append(render_only(cfg, src, scratch / src.stem)[1])
+            continue
         video = cfg["work_dir"] / "memes" / src.stem / "final.mp4"
         if not video.is_file() or video.stat().st_mtime < src.stat().st_mtime:
             run(cfg, src)
         videos.append(video)
-    out = joined_path(path)
+    out = joined_path(path) if scratch is None else scratch / "joined.mp4"
     out.parent.mkdir(parents=True, exist_ok=True)
     inputs = [arg for v in videos for arg in ("-i", str(v))]
     chains = "".join(f"[{i}:v]setsar=1[v{i}];" for i in range(len(videos)))
@@ -910,6 +995,8 @@ def join_parts(cfg, path, ids):
                     "-c:v", "libx264", "-preset", "medium", "-crf", "14", "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(out)], check=True)
     head, sep, body = path.read_text().partition("\n---")
+    if scratch is not None:
+        head = "\n".join(line for line in head.splitlines() if line.partition(":")[0].strip().lower() not in ("parts", "clip"))
     keys = {line.partition(":")[0].strip().lower() for line in head.splitlines()}
     clip = out.relative_to(ROOT) if out.is_relative_to(ROOT) else out
     missing = [f"{k}: {v}" for k, v in (("clip", clip), ("start", 0), ("end", f"{media_duration(out):.2f}"))
@@ -919,25 +1006,32 @@ def join_parts(cfg, path, ids):
     return out
 
 
-def run(cfg, path):
-    ids = compilation_parts(path)
-    if ids is not None:
-        join_parts(cfg, path, ids)
-    meme = parse(path, cfg)
+def render_only(cfg, path, out_dir):
+    return render_parsed(cfg, path, out_dir, parse(path, cfg))
+
+
+def render_parsed(cfg, path, out_dir, meme):
     if not meme["clip"].exists():
         raise SystemExit(f"{path}: clip not found: {meme['clip']}")
     if meme["end"] > probe_duration(meme["clip"]) + 0.5:
         raise SystemExit(f"{path}: end is past the end of {meme['clip'].name}")
-    d = cfg["work_dir"] / "memes" / meme["id"]
-    shutil.rmtree(d, ignore_errors=True)
-    d.mkdir(parents=True)
+    d = Path(out_dir)
+    d.mkdir(parents=True, exist_ok=True)
     tracks = audio_track_count(meme["clip"])
     if meme["mic"] != "off" and tracks < 2:
         raise SystemExit("Mic effects need an isolated mic on OBS audio track 2. Set Mic to Off for this recording.")
     game_audio = meme["audio"] in ("game", "both") and tracks > 0
     music = pick_music(cfg) if not meme["sound"] and meme["audio"] in ("music", "both") else None
     out = d / "final.mp4"
-    subprocess.run(build_cmd(cfg, meme, d, out, src_size(meme["clip"]), game_audio, music), check=True)
+    encode(cfg, build_cmd(cfg, meme, d, out, src_size(meme["clip"]), game_audio, music))
+    return meme, out, music
+
+
+def run(cfg, path):
+    if (ids := compilation_parts(path)) is not None:
+        join_parts(cfg, path, ids)
+    d = cfg["work_dir"] / "memes" / Path(path).stem
+    meme, out, music = render_only(cfg, path, d)
     review = cfg["review_dir"]
     review.mkdir(exist_ok=True)
     shutil.copy(out, review / f"{meme['id']}.mp4")
@@ -959,7 +1053,7 @@ def is_draft(path):
     if compilation_parts(path) is not None:  # the parts carry their own captions
         return False
     head, _, body = Path(path).read_text().partition("\n---")
-    if re.search(r"^\s*[\d.: -]+\|\s*(?:edit|M|F):\s*\S", body, re.MULTILINE | re.IGNORECASE):
+    if re.search(r"^\s*[\d.: -]+\|\s*(?:edit|M|F|sub):\s*\S", body, re.MULTILINE | re.IGNORECASE):
         return False
     fields = {}
     for line in head.splitlines():

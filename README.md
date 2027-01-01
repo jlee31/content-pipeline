@@ -227,6 +227,13 @@ once every `publish.intended` platform is recorded. A hand post is logged with
 No platform flag posts to all three; `--yt` / `--tt` / `--ig` pick a subset; `--at 2026-11-20T18:00:00Z` schedules the
 YouTube publish time. Settings in `config.yaml` → `publish:`.
 
+## Shorts Studio
+
+Open a project in **Clips** and choose **Shorts Studio** to select speech,
+combine cuts, follow the action, add subtitles and effects, and preview the
+whole sequence. See the [Studio guide](docs/guides/OPENSHORTS.md) for editing,
+local transcription, optional AI actions, offline tests and OpenShorts credits.
+
 ## Comparing gameplay clips with OpusClip
 
 In **Settings → Compare two AI versions**, choose one recording, mark the moments you wanted to find, then select up to three Storydesk renders and import up to three OpusClip exports from the same footage. Use exports without visible branding. Score each shuffled cut, check the marked moments it contains, and time any editing. Reopen the comparison to resume after a saved vote. Results reveal the sources and compare postable clips per recording, total editing minutes per postable clip, and unique marked moments missed. Comparisons stay on this device. You can repeat the review for additional recordings.
@@ -333,3 +340,25 @@ short-lived Cloudflare tunnel while publishing: `brew install cloudflared`.
 That's it — no auth command and no token refresh (the token doesn't expire). `upload --ig` publishes via the
 Facebook Graph API with those two values. Check the connection any time with
 `.venv/bin/python -m storypipe instagram-status`. Limit: 100 API posts per 24h per account.
+
+### Search recorded speech
+
+Run from the repository root with a recording inside a Storydesk project.
+
+```sh
+.venv/bin/python -m storypipe transcript "content/gta/projects/<slug>/<recording>"
+.venv/bin/python -m storypipe transcript "content/gta/projects/<slug>/<recording>" --query "I can see you"
+```
+
+The first run downloads the English `base.en` model if needed. FFmpeg and
+[faster-whisper](https://github.com/SYSTRAN/faster-whisper) process audio locally.
+The ignored project `scan/` folder stores word timings and recognized text.
+Use `--track 2` for a separate OBS mic when present (default 1), or `--force` to
+refresh the cache. Source size or modification time changes trigger a refresh.
+
+Search matches consecutive words, ignoring case and punctuation and stopping
+at pauses over two seconds. Times mark the matching phrase in the recording.
+Surrounding words provide context. Game dialogue and player speech can both
+appear, and background noise can cause missed or invented words.
+
+The transcript-first workflow was inspired by [ClipsAI](https://github.com/ClipsAI/clipsai).

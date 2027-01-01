@@ -9,3 +9,5 @@ cc: natural
 score: 60
 note: Rank 14/15 for duo. Jason cuts a corner at night and sideswipes a taxi; driver: 'What the hell is wrong with you? Are you f'd in the head?' then in Spanish 'How am I gonna go to work now?'
 ---
+6.8 | sfx:shut-up.mp3
+6.8-8.1 | reaction:airball.gif

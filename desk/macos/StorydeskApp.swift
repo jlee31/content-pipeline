@@ -23,9 +23,29 @@ func appToken() -> String {
 /// A request to the server carrying the app token.
 func appRequest(_ path: String, timeout: TimeInterval) -> URLRequest {
     var req = URLRequest(url: base.appendingPathComponent(path))
+    req.cachePolicy = .reloadIgnoringLocalCacheData
     req.timeoutInterval = timeout
     req.setValue(appToken(), forHTTPHeaderField: "X-Storydesk-Token")
     return req
+}
+
+// A previous build can outlive its window. Only the server can atomically
+// decide whether it is safe to restart, even after a board poll reports idle.
+enum ServerUpdate {
+    private struct Board: Decodable {
+        struct Job: Decodable { let running: Bool }
+        let root: String
+        let version: String
+        let jobs: [Job]?
+    }
+
+    static func shouldRequestRestart(data: Data?, installed: String?, root: String?) -> Bool {
+        guard let data, let installed, !installed.isEmpty, let root, !root.isEmpty,
+              let board = try? JSONDecoder().decode(Board.self, from: data),
+              !board.version.isEmpty, board.version != "dev", board.version != installed,
+              board.root == root else { return false }
+        return !(board.jobs ?? []).contains { $0.running }
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate {
@@ -71,13 +91,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             return nil
         }
         connect(started: false, tries: 0)
-        // build.sh restarts an idle server by killing it; the page keeps polling, so bring a server back
+        // An install can stop the idle server while the window stays open.
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.keepServerUp() }
     }
 
     var checking = false
+    var connecting = false
     func keepServerUp() {
-        guard !checking else { return }
+        guard !checking, !connecting else { return }
         checking = true
         let req = appRequest("api/board", timeout: 2)
         URLSession.shared.dataTask(with: req) { _, resp, err in
@@ -92,20 +113,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     // Load the board, starting the bundled server first if it isn't answering.
-    func connect(started: Bool, tries: Int) {
-        let req = appRequest("api/board", timeout: 0.8)
-        URLSession.shared.dataTask(with: req) { _, resp, _ in
+    func connect(started: Bool, tries: Int, checkBuild: Bool = true) {
+        connecting = true
+        let req = appRequest("api/board", timeout: 2)
+        URLSession.shared.dataTask(with: req) { data, resp, error in
             DispatchQueue.main.async {
                 if (resp as? HTTPURLResponse)?.statusCode == 200 {
-                    self.openBoard()
+                    let installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+                    let root = Bundle.main.object(forInfoDictionaryKey: "StorydeskProjectRoot") as? String
+                    if checkBuild && ServerUpdate.shouldRequestRestart(data: data, installed: installed, root: root) {
+                        self.requestUpdate()
+                    } else {
+                        self.openBoard()
+                    }
                 } else if tries > 40 {
+                    self.connecting = false
                     self.web.loadHTMLString("""
                         <body style="background:#0a0a0f;color:#e6e6ee;font:13px Menlo;padding:80px">
                         storydesk server didn't start on :\(port).<br>See ~/Library/Logs/storydesk.log</body>
                         """, baseURL: nil)
                 } else {
-                    if !started { self.startServer() }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.connect(started: true, tries: tries + 1) }
+                    let start = !started && (error as? URLError)?.code == .cannotConnectToHost
+                    if start { self.startServer() }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        self.connect(started: started || start, tries: tries + 1, checkBuild: checkBuild)
+                    }
+                }
+            }
+        }.resume()
+    }
+
+    func requestUpdate() {
+        var req = appRequest("api/stop-if-idle", timeout: 2)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = Data("{}".utf8)
+        URLSession.shared.dataTask(with: req) { _, response, _ in
+            DispatchQueue.main.async {
+                if (response as? HTTPURLResponse)?.statusCode == 204 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        self.connect(started: false, tries: 0, checkBuild: false)
+                    }
+                } else {
+                    // A job may have started, or the older server may not support idle shutdown.
+                    self.openBoard()
                 }
             }
         }.resume()
@@ -113,6 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     // Hand the page the token (cookie for page + API, a global for media URLs), then load it.
     func openBoard() {
+        connecting = false
         let token = appToken()
         let ucc = web.configuration.userContentController
         ucc.removeAllUserScripts()
@@ -120,7 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                                        injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let cookie = HTTPCookie(properties: [.domain: "127.0.0.1", .path: "/", .name: "storydesk", .value: token])!
         web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) {
-            self.web.load(URLRequest(url: base))
+            self.web.load(URLRequest(url: base, cachePolicy: .reloadIgnoringLocalCacheData))
         }
     }
 
@@ -152,6 +204,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if let hs = j["holes"] as? [[Double]] { holes = hs.compactMap { $0.count == 2 ? (CGFloat($0[0]), CGFloat($0[1])) : nil } }
     }
 
+    // Without this callback WKWebView silently answers false to window.confirm.
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "Confirm action"
+        alert.informativeText = message
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Continue")
+        alert.beginSheetModal(for: window) { response in
+            completionHandler(response == .alertSecondButtonReturn)
+        }
+    }
+
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         let panel = NSOpenPanel()
@@ -178,7 +243,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
 
-    @objc func reload(_ s: Any?) { web.reload() }
+    @objc func reload(_ s: Any?) {
+        if !connecting { connect(started: false, tries: 0) }
+    }
     @objc func zoomIn(_ s: Any?) { setZoom(min(web.pageZoom + 0.1, 2.0)) }
     @objc func zoomOut(_ s: Any?) { setZoom(max(web.pageZoom - 0.1, 0.7)) }
     @objc func zoomReset(_ s: Any?) { setZoom(1.0) }
@@ -215,6 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 }
 
+#if !STORYDESK_TESTING
 @main
 struct Main {
     static func main() {
@@ -226,3 +294,4 @@ struct Main {
         app.run()
     }
 }
+#endif

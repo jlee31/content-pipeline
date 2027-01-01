@@ -269,6 +269,16 @@ def record_upload(cfg, item_id, platform, result):
         _store_upload(con, item_id, platform, _upload_store_fields(platform, result), result.get("at") or stamp)
 
 
+def forget_upload(cfg, item_id, platform):
+    """Delete an item's upload on one platform with its stats and retention, so a new upload starts clean.
+    publish_snapshots stay: they are the immutable history. Returns the removed upload row, or None."""
+    with closing(connect(cfg)) as con, con:
+        row = con.execute("SELECT * FROM uploads WHERE item_id=? AND platform=?", (item_id, platform)).fetchone()
+        for table in ("uploads", "stats", "retention"):
+            con.execute(f"DELETE FROM {table} WHERE item_id=? AND platform=?", (item_id, platform))
+        return dict(row) if row else None
+
+
 def uploads(cfg, item_id=None):
     sql, args = "SELECT * FROM uploads", ()
     if item_id:

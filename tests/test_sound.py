@@ -30,6 +30,12 @@ def test_rejects_bad_ranges(cfg, fake_download):
             sound.fetch(cfg, "u", start, end, name="x", drop=drop)
 
 
+def test_songs_stop_at_a_minute(cfg, fake_download):
+    # YouTube blocks a Short worldwide when claimed music in it runs past one minute.
+    with pytest.raises(SystemExit, match="up to 60 seconds"):
+        sound.fetch(cfg, "u", 0, 61, name="x")
+
+
 def test_refuses_overwrite_without_force(cfg, fake_download):
     sound.fetch(cfg, "u", 0, 3, name="x")
     with pytest.raises(SystemExit, match="exists"):

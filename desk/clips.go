@@ -333,6 +333,26 @@ type Meme struct {
 	MissingRecording bool     `json:"missing_recording,omitempty"` // rendering needs a project video this computer lacks
 }
 
+// rampDelta is how many seconds a draft's `ramp: 3-5 0.5x, 9-10 2x` ranges add to the clip
+// (negative when they speed it up). storypipe/ramp.py validates the ranges when the meme renders.
+func rampDelta(ramps string) float64 {
+	delta := 0.0
+	for _, item := range strings.Split(ramps, ",") {
+		fields := strings.Fields(item)
+		if len(fields) != 2 {
+			continue
+		}
+		a, b, ok := strings.Cut(fields[0], "-")
+		rate, err := strconv.ParseFloat(strings.TrimSuffix(strings.ToLower(fields[1]), "x"), 64)
+		if !ok || err != nil || rate <= 0 {
+			continue
+		}
+		span := clockSecs(b) - clockSecs(a)
+		delta += span/rate - span
+	}
+	return delta
+}
+
 // clockSecs parses "751.5", "12:31.5" or "1:02:03".
 func clockSecs(s string) float64 {
 	t := 0.0
@@ -365,7 +385,7 @@ func scanMemes(root string) []Meme {
 		if filepath.Dir(rel) != memesDir {
 			m.Project = filepath.Base(filepath.Dir(filepath.Dir(rel)))
 		}
-		speed := 1.0
+		speed, ramps := 1.0, ""
 		for _, line := range strings.Split(head, "\n") {
 			k, v, ok := strings.Cut(line, ":")
 			if !ok {
@@ -392,6 +412,8 @@ func scanMemes(root string) []Meme {
 				if f, err := strconv.ParseFloat(v, 64); err == nil && f > 0 {
 					speed = f
 				}
+			case "ramp":
+				ramps = v
 			case "score":
 				if n, err := strconv.Atoi(v); err == nil {
 					m.Score = &n
@@ -403,7 +425,7 @@ func scanMemes(root string) []Meme {
 				m.Beats = append(m.Beats, strings.TrimSpace(line))
 			}
 		}
-		m.Seconds = (clockSecs(m.End) - clockSecs(m.Start)) / speed
+		m.Seconds = (clockSecs(m.End) - clockSecs(m.Start) + rampDelta(ramps)) / speed
 		video := filepath.Join(root, reviewDir, m.ID+".mp4")
 		switch {
 		case posted[m.ID]:

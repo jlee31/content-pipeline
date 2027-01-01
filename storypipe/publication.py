@@ -58,12 +58,20 @@ def record(cfg, log, item_id, platform, result):
         except ValueError:
             pass
     log.setdefault(item_id, {})[platform] = result
-    dest = path(cfg)
+    write(cfg, log)
+    return result
+
+
+def write(cfg, log):
+    """Replace published.json with log. Call it while holding locked()."""
+    replace_text(path(cfg), json.dumps(log, indent=2, ensure_ascii=False))
+
+
+def replace_text(dest, text):
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=dest.parent, delete=False) as temp:
         try:
-            json.dump(log, temp, indent=2, ensure_ascii=False)
+            temp.write(text)
             temp.close()
             Path(temp.name).replace(dest)
         finally:
             Path(temp.name).unlink(missing_ok=True)
-    return result

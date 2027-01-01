@@ -84,9 +84,9 @@ def test_preview_uses_unsaved_lines_and_checked_source(voices, tmp_path, clip_co
     assert np.max(np.abs(samples[12000:24000])) > 0.05
 
 
-def _level(path, start, end):
+def _level(path, start, end, freq=220):
     out = subprocess.run(["ffmpeg", "-hide_banner", "-ss", str(start), "-to", str(end), "-i", path,
-                          "-af", "bandpass=f=220:w=40,volumedetect", "-f", "null", "-"],
+                          "-af", f"bandpass=f={freq}:w=40,volumedetect", "-f", "null", "-"],
                          capture_output=True, text=True).stderr
     return float(out.split("mean_volume:")[1].split("dB")[0])
 
@@ -100,3 +100,26 @@ def test_game_audio_dips_under_speech_but_stays_audible(draft, voices, tmp_path,
     out = tmp_path / "result.mp4"
     dip = _level(out, 3, 3.8) - _level(out, 1.15, 1.4)
     assert 4 < dip < 12, dip
+
+
+def test_overlap_names_the_first_free_second(draft, voices, tmp_path, clip_config):
+    # "Hey" at 0 runs 13680 samples at 24 kHz (0.57s after trimming), so the hint is seconds, not samples.
+    parsed = draft(body="0 | M: Hey\n0.3 | F: Hello", end=2)
+    with pytest.raises(SystemExit, match=r"Move it to 0\.57s or later"):
+        meme.build_cmd(clip_config, parsed, tmp_path, "out")
+
+
+def test_voices_off_keeps_subtitles_but_leaves_speech_out(draft, voices, tmp_path, render_clip, monkeypatch):
+    tone = 0.09 * np.sin(2 * np.pi * 1000 * np.arange(12000) / 24000).astype(np.float32)
+    monkeypatch.setattr(dialogue.KokoroBackend, "speak", lambda self, text, *, voice: (tone, []))
+    parsed = draft(head="voices: off", body="1 | M: Hey", end=4)
+    render_clip(parsed)
+    out = tmp_path / "result.mp4"
+    assert (tmp_path / "line0.png").exists()
+    # The 1 kHz "voice" is no louder while its line is on screen than after it.
+    assert _level(out, 1.15, 1.4, freq=1000) - _level(out, 3, 3.8, freq=1000) < 3
+
+
+def test_voices_must_be_on_or_off(draft):
+    with pytest.raises(SystemExit, match="voices must be on or off"):
+        draft(head="voices: maybe", body="1 | M: Hey")

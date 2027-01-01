@@ -124,7 +124,7 @@ def meme_files(cfg):
     files = list(_legacy_memes(cfg).glob("*.md"))
     if "projects_dir" in cfg:
         files.extend(sorted(cfg["projects_dir"].glob("*/memes/*.md")))
-    return sorted(files, key=lambda path: path.name)
+    return sorted((p for p in files if not (p.name.startswith(".") and ".editor-" in p.name)), key=lambda p: p.name)
 
 
 def canonical_memes(cfg):

@@ -44,9 +44,10 @@ type Job struct {
 	Ended   time.Time `json:"ended"`
 	Lines   []string  `json:"lines"`
 	// Canceled: the user stopped it. ctx ends when the job is canceled; its processes run under it.
-	Canceled bool               `json:"canceled"`
-	ctx      context.Context    `json:"-"`
-	cancel   context.CancelFunc `json:"-"`
+	Canceled    bool               `json:"canceled"`
+	ctx         context.Context    `json:"-"`
+	cancel      context.CancelFunc `json:"-"`
+	studioReply string             // private result, never streamed into the board or job log
 }
 
 type server struct {
@@ -65,6 +66,8 @@ type server struct {
 	projectMu    sync.Mutex // serialize project moves, metadata edits and draft ID allocation
 	statsMu      sync.Mutex
 	statsAttempt time.Time
+	songsSeen    map[string]string
+	songsTried   map[string]string
 }
 
 func (s *server) start(title, key, kind string) *Job {
@@ -436,6 +439,7 @@ func (s *server) board() map[string]any {
 }
 
 type action struct {
+	Reopen   bool   `json:"reopen"`
 	File     string `json:"file"` // recording to move into a new project
 	Platform string `json:"platform"`
 	Do       string `json:"do"`
@@ -658,6 +662,10 @@ func (s *server) projectAction(a action) (string, error) {
 
 func (s *server) act(a action) (string, error) {
 	switch a.Do {
+	case "studio":
+		return s.studioAction(a)
+	case "studio-result":
+		return s.studioResult(a)
 	case "project-new", "project-rename", "project-archive", "project-unarchive", "project-delete":
 		return s.projectAction(a)
 	case "cancel":
@@ -1091,8 +1099,6 @@ func (s *server) act(a action) (string, error) {
 		if err := json.Unmarshal([]byte(a.Text), &in); err != nil || in.T < 0 || in.End <= in.T {
 			return "", fmt.Errorf("set a valid preview range")
 		}
-		// Drafts may specify longer ranges. Keep interactive preview generation bounded.
-		in.End = min(in.End, in.T+90)
 		source := filepath.Join(s.root, f)
 		dir := filepath.Join(s.root, "work", "meme-preview")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -1128,7 +1134,6 @@ func (s *server) act(a action) (string, error) {
 		if in.End <= in.T {
 			in.T, in.End = initialClipRange(in.T-20, s.duration(filepath.Join(s.root, f)))
 		}
-		in.End = min(in.End, in.T+90) // encoded twice inside the request: keep it bounded like meme-preview
 		stem := strings.TrimSuffix(filepath.Base(f), filepath.Ext(f))
 		dir := filepath.Join(s.root, "work", "cc-preview")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -1298,6 +1303,11 @@ func (s *server) act(a action) (string, error) {
 		}
 		s.storypipe("render memes: "+p.Name, p.Slug, "memes", "memes", p.Slug)
 		return "rendering new memes in " + p.Name, nil
+	case "meme-open-capcut", "meme-open-palmier":
+		if err := needMeme(); err != nil {
+			return "", err
+		}
+		return s.openEdited(meme, a.Do, a.Text)
 	case "meme-render":
 		if err := needMeme(); err != nil {
 			return "", err
@@ -1324,7 +1334,11 @@ func (s *server) act(a action) (string, error) {
 		if len(notes) > 16000 || len(a.Text) > 32000 || strings.ContainsRune(notes+a.Text, 0) {
 			return "", fmt.Errorf("revision notes or draft are too large or contain invalid text")
 		}
-		s.storypipe("revise "+meme.ID, meme.ID, "meme-revise", "meme-revise", "--notes="+notes, "--draft="+a.Text, "--", meme.File)
+		args := []string{"meme-revise", "--notes=" + notes, "--draft=" + a.Text, "--", meme.File}
+		if a.Reopen {
+			return s.reviseAndOpen(meme, args)
+		}
+		s.storypipe("revise "+meme.ID, meme.ID, "meme-revise", args...)
 		return "sent revision notes to the agent", nil
 	case "meme-upload":
 		if err := needMeme(); err != nil {
@@ -1348,6 +1362,30 @@ func (s *server) act(a action) (string, error) {
 			return "", err
 		}
 		return s.logPosted(meme.ID, meme.ID, a)
+	case "unpost", "meme-unpost":
+		id := ""
+		if a.Do == "meme-unpost" {
+			if err := needMeme(); err != nil {
+				return "", err
+			}
+			id = meme.ID
+		} else {
+			if err := needRow(); err != nil {
+				return "", err
+			}
+			id = row.ID
+		}
+		if err := plainID(id); err != nil {
+			return "", err
+		}
+		switch a.Platform {
+		case "youtube", "tiktok", "instagram":
+		default:
+			return "", fmt.Errorf("pick the platform the post was deleted from")
+		}
+		// The post was deleted on the platform: forget it so Post uploads the video again.
+		s.storypipe("unpost "+id+" "+a.Platform, a.Key, "posted", "unpost", id, "--platform", a.Platform)
+		return "forgetting " + id + " on " + a.Platform, nil
 	case "meme-posted-all":
 		var ids []string
 		for _, m := range scanMemes(s.root) {
@@ -1667,7 +1705,7 @@ func (s *server) handler() http.Handler {
 // boardFile is the allowlist of project files the board may show.
 func boardFile(rel string) bool {
 	return projectMedia(rel) || strings.HasPrefix(rel, reviewDir+"/") || strings.HasPrefix(rel, "work/scan/") || strings.HasPrefix(rel, cutsDir+"/") ||
-		strings.HasPrefix(rel, "work/cc-preview/") || strings.HasPrefix(rel, "work/meme-preview/") ||
+		strings.HasPrefix(rel, "work/editor-export/") || strings.HasPrefix(rel, "work/cc-preview/") || strings.HasPrefix(rel, "work/meme-preview/") ||
 		((strings.HasPrefix(rel, recordingsDir+"/") || strings.HasPrefix(rel, legacyVideos+"/")) && videoExtRe.MatchString(rel)) || // the clips player
 		((strings.HasPrefix(rel, soundsDir+"/") || strings.HasPrefix(rel, trendingDir+"/") || strings.HasPrefix(rel, musicDir+"/")) && soundExtRe.MatchString(rel)) ||
 		(strings.HasPrefix(rel, reactionDir+"/") && reactionExtRe.MatchString(rel)) ||
@@ -1685,12 +1723,18 @@ func serve(root, addr string) error {
 	srv := &http.Server{Addr: addr, Handler: s.handler()}
 	done := make(chan error, 1)
 	go func() { done <- srv.ListenAndServe() }()
-	select {
-	case err := <-done:
-		return err
-	case <-s.stop:
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		return srv.Shutdown(ctx)
+	ticker := time.NewTicker(4 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			s.importSongs()
+		case err := <-done:
+			return err
+		case <-s.stop:
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			return srv.Shutdown(ctx)
+		}
 	}
 }

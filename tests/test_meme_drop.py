@@ -53,6 +53,11 @@ def test_drop_zero_has_no_muffle_or_flash(command):
     assert "lowpass" not in graph(cmd) and "color=c=white" not in " ".join(cmd)
 
 
+def test_sound_without_drop_keeps_gameplay_under_the_song(command):
+    # The song is the main track from frame one; gameplay sits behind it the whole clip.
+    assert "volume=0.35[game]" in graph(command(""))
+
+
 def test_audio_music_with_sound_drops_game_audio(command):
     assert "[0:a:0]" not in graph(command("audio: music"))
 
@@ -109,10 +114,29 @@ def test_reaction_image_render_finishes(ext, tmp_path, draft, render_clip, monke
     # ffmpeg 9 never ends `-stream_loop -1 -t N -i photo.jpeg`; a JPEG reaction hung every render.
     from PIL import Image
     image = tmp_path / f"face.{ext}"
-    Image.effect_noise((480, 334), 64).convert("RGB").save(image)  # tiny JPEGs never showed the hang
+    photo = Image.effect_noise((480, 334), 64).convert("RGB")
+    photo.paste("red", (140, 0, 340, 334))
+    photo.save(image)
     monkeypatch.setattr(meme, "ROOT", tmp_path)
     (tmp_path / "assets/reactions").mkdir(parents=True)
     image.rename(tmp_path / "assets/reactions" / image.name)
     parsed = draft(body=f"2 | reaction: {image.name}\n", end=4)
     assert parsed["reactions"], parsed
     assert abs(render_clip(parsed) - 4) < 0.2
+    # Sample the rendered frame mid-cue. The whole photo shows, letterboxed on black, not cropped to fill.
+    from PIL import ImageStat
+    pixels = subprocess.check_output([
+        "ffmpeg", "-v", "error", "-ss", "3", "-i", tmp_path / "result.mp4",
+        "-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-",
+    ])
+    frame = Image.frombytes("RGB", (360, 640), pixels)
+
+    def mean(x, y):
+        return ImageStat.Stat(frame.crop((x, y, x + 24, y + 24))).mean
+
+    r, g, b = mean(168, 308)
+    assert r > 200 and max(g, b) < 60  # the red stripe in the middle
+    for x in (8, 328):  # the noisy edges either side of it survive (a fill crop cuts them off)
+        r, g, b = mean(x, 308)
+        assert not (r > 200 and max(g, b) < 60) and max(r, g, b) > 40
+    assert max(mean(168, 8)) < 20 and max(mean(168, 608)) < 20  # black bars above and below
