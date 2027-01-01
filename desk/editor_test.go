@@ -9,6 +9,12 @@ import (
 )
 
 func TestEditedOpen(t *testing.T) {
+	for _, editor := range []string{"capcut", "palmier"} {
+		t.Run(editor, func(t *testing.T) { testEditedOpen(t, editor) })
+	}
+}
+
+func testEditedOpen(t *testing.T, editor string) {
 	s := studioFixture(t)
 	file := filepath.Join(s.root, testFolder, "memes", "edit.md")
 	draft := "clip: " + testVideo + "\nstart: 0\nend: 0.6\ncaption: Hello\n---\n"
@@ -19,11 +25,16 @@ func TestEditedOpen(t *testing.T) {
 		}
 	}
 	write(file, "invalid saved text")
+	if editor == "palmier" {
+		fixtures, _ := filepath.Abs("../tests")
+		t.Setenv("PYTHONPATH", s.root+":"+fixtures)
+		write(filepath.Join(s.root, "sitecustomize.py"), "from storypipe import palmier\nfrom fake_editor import FakePalmier\npalmier.Palmier = FakePalmier\n")
+	}
 	write(filepath.Join(s.root, "open"), "#!/bin/sh\necho \"$@\" > \"$OPEN_LOG\"\n")
 	t.Setenv("OPEN_LOG", filepath.Join(s.root, "opened"))
 	t.Setenv("PATH", s.root+":"+os.Getenv("PATH"))
 	body, _ := json.Marshal(map[string]string{"draft": draft})
-	a := action{Do: "meme-open-capcut", Text: string(body)}
+	a := action{Do: "meme-open-" + editor, Text: string(body)}
 	if _, err := s.act(a); err == nil {
 		t.Fatal("accepted missing ID")
 	}
@@ -38,6 +49,12 @@ func TestEditedOpen(t *testing.T) {
 	}
 	j := waitJob(t, s, a.Key)
 	opened, _ := os.ReadFile(os.Getenv("OPEN_LOG"))
+	if editor == "palmier" {
+		if !j.OK || strings.TrimSpace(string(opened)) != "-a PalmierPro" || !strings.Contains(j.Lines[len(j.Lines)-1], "layout") {
+			t.Fatalf("%s %v", opened, j.Lines)
+		}
+		return
+	}
 	realRoot, _ := filepath.EvalSymlinks(s.root)
 	if !j.OK || !strings.HasPrefix(string(opened), "-a CapCut "+filepath.Join(realRoot, "work/editor-export/edit/edit-")) {
 		t.Fatalf("%s %v", opened, j.Lines)

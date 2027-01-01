@@ -9,9 +9,12 @@ import (
 )
 
 type editorResult struct {
-	Video    string
-	Meme     string
-	Duration float64
+	Video     string
+	Meme      string
+	Duration  float64
+	Timeline  string
+	Layers    int
+	Fallbacks []string
 }
 
 func (s *server) openEdited(m *Meme, action, text string) (string, error) {
@@ -34,10 +37,14 @@ func (s *server) openEdited(m *Meme, action, text string) (string, error) {
 		os.Remove(f.Name())
 		return "", err
 	}
-	j := s.start("CapCut edits: "+m.ID, m.ID, action)
+	command, title := "editor-export", "CapCut edits: "
+	if action == "meme-open-palmier" {
+		command, title = "palmier-edit", "Palmier edits: "
+	}
+	j := s.start(title+m.ID, m.ID, action)
 	go func() {
 		defer os.Remove(f.Name())
-		ok := s.runStorypipe(j, "editor-export", m.File, "--draft-file", f.Name())
+		ok := s.runStorypipe(j, command, m.File, "--draft-file", f.Name())
 		if ok {
 			ok = s.launchEditor(j)
 		}
@@ -48,7 +55,27 @@ func (s *server) openEdited(m *Meme, action, text string) (string, error) {
 
 func (s *server) launchEditor(j *Job) bool {
 	var result editorResult
-	if len(j.Lines) == 0 || json.Unmarshal([]byte(j.Lines[len(j.Lines)-1]), &result) != nil || result.Video == "" || result.Meme != j.Key {
+	if len(j.Lines) == 0 || json.Unmarshal([]byte(j.Lines[len(j.Lines)-1]), &result) != nil {
+		s.log(j, "invalid editor response")
+		return false
+	}
+	if j.Kind == "meme-open-palmier" {
+		if result.Timeline == "" || result.Layers < 1 {
+			s.log(j, "missing Palmier timeline")
+			return false
+		}
+		if err := exec.Command("open", "-a", "PalmierPro").Run(); err != nil {
+			s.log(j, err.Error())
+			return false
+		}
+		message := fmt.Sprintf("Palmier opened %d layers", result.Layers)
+		if len(result.Fallbacks) > 0 {
+			message += " · baked into video: " + strings.Join(result.Fallbacks, ", ")
+		}
+		s.log(j, message)
+		return true
+	}
+	if result.Video == "" || result.Meme != j.Key {
 		s.log(j, "invalid editor response")
 		return false
 	}

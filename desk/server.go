@@ -1290,7 +1290,7 @@ func (s *server) act(a action) (string, error) {
 		}
 		s.storypipe("render memes: "+p.Name, p.Slug, "memes", "memes", p.Slug)
 		return "rendering new memes in " + p.Name, nil
-	case "meme-open-capcut":
+	case "meme-open-capcut", "meme-open-palmier":
 		if err := needMeme(); err != nil {
 			return "", err
 		}

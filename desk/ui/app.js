@@ -37,6 +37,12 @@ async function poll() {
     pollShown = seq;
     if (S.data) { // a job that was running last poll and isn't now: success / failure sound
       const was = new Set(S.data.jobs.filter((j) => j.running).map((j) => j.id));
+      const previous = new Set(S.data.jobs.map((j) => j.id));
+      for (const j of d.jobs) {
+        if (j.running || (previous.has(j.id) && !was.has(j.id))) continue;
+        if (j.kind === "meme-open-palmier" || (j.kind === "meme-open-capcut" && (!j.ok || j.lines?.at(-1)?.includes("Finder"))))
+          toast(j.lines?.at(-1) || j.title, !j.ok);
+      }
       const ended = d.jobs.filter((j) => was.has(j.id) && !j.running);
       for (const j of ended) if (j.kind === "youtube-login") ytCheck(j.key.replace(/^youtube-/, ""));
       if (S.tab === "stats" && ended.some((j) => j.kind === "stats-pull")) loadStats();
@@ -1354,7 +1360,8 @@ function renderOverlayLive() {
       m.status !== "posted" && `<button class="btn ${m.status === "new" || m.status === "stale" ? "primary" : ""}" data-do="meme-render" ${noSource ? 'title="Recording missing"' : ""} ${live || noSource ? "disabled" : ""}>▶ ${m.status === "rendered" ? "RE-RENDER" : "MOVE TO REVIEW"}</button>`,
       m.status === "rendered" && postButtons("meme-upload", live),
       m.status === "rendered" && armBtn("meme-posted", "✓ MARK POSTED · DETAILS MISSING", "danger"),
-      (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="palmier">PALMIER PRO</button>`,
+      (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="meme-open-palmier" title="Rebuild Storydesk layers in Palmier Pro">PALMIER (EDITS)</button>`,
+      (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="palmier">PALMIER RAW + GRADE</button>`,
       (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="meme-open-capcut" title="All edits are baked in. Music uses sound: or a random pick fixed for this draft and source.">CAPCUT (EDITED)</button>`,
       (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="open-capcut">RAW IN CAPCUT</button>`,
       `<button class="btn" data-do="meme-edit">✎ EDIT FILE</button>`,
