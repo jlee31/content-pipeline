@@ -63,7 +63,7 @@ def plan(cfg, meme_path, draft=None):
     base = dict(path=str(item["clip"]), source=[item["start"], item["end"]], speed=item["speed"],
                 transform={k: item[k] for k in ("layout", "zoom", "frame")})
     return dict(fps=fps, size=[video["width"], height], base=base, overlays=overlays, audio=audio,
-                key=key, file=str(path), text=text, duration=dur, cc=item["cc"])
+                joined=parts is not None, key=key, file=str(path), text=text, duration=dur, cc=item["cc"])
 
 
 def prepare_base(cfg, data, images, audio):
@@ -102,6 +102,7 @@ def prepare_base(cfg, data, images, audio):
     video = folder / f"{path.stem}-{data['key']}-{int(images)}{int(audio)}-base.mp4"
     if not video.exists():
         with TemporaryDirectory(dir=folder) as scratch:
+            cfg = dict(cfg, joined_editor_audio=data["joined"], video=dict(cfg["video"], fps=data["fps"]))
             _, out, _ = meme.render_parsed(cfg, path, scratch, item)
             out.replace(video)
     return video, baked, bool(item["drop"])

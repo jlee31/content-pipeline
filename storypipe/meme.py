@@ -739,6 +739,9 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         next_in += 1
         duck = f",volume='if(lt(t,{drop:.3f}),1,{POST_DROP_GAME_VOL})':eval=frame"
     game = f"[0:a:0]asetpts=PTS-STARTPTS,{atempo(sp)}loudnorm=I={mc['loudness']}:TP=-1.5:LRA=11{duck}[game]"
+    if cfg.get("joined_editor_audio"):
+        # Joined parts already passed through loudnorm. Normalizing a silent join can produce NaNs.
+        game = f"[0:a:0]asetpts=PTS-STARTPTS,{atempo(sp)}anull{duck}[game]"
     if music:
         inputs += ["-stream_loop", "-1", "-ss", str(music["start"]), "-i", music["file"]]
         mus = cfg["music"]

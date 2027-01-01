@@ -160,6 +160,9 @@ func memeFiles(root string) []string {
 	for _, dir := range dirs {
 		entries, _ := os.ReadDir(dir)
 		for _, entry := range entries {
+			if strings.HasPrefix(entry.Name(), ".") && strings.Contains(entry.Name(), ".editor-") {
+				continue
+			}
 			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".md") {
 				out = append(out, filepath.Join(dir, entry.Name()))
 			}

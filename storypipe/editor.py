@@ -38,8 +38,13 @@ def export(cfg, path, draft=None, out=None):
             with TemporaryDirectory(dir=folder) as scratch:
                 if (parts := meme.compilation_parts(temp)) is not None:
                     meme.join_parts(cfg, temp, parts, Path(scratch))
+                    cfg = dict(cfg, joined_editor_audio=True)
                 _, rendered, _ = meme.render_only(cfg, temp, Path(scratch))
-                rendered.replace(video)
+                # A concurrent export may already have fixed the music for this key.
+                try:
+                    video.hardlink_to(rendered)
+                except FileExistsError:
+                    pass
     return {"video": str(video), "meme": path.stem, "duration": meme.probe_duration(video)}
 
 

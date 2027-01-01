@@ -75,3 +75,19 @@ def test_rebuild(scene, images):
     assert dict(fake.calls)["apply_color"]["temperature"] == 7300
     assert dict(fake.calls)["add_clips"]["entries"][0]["startFrame"] == 30
     assert "export_project" not in dict(fake.calls)
+
+
+def test_private_compilation(scene):
+    from storypipe import editor, projects
+    cfg, path = scene
+    cfg.update(memes_dir=path.parent, projects_dir=path.parent / "projects")
+    second = path.with_name("second.md")
+    second.write_text(path.read_text())
+    joined = path.with_name("both.md")
+    joined.write_text("parts: sample, second\n---\n")
+    with editor.snapshot(cfg, joined) as (temp, _):
+        assert temp not in projects.meme_files(cfg)
+    result = editor.export(cfg, joined)
+    assert result["duration"] == pytest.approx(2, abs=.12)
+    assert joined.read_text() == "parts: sample, second\n---\n"
+    assert not cfg["review_dir"].exists()

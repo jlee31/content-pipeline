@@ -25,6 +25,10 @@ func testEditedOpen(t *testing.T, editor string) {
 		}
 	}
 	write(file, "invalid saved text")
+	write(filepath.Join(filepath.Dir(file), ".edit.editor-session.md"), draft)
+	if len(scanMemes(s.root)) != 1 {
+		t.Fatal("temporary draft leaked onto board")
+	}
 	if editor == "palmier" {
 		fixtures, _ := filepath.Abs("../tests")
 		t.Setenv("PYTHONPATH", s.root+":"+fixtures)
