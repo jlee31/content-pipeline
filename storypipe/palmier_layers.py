@@ -1,4 +1,5 @@
 """Plan frame-aligned Storydesk layers independently of a live editor."""
+import subprocess
 from pathlib import Path
 
 from storypipe import editor, meme
@@ -113,10 +114,19 @@ def send_layers(cfg, plan, name, client=None, export=False):
 
     p = client or palmier.Palmier()
     tools = palmier_tools.discover(p)
-    props = lambda tool: palmier_tools.properties(tools, tool)
+    return _send(cfg, plan, name, p, tools, export, set())
+
+
+def _send(cfg, plan, name, p, tools, export, disabled):
+    from storypipe import palmier, palmier_tools
+
+    def props(tool):
+        return palmier_tools.properties(tools, tool)
+
+
     entry = props("add_clips").get("entries", {}).get("items", {}).get("properties", {})
     create = next((t for t in ("create_track", "add_track") if {"name", "type"} <= props(t).keys()), None)
-    tagged = bool(create and "trackId" in props("delete_track") and "trackId" in entry)
+    tagged = bool("tracks" not in disabled and create and "trackId" in props("delete_track") and "trackId" in entry)
     palmier.open_project(p, "Storydesk 9x16", "9:16")
     fps = plan["fps"]
     layers = []
@@ -128,7 +138,13 @@ def send_layers(cfg, plan, name, client=None, export=False):
             for part in layer.get("frames", [layer]):
                 file = part[key]
                 if file not in refs:
-                    refs[file] = p.call("import_media", source={"path": file})["mediaRef"]
+                    source = file
+                    if key == "path" and "gain" not in entry and layer["gain"] != 1:
+                        folder = cfg["work_dir"] / "editor-export" / Path(plan["file"]).stem / "layers"
+                        source = str(folder / f"{plan['key']}-audio-{len(refs)}.wav")
+                        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", file,
+                                        "-af", f"volume={layer['gain']}", source], check=True)
+                    refs[file] = p.call("import_media", source={"path": source})["mediaRef"]
         return refs
 
     def try_import(items, key, supported):
@@ -139,8 +155,8 @@ def send_layers(cfg, plan, name, client=None, export=False):
         except (SystemExit, KeyError):
             return {}
 
-    images = try_import(plan["overlays"], "png", tagged)
-    sounds = try_import(plan["audio"], "path", tagged and "gain" in entry)
+    images = try_import(plan["overlays"], "png", tagged and "images" not in disabled)
+    sounds = try_import(plan["audio"], "path", tagged and "audio" not in disabled)
     video, effects, drop = prepare_base(cfg, plan, bool(images), bool(sounds))
     baked.update(effects)
     base = palmier.media_ref(p, video)
@@ -159,7 +175,7 @@ def send_layers(cfg, plan, name, client=None, export=False):
             start = frame.get("offset", 0)
             clip = dict(mediaRef=refs[frame["png" if visual else "path"]], startFrame=frame["start"],
                         source=[start / fps, (start + length) / fps])
-            if not visual:
+            if not visual and "gain" in entry:
                 clip["gain"] = layer["gain"]
             entries.append(clip)
         if entries:
@@ -177,13 +193,25 @@ def send_layers(cfg, plan, name, client=None, export=False):
         timeline = p.call("create_timeline", name=name, **options)["timelineId"]
     if not old or tagged:
         previous = p.call("get_timeline").get("tracks", []) if old else []
+        added = []
         for track, kind, entries in layers:
-            if tagged:
-                created = p.call(create, name=track, type=kind)
-                track_id = created.get("trackId") or created["id"]
-                for entry_data in entries:
-                    entry_data["trackId"] = track_id
-            clips = p.call("add_clips", entries=entries)["clips"]
+            try:
+                if tagged:
+                    created = p.call(create, name=track, type=kind)
+                    track_id = created.get("trackId") or created["id"]
+                    added.append(track_id)
+                    for entry_data in entries:
+                        entry_data["trackId"] = track_id
+                clips = p.call("add_clips", entries=entries)["clips"]
+            except SystemExit:
+                if not tagged:
+                    raise
+                # Some versions import an asset but reject placing it on the timeline.
+                # Roll back only this attempt. The prior edit stays intact until success.
+                for track_id in reversed(added):
+                    p.call("delete_track", trackId=track_id)
+                missing = "tracks" if track == "sd:base" else "audio" if kind == "audio" else "images"
+                return _send(cfg, plan, name, p, tools, export, disabled | {missing})
             if track == "sd:base" and plan["cc"]:
                 p.call("apply_color", clipIds=[clips[0]["id"]], reset=True, **palmier.LOOKS[plan["cc"]])
         for tr in previous:

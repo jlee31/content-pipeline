@@ -91,3 +91,20 @@ def test_private_compilation(scene):
     assert result["duration"] == pytest.approx(2, abs=.12)
     assert joined.read_text() == "parts: sample, second\n---\n"
     assert not cfg["review_dir"].exists()
+
+
+def test_image_placement_fallback(scene):
+    from fake_editor import FakePalmier
+    from storypipe.palmier_layers import plan, send_layers
+
+    class NoImages(FakePalmier):
+        def call(self, tool, **args):
+            if tool == "add_clips" and self.tracks[-1]["name"] == "sd:caption":
+                raise SystemExit("still placement unsupported")
+            return super().call(tool, **args)
+
+    cfg, path = scene
+    client = NoImages()
+    result = send_layers(cfg, plan(cfg, path), "sample-edit", client)
+    assert "caption" in result["fallbacks"]
+    assert [t["name"] for t in client.tracks] == ["manual", "sd:base"]
