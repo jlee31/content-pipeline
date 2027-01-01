@@ -27,11 +27,11 @@ def capabilities(tools):
     entries = properties(tools, "add_clips").get("entries", {}).get("items", {}).get("properties", {})
     return {
         "vertical": [name for name in ("manage_project", "create_timeline") if "aspectRatio" in properties(tools, name)],
-        "tracks": [name for name in ("create_track", "delete_track", "add_track", "manage_tracks") if properties(tools, name)],
+        "tracks": "manage_tracks" if "remove" in properties(tools, "manage_tracks") else None,
         "image": [t["name"] for t in tools if "image" in json.dumps(t).lower() and t["name"] in ("import_media", "add_clips")],
-        "transform": "add_clips" if "transform" in entries else None,
-        "audio": "add_clips" if "trackId" in entries and "startFrame" in entries else None,
-        "speed": "add_clips" if "speed" in entries else None,
+        "transform": "set_clip_properties" if "transform" in properties(tools, "set_clip_properties") else None,
+        "audio": "add_clips" if "trackIndex" in entries and "startFrame" in entries else None,
+        "speed": "set_clip_properties" if "speed" in properties(tools, "set_clip_properties") else None,
         "text": [t["name"] for t in tools if "text" in t["name"]],
     }
 
