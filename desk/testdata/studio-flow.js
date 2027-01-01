@@ -73,6 +73,21 @@ async function exercise() {
     assert.ok(get('[data-open="meme"][data-key="studio-x-board-flow"]'));
     op("draft").click();
     await until(()=>get("#meme-draft"),"board draft");
+    const requestBefore = w.fetch;
+    let sent;
+    w.fetch = (url,opts) => {
+      if (url !== "/api/act") return requestBefore(url,opts);
+      sent = JSON.parse(opts.body);
+      return Promise.resolve(new Response("{}"));
+    };
+    const field = get("#meme-draft"), saved = field.value;
+    field.value += "\n0 | UNSAVED";
+    get('[data-meme-tool="meme-open-capcut"]').click();
+    assert.equal(sent.do,"meme-open-capcut");
+    assert.ok(sent.key && !sent.key.includes("/"));
+    assert.equal(JSON.parse(sent.text).draft,field.value);
+    field.value = saved;
+    w.fetch = requestBefore;
     assert.match(get("#meme-draft").value,/fx:zoom_pulse/);
     await until(()=>get("#meme-preview-player")?.src.includes("meme-preview"),"joined source preview");
     get("[data-studio-draft]").click();

@@ -1290,6 +1290,11 @@ func (s *server) act(a action) (string, error) {
 		}
 		s.storypipe("render memes: "+p.Name, p.Slug, "memes", "memes", p.Slug)
 		return "rendering new memes in " + p.Name, nil
+	case "meme-open-capcut":
+		if err := needMeme(); err != nil {
+			return "", err
+		}
+		return s.openEdited(meme, a.Do, a.Text)
 	case "meme-render":
 		if err := needMeme(); err != nil {
 			return "", err
@@ -1645,7 +1650,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("/file/", func(w http.ResponseWriter, r *http.Request) {
 		rel := strings.TrimPrefix(r.URL.Path, "/file/")
 		ok := projectMedia(rel) || strings.HasPrefix(rel, reviewDir+"/") || strings.HasPrefix(rel, "work/scan/") || strings.HasPrefix(rel, cutsDir+"/") ||
-			strings.HasPrefix(rel, "work/cc-preview/") || strings.HasPrefix(rel, "work/meme-preview/") ||
+			strings.HasPrefix(rel, "work/editor-export/") || strings.HasPrefix(rel, "work/cc-preview/") || strings.HasPrefix(rel, "work/meme-preview/") ||
 			((strings.HasPrefix(rel, recordingsDir+"/") || strings.HasPrefix(rel, legacyVideos+"/")) && videoExtRe.MatchString(rel)) || // the clips player
 			((strings.HasPrefix(rel, soundsDir+"/") || strings.HasPrefix(rel, trendingDir+"/") || strings.HasPrefix(rel, musicDir+"/")) && soundExtRe.MatchString(rel)) ||
 			(strings.HasPrefix(rel, reactionDir+"/") && reactionExtRe.MatchString(rel)) ||

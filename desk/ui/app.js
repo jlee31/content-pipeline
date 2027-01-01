@@ -1355,7 +1355,8 @@ function renderOverlayLive() {
       m.status === "rendered" && postButtons("meme-upload", live),
       m.status === "rendered" && armBtn("meme-posted", "✓ MARK POSTED · DETAILS MISSING", "danger"),
       (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="palmier">PALMIER PRO</button>`,
-      (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="open-capcut">CAPCUT</button>`,
+      (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="meme-open-capcut" title="All edits are baked in. Music uses sound: or a random pick fixed for this draft and source.">CAPCUT (EDITED)</button>`,
+      (m.status === "new" || m.status === "stale" || (m.status === "rendered" && S.open.editClip)) && `<button class="btn" data-meme-tool="open-capcut">RAW IN CAPCUT</button>`,
       `<button class="btn" data-do="meme-edit">✎ EDIT FILE</button>`,
       m.clip && !noSource && `<button class="btn" data-reveal="${esc(m.clip)}">SOURCE IN FINDER</button>`,
       m.video && `<button class="btn" data-reveal="${esc(m.video)}">RENDER IN FINDER</button>`,
@@ -1605,6 +1606,9 @@ document.addEventListener("click", async (e) => {
     const m = S.data.memes.find((x) => x.id === S.open?.key);
     if (!m) return;
     const values = memeDraftFields($("#meme-draft").value);
+    if (external.dataset.memeTool.startsWith("meme-open-")) {
+      return void act({ do: external.dataset.memeTool, key: m.id, text: JSON.stringify({ draft: $("#meme-draft").value }) });
+    }
     const params = { do: external.dataset.memeTool, key: values.clip || m.clip, text: JSON.stringify({
       t: clockSeconds(values.start || m.start), end: clockSeconds(values.end || m.end), preset: values.cc || "",
     }) };
