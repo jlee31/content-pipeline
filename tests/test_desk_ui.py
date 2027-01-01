@@ -120,6 +120,19 @@ def test_a_reworded_or_cleared_youtube_title_drops_its_pattern():
     assert blank == {"caption": "one"}
 
 
+def test_an_unfinished_speed_range_stays_with_its_clip():
+    start = re.search(r"^const rampStart = .*$", CODE, re.M).group(0)
+    begin = re.search(r"ON\.rampFrom = (.*);$", CODE, re.M).group(1)
+    script = f"""
+      const S = {{}}, pausedFootage = () => 12; let id = "a"; const pickedClip = () => ({{ id }});
+      {start}
+      ({begin})(); const own = rampStart(pickedClip()); id = "b";
+      console.log(JSON.stringify([own, rampStart(pickedClip())]));"""
+    assert json.loads(subprocess.check_output(["node", "-e", script], text=True)) == [12, None]
+    assert "function rampList(m, t)" in CODE and "${rampList(m, t)}" in CODE
+    assert CODE.count("S.rampFrom =") == 3 and CODE.count("S.rampFrom.at") == 1  # everything else reads rampStart
+
+
 def test_the_studio_uses_only_functions_the_page_has():
     """Shorts Studio came from the older screens. A helper missing here would only fail when its button is pressed."""
     studio = (UI / "studio.js").read_text()

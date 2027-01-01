@@ -141,7 +141,8 @@ const Draft = (() => {
   }
 
   // How long a YouTube title is once storypipe has turned its dashes into commas (clean.py, human).
-  const titleLength = (title) => title.trim().replace(/(\d)\s*[\u2013\u2014]\s*(\d)/g, "$1-$2").replace(/\s*[\u2013\u2014]+\s*/g, ", ").length;
+  const titleLength = (title) => title.trim().replace(/(\d)\s*[\u2013\u2014]\s*(\d)/g, "$1-$2").replace(/\s*[\u2013\u2014]+\s*/g, ", ")
+    .replace(/^,\s*|,\s*$/gm, "").replace(/,\s*([,.!?:;])/g, "$1").length;
 
   return { titleLength, late, split, seconds, typedNumber, clock, fields, set, remove, timing, music, cues, addCue, editCue, retime };
 })();

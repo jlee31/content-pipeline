@@ -75,7 +75,6 @@ function openClip(slug, id) {
 }
 ON.clip = (t) => {
   pauseMedia();
-  S.rampFrom = null;
   S.picked.edit = t.dataset.v;
   S.exact = null;
 };
@@ -310,7 +309,7 @@ function trimTab(m, f) {
   return `<div class="row top">${nudge("Starts at", "start", t.start)}${nudge("Ends at", "end", t.end)}</div>
     <p class="sub">Each press moves it half a second. You can also drag the ends of the bar under the video. Sounds and voices stay with the picture.</p>
     ${choices("Speed", "speed", speeds.some(([v]) => +v === t.rate) ? speeds : [...speeds, [t.rate, t.rate + "×"]], t.rate)}
-    ${rampList(t)}
+    ${rampList(m, t)}
     ${lineChoices("Framing", "zoom", zooms.some(([v]) => v === zoom) ? zooms : [...zooms, [zoom, zoom + "×"]], zoom)}
     <div class="panel pad"><b>The video is ${s} seconds</b><span class="sub">${s < 8 ? "Short. 8 to 20 seconds usually works best." : s <= 20 ? "A good length." : s <= 60 ? "Long. Keep it only if something happens the whole way through." : "Very long for a clip."}</span></div>`;
 }
@@ -324,12 +323,12 @@ ON.nudge = (t) => {
   if (v && p?.src) v.pause(), (v.currentTime = Math.max(0, at - p.start - (side === "end" ? 1 : 0)));
 };
 // Parts of the clip with their own speed.
-function rampList(t) {
+function rampList(m, t) {
   const rates = [["0.5", "Half speed"], ["0.75", "Slow"], ["1.5", "Fast"], ["2", "Double"], ["3", "3×"], ["4", "4×"]];
   return `<div class="field"><span class="label">Slow down or speed up one part</span>
     ${t.ramps.length ? `<div class="panel cues">${t.ramps.map((r, i) => `<div class="cue-row"><span class="grow">${Draft.clock(t.at(r.start))} to ${Draft.clock(t.at(r.end))}<br><span class="sub">${r.rate}× speed</span></span>
       ${btn("Play", "rampPlay", { cls: "quiet", v: i })}${btn("Remove", "rampRemove", { cls: "quiet", v: i })}</div>`).join("")}</div>` : ""}
-    <div class="row">${S.rampFrom == null ? btn("Start it where the video is paused", "rampFrom") : `<span>From ${Draft.clock(t.at(S.rampFrom - t.start))} to <span class="paused-at">${Draft.clock(Math.round(pausedAt() * 10) / 10)}</span></span>
+    <div class="row">${rampStart(m) == null ? btn("Start it where the video is paused", "rampFrom") : `<span>From ${Draft.clock(t.at(rampStart(m) - t.start))} to <span class="paused-at">${Draft.clock(Math.round(pausedAt() * 10) / 10)}</span></span>
       ${select("ramp-rate", rates, S.rampRate || "0.5", 'class="slim" data-in="rampRate" aria-label="Speed of this part"')}${btn("End it here", "rampAdd")}${btn("Cancel", "rampStop", { cls: "quiet" })}`}</div></div>`;
 }
 const setRamps = (ramps) => change(pickedClip(), (d) => Draft.retime(d, { ramps }));
@@ -338,11 +337,13 @@ const pausedFootage = () => {
   const { v, p, t } = clipNow();
   return Math.round(Math.max(t.start, Math.min(t.end, p?.src && v ? v.currentTime + p.start : t.start)) * 10) / 10;
 };
-ON.rampFrom = () => (S.rampFrom = pausedFootage());
+// An unfinished range belongs to the clip it was started on.
+const rampStart = (m) => (S.rampFrom?.id === m.id ? S.rampFrom.at : null);
+ON.rampFrom = () => (S.rampFrom = { id: pickedClip().id, at: pausedFootage() });
 ON.rampStop = () => (S.rampFrom = null);
 IN.rampRate = (t) => (S.rampRate = t.value);
 ON.rampAdd = () => {
-  const { t } = clipNow(), [a, b] = [S.rampFrom, pausedFootage()].map((at) => Math.max(0, Math.min(t.length, at - t.start))).sort((x, y) => x - y);
+  const { t } = clipNow(), [a, b] = [rampStart(pickedClip()), pausedFootage()].map((at) => Math.max(0, Math.min(t.length, at - t.start))).sort((x, y) => x - y);
   if (b - a < Ramp.SHORTEST) return toast("Move the video to where that part ends first", { bad: true });
   setRamps(Ramp.add(t.ramps, a, b, Number($("#ramp-rate").value)));
   S.rampFrom = null;

@@ -200,6 +200,7 @@ def test_trimming_moves_speed_ranges_and_spoken_words_with_the_footage(parse):
 
 
 def test_title_length_matches_storypipe():
-    for title in ("a\u2014b", "2 \u2013 5 ways", "plain \u26a0\ufe0f", "one \u2014 two\u2014three \U0001F62D"):
+    for title in ("a\u2014b", "2 \u2013 5 ways", "plain \u26a0\ufe0f", "one \u2014 two\u2014three \U0001F62D",
+                  "\u2014 he left \u2014", "wait \u2014, what \u2014!"):
         size = len(human(title).encode("utf-16-le")) // 2
         assert js(f"console.log(D.titleLength({json.dumps(title)}));") == size
