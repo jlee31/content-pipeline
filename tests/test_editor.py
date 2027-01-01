@@ -71,7 +71,9 @@ def test_rebuild(scene, images):
         result = send_layers(cfg, data, "sample-edit", fake)
         assert result["timeline"] == "existing"
         assert ("caption" in result["fallbacks"]) == (not images)
-        assert [t["name"] for t in fake.tracks] == ["manual", "sd:base"] + (["sd:caption"] if images else []) + ["sd:sfx"]
+        # The hand-made and unrecorded tracks stay; the previous run's own tracks are replaced, not stacked.
+        assert [t["media"] for t in fake.tracks[2:]] == [["media-mp4"]] + ([["media-png"]] if images else []) + [["media-wav"]]
+        assert [t["trackId"] for t in fake.tracks[:2]] == ["keep", "old"]
     assert dict(fake.calls)["apply_color"]["temperature"] == 7300
     assert dict(fake.calls)["add_clips"]["entries"][0]["startFrame"] == 30
     assert "export_project" not in dict(fake.calls)
@@ -99,7 +101,7 @@ def test_image_placement_fallback(scene):
 
     class NoImages(FakePalmier):
         def call(self, tool, **args):
-            if tool == "add_clips" and self.tracks[-1]["name"] == "sd:caption":
+            if tool == "add_clips" and args["entries"][0]["mediaRef"] == "media-png":
                 raise SystemExit("still placement unsupported")
             return super().call(tool, **args)
 
@@ -107,4 +109,4 @@ def test_image_placement_fallback(scene):
     client = NoImages()
     result = send_layers(cfg, plan(cfg, path), "sample-edit", client)
     assert "caption" in result["fallbacks"]
-    assert [t["name"] for t in client.tracks] == ["manual", "sd:base"]
+    assert [t.get("media") for t in client.tracks] == [None, None, ["media-mp4"]]

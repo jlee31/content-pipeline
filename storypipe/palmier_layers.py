@@ -1,4 +1,5 @@
 """Plan frame-aligned Storydesk layers independently of a live editor."""
+import json
 import subprocess
 from pathlib import Path
 
@@ -125,8 +126,10 @@ def _send(cfg, plan, name, p, tools, export, disabled):
 
 
     entry = props("add_clips").get("entries", {}).get("items", {}).get("properties", {})
-    create = next((t for t in ("create_track", "add_track") if {"name", "type"} <= props(t).keys()), None)
-    tagged = bool("tracks" not in disabled and create and "trackId" in props("delete_track") and "trackId" in entry)
+    # Palmier can't name tracks. add_clips without trackIndex makes a new track per call, so Storydesk keeps the ids
+    # it created in owned.json and a rebuild removes only those. Tracks the user adds by hand survive.
+    tagged = bool("tracks" not in disabled and "trackIndex" in entry and "remove" in props("manage_tracks"))
+    owned_file = cfg["work_dir"] / "editor-export" / Path(plan["file"]).stem / "owned.json"
     palmier.open_project(p, "Storydesk 9x16", "9:16")
     fps = plan["fps"]
     layers = []
@@ -191,32 +194,44 @@ def _send(cfg, plan, name, p, tools, export, disabled):
     else:
         options = {"aspectRatio": "9:16"} if "aspectRatio" in props("create_timeline") else {}
         timeline = p.call("create_timeline", name=name, **options)["timelineId"]
+    def track_ids():
+        return [t["trackId"] for t in p.call("get_timeline").get("tracks", [])]
+
     if not old or tagged:
-        previous = p.call("get_timeline").get("tracks", []) if old else []
+        try:
+            owned = json.loads(owned_file.read_text()).get(timeline, [])
+        except (OSError, ValueError):
+            owned = []
+        previous = [t for t in track_ids() if t in owned] if old else []
         added = []
         for track, kind, entries in layers:
+            before = set(track_ids()) if tagged else set()
             try:
-                if tagged:
-                    created = p.call(create, name=track, type=kind)
-                    track_id = created.get("trackId") or created["id"]
-                    added.append(track_id)
-                    for entry_data in entries:
-                        entry_data["trackId"] = track_id
                 clips = p.call("add_clips", entries=entries)["clips"]
             except SystemExit:
                 if not tagged:
                     raise
                 # Some versions import an asset but reject placing it on the timeline.
                 # Roll back only this attempt. The prior edit stays intact until success.
-                for track_id in reversed(added):
-                    p.call("delete_track", trackId=track_id)
+                added += [t for t in track_ids() if t not in before]
+                if added:
+                    p.call("manage_tracks", remove=[{"trackId": t} for t in added])
                 missing = "tracks" if track == "sd:base" else "audio" if kind == "audio" else "images"
                 return _send(cfg, plan, name, p, tools, export, disabled | {missing})
+            if tagged:
+                added += [t for t in track_ids() if t not in before]
             if track == "sd:base" and plan["cc"]:
                 p.call("apply_color", clipIds=[clips[0]["id"]], reset=True, **palmier.LOOKS[plan["cc"]])
-        for tr in previous:
-            if tr.get("name", "").startswith("sd:"):
-                p.call("delete_track", trackId=tr.get("trackId") or tr["id"])
+        if previous:
+            p.call("manage_tracks", remove=[{"trackId": t} for t in previous])
+        if tagged:
+            try:
+                record = json.loads(owned_file.read_text())
+            except (OSError, ValueError):
+                record = {}
+            record[timeline] = added
+            owned_file.parent.mkdir(parents=True, exist_ok=True)
+            owned_file.write_text(json.dumps(record))
     if export:
         dest = cfg["cuts_dir"] / "palmier" / f"{name}.mp4"
         dest.parent.mkdir(parents=True, exist_ok=True)
