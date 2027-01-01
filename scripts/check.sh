@@ -26,7 +26,7 @@ fi
     go vet ./...
     # Resolve the pinned tool from Go's module cache first, even when offline.
     GOPROXY="file://$(go env GOMODCACHE)/cache/download,$(go env GOPROXY)" \
-        go run honnef.co/go/tools/cmd/staticcheck@v0.6.1 ./... # 2025.1.1
+        go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
     # Fail closed if go test runs zero packages or only "[no test files]" packages.
     go_out=$(mktemp)
     trap 'rm -f "$go_out"' EXIT

@@ -127,8 +127,8 @@ When the user adds OBS recordings to `content/gta/recordings/` (or Replay Buffer
    frame sheets from scan signals, visual activity across the timeline, notebook candidates and hand flags.
    The vision reviewer applies `docs/guides/SCORING.md`. The scan JSON stores the five criterion scores and
    reasons in `rubric_reviews`. A moment scoring 35 or more is scored twice and averaged; `clip_looks` holds both. Its `moments` list contains scores of 45+ and confirmed must-flag events.
-   Automatic edits start at `memes.min_score` (default 45). `--min-score 0`, or Storydesk's Edit at score
-   field, drafts every saved moment and writes `score:` on the meme file so posted performance can be
+   Automatic edits start at `memes.min_score` (default 45). `--min-score 0`, or
+   "Hide moments scoring under" set to 0 in Storydesk's Settings, drafts every saved moment and writes `score:` on the meme file so posted performance can be
    compared with the rubric. Raw signal values only suggest footage to inspect.
 2. Look at every sheet (Read the .jpg). Keep only moments with a clear payoff: crash, ragdoll, explosion,
    near miss, police chaos, NPC doing something dumb, a stunt landing.
@@ -161,6 +161,8 @@ audio: game               # game (default) | music | both
 sound: phonk             # optional imported song, replaces random music
 drop: 3.5                # optional output time for the beat drop, defaults to zero with sound
 title: <post text; defaults to the caption>
+youtube_title: <YouTube only, max 91 characters, 1-3 emojis; without it YouTube gets the post text>
+title_pattern: curiosity-warning  # hidden-detail | character-moment | curiosity-warning
 score: 78                 # rubric score for this moment; kept for comparison, never read aloud or posted
 ---
 0-1.5 | edit:YES SIR, I  # glowing words, revealed over this range
@@ -173,23 +175,24 @@ score: 78                 # rubric score for this moment; kept for comparison, n
 5. `.venv/bin/python -m storypipe memes` renders every meme not in `output/review/` or `posted.txt` yet.
 6. Also run `cuts "content/gta/projects/<slug>/<file>"` so the user gets raw clips of every moment to edit themselves.
 
-**Hand flags:** the user can watch a recording in Storydesk's clips panel and flag moments (F = approximate area of the event,
+**Hand flags:** the user can watch a recording in a project's Moments step in Storydesk and mark moments (F = approximate area of the event,
 E = end of a range, optional note). They live in `content/gta/projects/<slug>/flags.json` (legacy `work/flags/<stem>.json`) (`storypipe/flags.py`). For a point flag, inspect at least 60 seconds before and 45 after, moving farther if the action crosses the edge. Pick the 30-second draft from the setup through the payoff and reaction. An explicit end marks the user’s chosen range. Flags beat scan
 moments: clip every flag (peek it first), use its note for the caption. `automemes <rec> --flags` / `cuts <rec> --flags`
 do only the flags; a flagged recording doesn't need a scan.
 
-**Storydesk Clips:** choose **+ PROJECT** beside New footage or open an existing project. Use the
-CLIPS breadcrumb to return home, click the project name to rename it, or archive it to hide it from Active.
-Click a New footage row to watch it before starting a project. Unsorted holds legacy memes. Inside a project, RENDER THIS PROJECT and the Review column's POST ALL act on that project only. use Footage to watch recordings, scan, and add flags. **Add to Memes** saves a
-flag or scan moment as a draft. **AI: Find Clips** scouts the recording and saves its picks as drafts
-using `automemes --drafts-only`. Use Memes to adjust the clip, add captions and timed sound effects,
-preview color correction, or send the selected range to Palmier Pro or CapCut. Set color with
-`cc: natural`, `cc: punchy`, `cc: warm`, or `cc: crisp` (denoise + sharpen + grade, the "4K edit" look;
-sharpened after the final resize). The Sound Effects picker adds cues from `assets/soundeffects/` in
-seconds relative to the output clip. Render from Memes, then watch and publish the video from Review.
-Old flag presets and sound cues still carry over when their range is added to Memes.
+**Storydesk Clips:** the first page lists what to do next and the projects whose recording is on this Mac. Watch a new
+recording there, then **Start a project**. A project has four steps. **Moments**: play a scan moment, or press F to mark one,
+then **Add to Edit** saves it as a draft. **Let the AI add the best ones** runs `automemes --drafts-only`. **Edit**: caption,
+trim, sounds and voices, and color, with changes saved to the draft's `.md` as you go; **Make the video** renders it and opens the next clip.
+Its More menu edits the `.md` as text, joins clips, and sends the selected range to Palmier Pro or CapCut. **Post**: watch the
+video and upload it, or record a hand post. **Posted**: the project's videos with their views. Click the project's name to rename,
+archive or delete it. Unsorted holds legacy memes. Colors are `cc: natural`, `cc: punchy`, `cc: warm`, `cc: crisp` (denoise +
+sharpen + grade, the "4K edit" look; sharpened after the final resize) or `cc: ultra`. Sounds come from `assets/soundeffects/` and
+land where the video is paused. A mark's color and sounds carry over when it is added to Edit.
 
 **Captions:** read `docs/guides/CAPTIONS.md` and pick one format the frames support. The on-screen line is a hook, a reaction, or a setup the picture answers. It does not describe what happened. Set `format:` to that slug. Drop the clip when none of the formats fits. Several memes can use the same moment when they are different formats; give each its own file. Beats: at most 2, 1-3 words, ALL CAPS, timed on the payoff that format is about. No real people's names, no slurs, nothing about real tragedies.
+
+**YouTube titles:** read `docs/guides/TITLES.md`, pick the one pattern the footage supports, and write a new `youtube_title:` with its slug in `title_pattern:`. It must be true of the clip and must not repeat the caption or an example. Every title has 1-3 emojis at the end, chosen by the guide's emoji rules. TikTok and Instagram still get the post text. Storydesk's Edit Caption tab has a YouTube title box; titles typed there are not checked for emojis.
 
 The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edit:` lines. Use output seconds for their ranges. Without an end they last up to 2.5 seconds or until the next edit.
 
@@ -200,7 +203,7 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
 - `make ci` → `scripts/ci.sh`: same checks plus the Go build and Swift type-check on a clean checkout of HEAD.
   Actions runs only on main; run `make ci && git push` (Claude Code's pre-push hook does this automatically).
 - `make install` checks the checkout and installs Storydesk.app and the terminal binary together.
-  `make version` reports the installed app build. Hover over STORYDESK for the running server build.
+  `make version` reports the installed app build. The running server's build is at the bottom of Settings.
 - `make rollback` swaps both binaries with the previous pair. Python and work files stay on the current checkout.
   For incompatible formats, see README before changing versions.
 
@@ -211,7 +214,7 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
 - `--llm claude|codex|openrouter|<provider>:<model>` on `auto`/`automemes`/`leet`: Claude and Codex both use your CLI login
   (Codex runs `codex exec` in the workspace-write sandbox; its never-edit/never-run limits are appended to the prompt
   since it has no per-path rules). OpenRouter (OPENROUTER_API_KEY in `.env`, per-token) is the backup for when usage runs out;
-  per-task defaults in config.yaml `agents:` (`draft` = storydesk `w`/`f`). `llm codex` / `llm openrouter` / `llm claude` (or Storydesk's ✦ header button) flips every
+  per-task defaults in config.yaml `agents:` (`draft` = storydesk `w`/`f`). `llm codex` / `llm openrouter` / `llm claude` (or AI helper in Storydesk's Settings) flips every
   agent at once (work/llm.txt); `--llm` on a run still wins. Code: `storypipe/llm.py`
 - `storydesk` (Go app in `desk/`, installed to `~/go/bin`): terminal UI over all of this: story list with rule
   checks, `F` fetch, `a` auto, `w` write, `f` fix, `b` batch, `p` posted. Reinstall with `make install`.
@@ -232,20 +235,20 @@ The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edi
   `project unarchive <slug>` change metadata only. Preview `project migrate --dry-run` and ask before
   running `project migrate`, which moves recordings with existing work.
 - `scan [file|folder] [--force]`: find moments in recordings; `peek <file> <start> <end>`: one frame sheet
-- `find <recording> --notes "..."`: search that recording for a described moment (Storydesk: FIND THIS CLIP). The description is text, including a leading dash. A long activity stays one range. The same description on an unchanged file reuses the last result; `--force` searches again. When the OpenRouter switch is a text-only model, frame search uses `agents.openrouter.vision`.
+- `find <recording> --notes "..."`: search that recording for a described moment (Storydesk: "Looking for something else?" in Moments). The description is text, including a leading dash. A long activity stays one range. The same description on an unchanged file reuses the last result; `--force` searches again. When the OpenRouter switch is a text-only model, frame search uses `agents.openrouter.vision`.
 - `sound <youtube-url> <start> <end> [--name x] [--drop T] [--force]` saves up to 60 seconds in assets/sounds/. Use source video time for the drop. Audio may get Content ID claimed or muted.
 - `memes [slug]`: render all new memes, or only one project's; `meme content/gta/projects/<slug>/memes/<name>.md`: one
 - `winners`: rank recent GTA-clip Shorts against each account's own median (`assets/trending/accounts.md`), write `assets/trending/briefs/YYYY-MM-DD.md`. A brief changes captions only after it is applied to "From winners" in `docs/guides/CAPTIONS.md`. TikTok and Instagram handles in the accounts file are seeds, not measured.
 - `automemes <recording> [--min-score N]`: a headless agent does steps 2-5 of "GTA 6 clips" for one scanned recording (reads the
   sheets, peeks, writes `content/gta/projects/<slug>/memes/*.md`, renders); transcript `work/agent/memes-<stem>.log`. N is the rubric
   floor (default `memes.min_score`, 45). `0` drafts every saved moment, low scores included, and stamps `score:` on
-  each file. Storydesk uses `--drafts-only` to hand the selected clips to the Memes column for editing.
+  each file. Storydesk uses `--drafts-only` to put the selected clips in a project's Edit step.
   Set `agents.automemes_mode` in config.yaml or use `--mode legacy|scout` for one run.
   The default is `legacy` pending the blind review. Scout checks each payoff before saving a draft.
   For renders it inspects a close-up, checks cut timing and motion, and picks playback, layout, audio and effects.
-  It writes five caption options and judges them using the visible events. A close runner-up gets its own meme.
+  It writes five caption options and judges them using the visible events. A close runner-up gets its own meme. Each meme gets its own YouTube title.
   Use `usage --days 7` for calls, uncached input, cached input, output tokens and reported cost per task.
-- `finish-memes [recording]`: a headless agent captions, trims to 8-20s, and adds one sound and one reaction
+- `finish-memes [recording]`: a headless agent captions, trims to 8-20s, and adds a YouTube title, one sound and one reaction
   on every caption-less draft (or only that recording's). It does not render. Run `memes` after to move them to review.
 - `cuts [file|folder]`: raw 16:9 clip (30s initially, source quality) of every scanned moment -> `content/gta/projects/<slug>/cuts/` (legacy `output/cuts/<stem>/`),
   for the user to edit in Palmier Pro
