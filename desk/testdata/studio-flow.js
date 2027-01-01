@@ -89,6 +89,18 @@ async function exercise() {
     field.value = saved;
     w.fetch = requestBefore;
     assert.match(get("#meme-draft").value,/fx:zoom_pulse/);
+    const seconds = get("#meme-caption-seconds");
+    const draft = get("#meme-draft");
+    const original = draft.value;
+    seconds.value = "5";
+    seconds.dispatchEvent(new w.Event("input", {bubbles:true}));
+    assert.match(draft.value, /^caption_seconds: 5$/m);
+    draft.value = draft.value.replace("caption_seconds: 5", "caption_seconds: 2.5");
+    draft.dispatchEvent(new w.Event("input", {bubbles:true}));
+    assert.equal(seconds.value, "2.5");
+    seconds.value = "";
+    seconds.dispatchEvent(new w.Event("input", {bubbles:true}));
+    assert.equal(draft.value, original);
     await until(()=>get("#meme-preview-player")?.src.includes("meme-preview"),"joined source preview");
     get("[data-studio-draft]").click();
     await until(()=>get("#st-name")?.value==="board-flow-v2","reopen");

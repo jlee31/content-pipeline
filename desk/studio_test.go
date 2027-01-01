@@ -15,7 +15,7 @@ func TestStudioTimeline(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("requires node")
 	}
-	if out, err := exec.Command("node", "--test", "testdata/studio.test.js", "testdata/studio-dom.test.js").CombinedOutput(); err != nil {
+	if out, err := exec.Command("node", "--test", "testdata/studio.test.js", "testdata/studio-dom.test.js", "testdata/ramp.test.js", "testdata/hover.test.js").CombinedOutput(); err != nil {
 		t.Fatalf("%s: %v", out, err)
 	}
 }

@@ -121,6 +121,12 @@ def follow(item, folder, src, width, height, fps):
         return f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
     centers, bounds = analyze(item["clip"], item["start"], item["end"] - item["start"])
     n = math.ceil(item["duration"] * fps)
+    from storypipe import ramp
+    ramps = item.get("ramps", [])
+    times = np.arange(n) * item["speed"] / fps
+    if ramps:
+        times = np.array([ramp.footage(ramps, t, item["end"] - item["start"]) for t in times])
+    samples = times * RATE
     pos = np.full(n, .5)
     for a, b in bounds:
         xs = centers[a:b]
@@ -133,9 +139,8 @@ def follow(item, folder, src, width, height, fps):
         for i in range(1, len(smooth)):
             step = smooth[i] - smooth[i-1]
             smooth[i] = smooth[i-1] + (np.clip(step, -.04, .04) if abs(step) > .025 else 0)
-        scale = fps / (RATE * item["speed"])
-        lo, hi = round(a * scale), min(n, round(b * scale))
-        pos[lo:hi] = np.interp(np.arange(lo, hi) / scale, np.arange(a, b), smooth)
+        lo, hi = np.searchsorted(samples, [a, b])
+        pos[lo:hi] = np.interp(samples[lo:hi], np.arange(a, b), smooth)
     xs = (np.clip(pos * sw - crop/2, 0, sw - crop) / 2).round().astype(int) * 2
     commands = folder / "focus.txt"
     commands.write_text("\n".join(dedupe_sendcmd_lines(xs, fps)) + "\n")

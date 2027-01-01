@@ -155,7 +155,8 @@ end: 12:44
 caption: <top caption, black on white>
 layout: fit               # fit (default): gameplay band + caption box | crop: full-screen
 zoom: 1.25                # fit only, 1-1.5: bigger gameplay, crops the sides
-speed: 1                  # 0.5-2; 0.5 for a slow-mo payoff clip
+speed: 1                  # 0.5-4; 0.5 for a slow-mo payoff clip
+ramp: 7-10 0.5x, 11-12 2x # optional: footage seconds into the clip (at 1x) played slower/faster; sub: follows footage, other cues use output time
 audio: game               # game (default) | music | both
 sound: phonk             # optional imported song, replaces random music
 drop: 3.5                # optional output time for the beat drop, defaults to zero with sound
@@ -254,7 +255,8 @@ url = "http://127.0.0.1:19789/mcp"
   running `project migrate`, which moves recordings with existing work.
 - `scan [file|folder] [--force]`: find moments in recordings; `peek <file> <start> <end>`: one frame sheet
 - `find <recording> --notes "..."`: search that recording for a described moment (Storydesk: FIND THIS CLIP). The description is text, including a leading dash. A long activity stays one range. The same description on an unchanged file reuses the last result; `--force` searches again. When the OpenRouter switch is a text-only model, frame search uses `agents.openrouter.vision`.
-- `sound <youtube-url> <start> <end> [--name x] [--drop T] [--force]` saves up to 60 seconds in assets/sounds/. Use source video time for the drop. Audio may get Content ID claimed or muted.
+- `sound <youtube-url> <start> <end> [--name x] [--drop T] [--force]` saves up to 60 seconds in assets/sounds/: YouTube blocks a Short over a minute long that has claimed music. Use source video time for the drop. Audio may get Content ID claimed or muted.
+- `sound` with no arguments imports every new song in `assets/music/` (its loudest minute, starting 10s before the biggest jump in loudness). Storydesk runs it by itself when a new song appears, so dropping an mp3 there is enough. `sound <file>` without times does the same for one file.
 - `memes [slug]`: render all new memes, or only one project's; `meme content/gta/projects/<slug>/memes/<name>.md`: one
 - `winners`: rank recent GTA-clip Shorts against each account's own median (`assets/trending/accounts.md`), write `assets/trending/briefs/YYYY-MM-DD.md`. A brief changes captions only after it is applied to "From winners" in `docs/guides/CAPTIONS.md`. TikTok and Instagram handles in the accounts file are seeds, not measured.
 - `automemes <recording> [--min-score N]`: a headless agent does steps 2-5 of "GTA 6 clips" for one scanned recording (reads the

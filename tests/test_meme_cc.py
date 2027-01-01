@@ -227,3 +227,17 @@ def test_reaction_fills_the_frame_and_sfx_ducks_the_gameplay(tmp_path):
     assert "[reaction1]overlay=0:0" in graph
     assert "sidechaincompress" in graph and "afade=t=in:d=0.012" in graph
     assert "dropout_transition=0" in graph
+
+
+def test_caption_seconds(tmp_path):
+    header = "clip: x\nstart: 10\nend: 30\nspeed: 2\n"
+    path = tmp_path / "clip.md"
+    cfg = {"video": {"width": 360, "height": 640, "fps": 30, "crf": 23},
+           "memes": {"loudness": -14}}
+    for value, expected in [("5", ":enable='lt(t,5.0)'"), ("", "")]:
+        draft = meme.parse(write(path, header + f"caption_seconds: {value}\n---\n"))
+        cmd = meme.build_cmd(cfg, draft, tmp_path, tmp_path / "out.mp4")
+        assert f"[1:v]overlay=0:0{expected}[v0]" in cmd[cmd.index("-filter_complex") + 1]
+    for value in ("0", "-1", "nan", "inf", "bad"):
+        with pytest.raises(SystemExit, match="caption_seconds"):
+            meme.parse(write(path, header + f"caption_seconds: {value}\n---\n"))

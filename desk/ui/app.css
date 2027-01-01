@@ -400,6 +400,19 @@ textarea:focus, .field input:focus { border-color: var(--ac); box-shadow: var(--
 .meme-cue.reaction { top: 21px; background: var(--ac); }
 .meme-cue.m, .meme-cue.f { top: 0; height: 100%; width: 4px; background: #75dcff; }
 .meme-cue.f { background: #ff9bc9; }
+.meme-save-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 8px 0; background: var(--b1); }
+.meme-save-bar .hint { font: 500 11px/1.4 var(--ui); color: var(--muted); }
+.meme-ramp { position: absolute; top: 0; height: 100%; opacity: 0.28; pointer-events: none; }
+.meme-ramp.slow { background: var(--info); }
+.meme-ramp.fast { background: var(--warn); }
+.meme-speed-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.meme-speed-form label { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.meme-speed-form input { width: 70px; }
+.meme-speed .hint { font: 500 11px/1.4 var(--ui); color: var(--muted); margin: 6px 0; }
+.meme-speed-row { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-top: 4px; flex-wrap: wrap; }
+.meme-speed-badge { font: 600 11px var(--mono); padding: 1px 6px; border-radius: 3px; color: var(--b0); }
+.meme-speed-badge.slow { background: var(--info); }
+.meme-speed-badge.fast { background: var(--warn); }
 .dialogue-heading, .dialogue-row { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
 .dialogue-heading { justify-content: space-between; }
 .dialogue-controls { flex-wrap: wrap; }
@@ -420,7 +433,18 @@ textarea:focus, .field input:focus { border-color: var(--ac); box-shadow: var(--
 .reaction-item img { width: 100%; height: 45px; object-fit: contain; }
 .reaction-item span { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .panel.meme-panel { width: min(1500px, 96vw); }
-@media (min-width: 801px) { .meme-panel-body { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); } }
+@media (min-width: 760px) {
+  .meme-panel-body {
+    grid-template-columns: minmax(0, 1.7fr) minmax(315px, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    min-height: 0;
+    overflow: hidden;
+  }
+  .meme-panel-body > div {
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+}
 .meme-panel .player { aspect-ratio: 16 / 9; }
 .meme-caption-control { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 #meme-caption-preview:not(:empty) { margin-bottom: 12px; }
