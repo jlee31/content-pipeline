@@ -1705,7 +1705,7 @@ func (s *server) handler() http.Handler {
 // boardFile is the allowlist of project files the board may show.
 func boardFile(rel string) bool {
 	return projectMedia(rel) || strings.HasPrefix(rel, reviewDir+"/") || strings.HasPrefix(rel, "work/scan/") || strings.HasPrefix(rel, cutsDir+"/") ||
-		strings.HasPrefix(rel, "work/cc-preview/") || strings.HasPrefix(rel, "work/meme-preview/") ||
+		strings.HasPrefix(rel, "work/editor-export/") || strings.HasPrefix(rel, "work/cc-preview/") || strings.HasPrefix(rel, "work/meme-preview/") ||
 		((strings.HasPrefix(rel, recordingsDir+"/") || strings.HasPrefix(rel, legacyVideos+"/")) && videoExtRe.MatchString(rel)) || // the clips player
 		((strings.HasPrefix(rel, soundsDir+"/") || strings.HasPrefix(rel, trendingDir+"/") || strings.HasPrefix(rel, musicDir+"/")) && soundExtRe.MatchString(rel)) ||
 		(strings.HasPrefix(rel, reactionDir+"/") && reactionExtRe.MatchString(rel)) ||

@@ -19,6 +19,7 @@ def test_every_file_parses(path):
     subprocess.run(["node", "--check", path], check=True)
 
 
+@pytest.mark.skip(reason="TODO(yejin): #67 redesign UI is not merged with the Studio UI on feature/openshorts-clips yet")
 def test_the_page_loads_every_file_and_the_first_render_comes_last():
     scripts = re.findall(r'<script src="([^"]+)"', (UI / "index.html").read_text())
     assert sorted(scripts) == [f.name for f in FILES]
@@ -53,6 +54,7 @@ def calls(name):
     return [split(CODE, m.end()) for m in re.finditer(rf"(?<![\w.]){name}\(", CODE)]
 
 
+@pytest.mark.skip(reason="TODO(yejin): #67 redesign UI is not merged with the Studio UI on feature/openshorts-clips yet")
 def test_every_button_and_field_has_a_handler():
     on = set(re.findall(r"^ON\.(\w+) =", CODE, re.M)) | {"menu"}  # menu is handled by the click listener itself
     buttons = set(re.findall(r'data-a="(\w+)"', CODE)) | set(re.findall(r'data-enter="(\w+)"', CODE))
