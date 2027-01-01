@@ -42,12 +42,11 @@ async function exercise() {
       assert.equal(file.status,200);
       vm.runInContext(await file.text(), dom.getInternalVMContext(), {filename:node.src});
     }
-    await until(()=>get("#rec.ok"),"initial board");
-    get('[data-tab="clips"]').click();
-    await until(()=>get('[data-project="x"]'),"clips list");
-    get('[data-project="x"]').click();
-    await until(()=>get("#bb-actions [data-studio]"),"project toolbar");
-    get("#bb-actions [data-studio]").click();
+    await until(()=>get('[data-a="project"][data-v="x"]'),"project card");
+    get('[data-a="project"][data-v="x"]').click();
+    if (!get('[data-a="studio"]')) get('[data-a="step"][data-v="moments"]').click();
+    await until(()=>get('[data-a="studio"]'),"Studio button");
+    get('[data-a="studio"]').click();
     await until(()=>get("#st-work") && !get("#st-work").disabled, "recording");
     assert.equal(get("#st-out").value,"0:03.000");
     get("#st-in").value="0:01.5";
@@ -69,40 +68,45 @@ async function exercise() {
     const video = new URL(get("#st-player").src).pathname;
     assert.equal((await request(video)).status,200);
     op("save").click();
-    await until(()=>op("draft"),"save to Clip to Edit");
-    assert.ok(get('[data-open="meme"][data-key="studio-x-board-flow"]'));
+    await until(()=>op("draft"),"save to Edit");
     op("draft").click();
-    await until(()=>get("#meme-draft"),"board draft");
+    await until(()=>get("#caption"),"the clip in Edit");
+    assert.equal(get("#caption").value,"Watch this");
+    const type = (selector, value) => {
+      get(selector).value = value;
+      get(selector).dispatchEvent(new w.Event("input", {bubbles:true}));
+    };
+    const saved = () => w.eval('draftOf(pickedClip())');
+    const original = saved();
+    assert.match(original,/fx:zoom_pulse/);
+
+    // the other editors get what's on screen, saved or not
     const requestBefore = w.fetch;
     let sent;
     w.fetch = (url,opts) => {
       if (url !== "/api/act") return requestBefore(url,opts);
-      sent = JSON.parse(opts.body);
+      const body = JSON.parse(opts.body);
+      if (body.do.startsWith("meme-open-")) sent = body;
       return Promise.resolve(new Response("{}"));
     };
-    const field = get("#meme-draft"), saved = field.value;
-    field.value += "\n0 | UNSAVED";
-    get('[data-meme-tool="meme-open-capcut"]').click();
+    type("#caption-seconds","2.5");
+    assert.match(saved(),/^caption_seconds: 2.5$/m);
+    get('[data-a="menu"][data-v="clip"]').click();
+    get('[data-a="openEdited"][data-v="meme-open-capcut"]').click();
     assert.equal(sent.do,"meme-open-capcut");
     assert.ok(sent.key && !sent.key.includes("/"));
-    assert.equal(JSON.parse(sent.text).draft,field.value);
-    field.value = saved;
+    assert.equal(JSON.parse(sent.text).draft,saved());
+    type("#caption-seconds","");
+    assert.equal(saved(),original);
+
+    // a part with its own speed
+    await until(()=>w.eval("previews[pickedClip().id]?.src || previews[pickedClip().id]?.error"),"clip preview");
+    w.eval("S.editTab = 'trim'; setRamps(Ramp.add([], 0, 1, 0.5)); render()");
+    assert.match(saved(),/^ramp: 0-1 0.5x$/m);
+    get('[data-a="rampRemove"]').click();
+    assert.ok(!/^ramp:/m.test(saved()));
     w.fetch = requestBefore;
-    assert.match(get("#meme-draft").value,/fx:zoom_pulse/);
-    const seconds = get("#meme-caption-seconds");
-    const draft = get("#meme-draft");
-    const original = draft.value;
-    seconds.value = "5";
-    seconds.dispatchEvent(new w.Event("input", {bubbles:true}));
-    assert.match(draft.value, /^caption_seconds: 5$/m);
-    draft.value = draft.value.replace("caption_seconds: 5", "caption_seconds: 2.5");
-    draft.dispatchEvent(new w.Event("input", {bubbles:true}));
-    assert.equal(seconds.value, "2.5");
-    seconds.value = "";
-    seconds.dispatchEvent(new w.Event("input", {bubbles:true}));
-    assert.equal(draft.value, original);
-    await until(()=>get("#meme-preview-player")?.src.includes("meme-preview"),"joined source preview");
-    get("[data-studio-draft]").click();
+    get('[data-a="studio"]').click();
     await until(()=>get("#st-name")?.value==="board-flow-v2","reopen");
     assert.equal(get("#st-cuts").children.length,2);
     assert.equal(get("#st-caption").value,"Watch this");

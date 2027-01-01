@@ -13,12 +13,14 @@ function jobThing(j) {
 }
 const DOING = { scan: ["Finding moments in", "Found moments in"], find: ["Looking through", "Looked through"], automemes: ["Choosing clips from", "Chose clips from"], "flag-edit": ["Making one short from", "Made one short from"],
   cuts: ["Exporting raw clips from", "Exported raw clips from"], memes: ["Making", "Made"], "meme-revise": ["Changing", "Changed"], draft: ["Writing", "Wrote"], leet: ["Making", "Made"],
-  upload: ["Uploading", "Uploaded"], posted: ["Marking as posted", "Marked as posted"], stage: ["Getting ready", "Got ready"], palmier: ["Sending to Palmier Pro", "Sent to Palmier Pro"] };
+  upload: ["Uploading", "Uploaded"], posted: ["Marking as posted", "Marked as posted"], stage: ["Getting ready", "Got ready"], palmier: ["Sending to Palmier Pro", "Sent to Palmier Pro"],
+  studio: ["Working in Shorts Studio on", "Finished in Shorts Studio on"], "meme-open-capcut": ["Opening in CapCut", "Opened in CapCut"], "meme-open-palmier": ["Opening in Palmier Pro", "Opened in Palmier Pro"] };
 const PLAIN = { fetch: ["Getting stories from Reddit", "Got stories from Reddit"], batch: ["Making every story video", "Made the story videos"], auto: ["Writing and making stories", "Wrote and made stories"],
   "stats-pull": ["Updating views", "Updated views"], "youtube-login": ["Waiting for you to sign in to YouTube", "Signed in to YouTube"] };
 function jobName(j) {
   const past = j.running ? 0 : 1;
   if (PLAIN[j.kind]) return PLAIN[j.kind][past];
+  if (j.kind === "posted" && j.title.startsWith("unpost ")) return `${past ? "Forgot" : "Forgetting"} a post of ${jobThing(j).name || esc(j.key)}`;
   if (!DOING[j.kind]) return sentence(j.title);
   return `${DOING[j.kind][past]} ${jobThing(j).name || esc(j.title)}`.trim();
 }

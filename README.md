@@ -229,7 +229,7 @@ YouTube publish time. Settings in `config.yaml` → `publish:`.
 
 ## Shorts Studio
 
-Open a project in **Clips** and choose **Shorts Studio** to select speech,
+Open a project in **Clips** and open **Shorts Studio** from **Moments** to select speech,
 combine cuts, follow the action, add subtitles and effects, and preview the
 whole sequence. See the [Studio guide](docs/guides/OPENSHORTS.md) for editing,
 local transcription, optional AI actions, offline tests and OpenShorts credits.

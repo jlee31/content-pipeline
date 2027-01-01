@@ -71,6 +71,6 @@ const Ramp = (() => {
     return ramps.find((r) => t >= r.start && t < r.end)?.rate ?? 1;
   }
 
-  return { parse, format, add, output, footage, retime, rateAt, LOW, HIGH };
+  return { parse, format, add, output, footage, retime, rateAt, LOW, HIGH, SHORTEST };
 })();
 if (typeof module !== "undefined") module.exports = Ramp;

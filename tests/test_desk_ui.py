@@ -1,11 +1,14 @@
 """Storydesk's screens name their actions in HTML strings, so a typo is a button that does nothing.
 These check every name in desk/ui against the handlers and against the server."""
+import json
 import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from storypipe import titles
 
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / "desk" / "ui"
@@ -19,7 +22,6 @@ def test_every_file_parses(path):
     subprocess.run(["node", "--check", path], check=True)
 
 
-@pytest.mark.skip(reason="TODO(yejin): #67 redesign UI is not merged with the Studio UI on feature/openshorts-clips yet")
 def test_the_page_loads_every_file_and_the_first_render_comes_last():
     scripts = re.findall(r'<script src="([^"]+)"', (UI / "index.html").read_text())
     assert sorted(scripts) == [f.name for f in FILES]
@@ -54,7 +56,6 @@ def calls(name):
     return [split(CODE, m.end()) for m in re.finditer(rf"(?<![\w.]){name}\(", CODE)]
 
 
-@pytest.mark.skip(reason="TODO(yejin): #67 redesign UI is not merged with the Studio UI on feature/openshorts-clips yet")
 def test_every_button_and_field_has_a_handler():
     on = set(re.findall(r"^ON\.(\w+) =", CODE, re.M)) | {"menu"}  # menu is handled by the click listener itself
     buttons = set(re.findall(r'data-a="(\w+)"', CODE)) | set(re.findall(r'data-enter="(\w+)"', CODE))
@@ -96,14 +97,41 @@ def test_make_blocks_every_late_cue_not_just_voice():
 def test_caption_tab_has_a_youtube_title_field():
     edit = (UI / "edit.js").read_text()
     caption = re.search(r"function captionTab\(m, f\) \{(.*?)^\}", edit, re.M | re.S).group(1)
-    assert 'data-in="line" data-name="youtube_title"' in caption
-    assert 'maxlength="91"' in caption
-    assert 'title_pattern' in (UI / "stats.js").read_text()
+    assert 'data-in="youtubeTitle"' in caption
+    assert f'maxlength="{titles.LIMIT}"' in caption and f"> {titles.LIMIT} ?" in caption
+    assert "f.title || f.caption" in caption  # what YouTube gets when the box is blank
+    offered = re.search(r"const TITLE_PATTERNS = (.*?)\];", edit, re.S).group(1)
+    assert re.findall(r'\["([\w-]+)"', offered) == list(titles.PATTERNS)
     assert "YouTube title pattern" in (UI / "stats.js").read_text()
 
 
-def test_clearing_youtube_title_removes_title_pattern_too():
-    edit = (UI / "edit.js").read_text()
-    set_line = re.search(r"const setLine = \(name, value\) => change\(pickedClip\(\), \(d\) => \{(.*?)^\}\);", edit, re.M | re.S).group(1)
-    assert 'name === "youtube_title"' in set_line
-    assert 'Draft.remove(d, "title_pattern")' in set_line
+def test_a_reworded_or_cleared_youtube_title_drops_its_pattern():
+    handler = re.search(r"IN\.youtubeTitle = (\(t\) => \{.*?^\});", (UI / "edit.js").read_text(), re.M | re.S).group(1)
+    draft = "caption: one\nyoutube_title: Old words\ntitle_pattern: hidden-detail\n---\n"
+    script = f"""
+      const Draft = require('./desk/ui/draft.js'); let d;
+      const draftOf = (m) => m, pickedClip = () => d;
+      const setLine = (name, v) => (d = v === "" ? Draft.remove(d, name) : Draft.set(d, name, v));
+      const typed = {handler};
+      console.log(JSON.stringify(["Old words ", "New words", ""].map((value) => (d = {draft!r}, typed({{ value }}), Draft.fields(d)))));"""
+    same, new, blank = json.loads(subprocess.check_output(["node", "-e", script], cwd=ROOT, text=True))
+    assert same == {"caption": "one", "youtube_title": "Old words", "title_pattern": "hidden-detail"}
+    assert new == {"caption": "one", "youtube_title": "New words"}
+    assert blank == {"caption": "one"}
+
+
+def test_the_studio_uses_only_functions_the_page_has():
+    """Shorts Studio came from the older screens. A helper missing here would only fail when its button is pressed."""
+    studio = (UI / "studio.js").read_text()
+    for name in ("releaseMedia", "pauseMedia", "openClip"):
+        assert f"{name}(" in studio
+        assert re.search(rf"^function {name}\(", CODE, re.M)
+    for old in ("openOverlay", "selectProject", "pausePreviews", "releasePreviewMedia", "S.open"):
+        assert old not in CODE
+
+
+def test_forgetting_a_post_asks_first():
+    unpost = re.search(r"ON\.unpost = async \(t\) => \{(.*?)^\};", (UI / "post.js").read_text(), re.M | re.S).group(1)
+    assert re.search(r"if \(await ask\(.*act\(", unpost, re.S)
+    for action in ("unpost", "meme-unpost"):
+        assert f'"{action}"' in (ROOT / "desk" / "server.go").read_text()

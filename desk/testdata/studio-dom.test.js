@@ -19,8 +19,8 @@ async function fixture(t) {
   w.$ = (s, root = w.document) => root.querySelector(s);
   w.file = x => "/file/" + x;
   w.esc = x => String(x).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll('"',"&quot;");
-  w.pausePreviews = w.releasePreviewMedia = w.poll = w.selectProject = () => {};
-  w.openOverlay = (type,key) => { w.opened = [type,key]; };
+  w.pauseMedia = w.releaseMedia = w.poll = () => {};
+  w.openClip = (slug,id) => { w.opened = [slug,id]; };
   w.HTMLDialogElement.prototype.showModal = function(){this.open = true;};
   w.HTMLDialogElement.prototype.close = function(){this.open = false; this.onclose();};
   w.HTMLMediaElement.prototype.play = async () => {};
@@ -85,7 +85,7 @@ editorTest("play, join, style, preview and save a full 2:30 cut", async t => {
   assert.equal(calls.at(-1)[1].caption,"New hook");
   assert.match(el("saved").textContent,/Show SRT/);
   await click("draft");
-  assert.deepEqual(w.opened,["meme","studio-x-sample"]);
+  assert.deepEqual(w.opened,["x","studio-x-sample"]);
 });
 
 editorTest("phrase and Shift selection, single-word correction, explicit AI only", async t => {
