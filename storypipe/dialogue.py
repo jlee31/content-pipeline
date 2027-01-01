@@ -43,7 +43,7 @@ def synthesize(cfg, cues, duration, dest):
             audio, _ = sf.read(path, dtype="float32")
             offset = round(start * rate)
             if offset < track.tell():
-                earliest = math.ceil(track.tell() * 100) / 100
+                earliest = math.ceil(track.tell() / rate * 100) / 100
                 raise SystemExit(f"{speaker} at {start:g}s overlaps the previous line. Move it to {earliest:g}s or later.")
             end = (offset + len(audio)) / rate
             if end > duration:
