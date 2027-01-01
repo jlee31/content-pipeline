@@ -28,7 +28,7 @@ func testEditedOpen(t *testing.T, editor string) {
 	if editor == "palmier" {
 		fixtures, _ := filepath.Abs("../tests")
 		t.Setenv("PYTHONPATH", s.root+":"+fixtures)
-		write(filepath.Join(s.root, "sitecustomize.py"), "from storypipe import palmier\nfrom fake_editor import FakePalmier\npalmier.Palmier = FakePalmier\n")
+		write(filepath.Join(s.root, "sitecustomize.py"), "from storypipe import palmier\nfrom fake_editor import FakePalmier\npalmier.Palmier = FakePalmier\nfrom storypipe import agent\nfrom pathlib import Path\nagent.revise_meme=lambda cfg,path,notes,draft,llm: Path(path).write_text(draft.replace('Hello','Changed'))\n")
 	}
 	write(filepath.Join(s.root, "open"), "#!/bin/sh\necho \"$@\" > \"$OPEN_LOG\"\n")
 	t.Setenv("OPEN_LOG", filepath.Join(s.root, "opened"))
@@ -39,6 +39,10 @@ func testEditedOpen(t *testing.T, editor string) {
 		t.Fatal("accepted missing ID")
 	}
 	a.Key = "edit"
+	revise := action{Do: "meme-revise", Key: a.Key, Text: draft, Notes: "change caption", Reopen: true}
+	if _, err := s.act(revise); err == nil {
+		t.Fatal("accepted reopen without handoff")
+	}
 	write(filepath.Join(s.root, "posted.txt"), "edit\n")
 	if _, err := s.act(a); err == nil {
 		t.Fatal("accepted posted meme")
@@ -57,6 +61,15 @@ func testEditedOpen(t *testing.T, editor string) {
 	if editor == "palmier" {
 		if !j.OK || strings.TrimSpace(string(opened)) != "-a PalmierPro" || !strings.Contains(j.Lines[len(j.Lines)-1], "layout") {
 			t.Fatalf("%s %v", opened, j.Lines)
+		}
+		write(os.Getenv("OPEN_LOG"), "")
+		if _, err := s.act(revise); err != nil {
+			t.Fatal(err)
+		}
+		again := waitJob(t, s, a.Key)
+		reopened, _ := os.ReadFile(os.Getenv("OPEN_LOG"))
+		if !again.OK || string(reopened) != string(opened) {
+			t.Fatalf("%s %v", reopened, again.Lines)
 		}
 		return
 	}

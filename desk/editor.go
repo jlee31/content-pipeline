@@ -105,3 +105,22 @@ func (s *server) currentEdit() (currentEdit, error) {
 	}
 	return current, err
 }
+
+// Pin the destination before the revision so another handoff cannot redirect it.
+func (s *server) reviseAndOpen(m *Meme, args []string) (string, error) {
+	current, err := s.currentEdit()
+	file, fileErr := filepath.EvalSymlinks(s.safe(m.File))
+	if err != nil || fileErr != nil || current.Meme != m.ID || current.File != file || (current.Editor != "capcut" && current.Editor != "palmier") {
+		return "", fmt.Errorf("open this draft in an editor first")
+	}
+	command := "editor-export"
+	if current.Editor == "palmier" {
+		command = "palmier-edit"
+	}
+	j := s.start("revise and reopen "+m.ID, m.ID, "meme-open-"+current.Editor)
+	go func() {
+		ok := s.runStorypipe(j, args...) && s.runStorypipe(j, command, m.File) && s.launchEditor(j)
+		s.finish(j, ok)
+	}()
+	return "revising " + m.ID, nil
+}

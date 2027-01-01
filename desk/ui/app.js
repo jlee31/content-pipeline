@@ -1200,6 +1200,7 @@ function memePanel(id) {
           <label class="sec" for="meme-revision-notes">AI revision notes</label>
           <textarea id="meme-revision-notes" rows="3" maxlength="4000" style="width:100%" placeholder="e.g. Start two seconds later and add son.png when she falls."></textarea>
           <button class="btn" data-revise-meme>✦ SEND TO AGENT</button>
+          <label><input type="checkbox" id="reopen-editor"> then reopen in editor</label>
         </div>` : ""}
         ${m.status !== "posted" ? `
           <div class="block">
@@ -1605,7 +1606,7 @@ document.addEventListener("click", async (e) => {
     const draft = $("#meme-draft")?.value ?? meme.draft;
     open.revisionInput = draft;
     revise.disabled = true;
-    if (!await act({ do: "meme-revise", key: open.key, text: draft, notes: notes.value })) revise.disabled = false;
+    if (!await act({ do: "meme-revise", key: open.key, text: draft, notes: notes.value, reopen: $("#reopen-editor").checked })) revise.disabled = false;
     return;
   }
   const external = e.target.closest("[data-meme-tool]");

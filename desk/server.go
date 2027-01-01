@@ -427,6 +427,7 @@ func (s *server) board() map[string]any {
 }
 
 type action struct {
+	Reopen   bool   `json:"reopen"`
 	File     string `json:"file"` // recording to move into a new project
 	Platform string `json:"platform"`
 	Do       string `json:"do"`
@@ -1320,7 +1321,11 @@ func (s *server) act(a action) (string, error) {
 		if len(notes) > 16000 || len(a.Text) > 32000 || strings.ContainsRune(notes+a.Text, 0) {
 			return "", fmt.Errorf("revision notes or draft are too large or contain invalid text")
 		}
-		s.storypipe("revise "+meme.ID, meme.ID, "meme-revise", "meme-revise", "--notes="+notes, "--draft="+a.Text, "--", meme.File)
+		args := []string{"meme-revise", "--notes=" + notes, "--draft=" + a.Text, "--", meme.File}
+		if a.Reopen {
+			return s.reviseAndOpen(meme, args)
+		}
+		s.storypipe("revise "+meme.ID, meme.ID, "meme-revise", args...)
 		return "sent revision notes to the agent", nil
 	case "meme-upload":
 		if err := needMeme(); err != nil {
