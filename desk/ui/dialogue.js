@@ -15,7 +15,7 @@ function dialogueEditor() {
       <input id="line-text" maxlength="120" placeholder="Type a line, then press Enter" aria-label="Spoken line">
       <button class="btn primary" id="add-line">Add line</button>
     </div>
-    <div class="hint">Time locks when you start typing. Save Draft keeps your lines.</div>
+    <div class="hint">Time locks when you start typing. Lines save when you leave this clip.</div>
     <div id="dialogue-lines"></div>
     <div id="dialogue-status" role="status"></div>
     <dialog id="dialogue-preview">

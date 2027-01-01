@@ -65,6 +65,8 @@ type server struct {
 	projectMu    sync.Mutex // serialize project moves, metadata edits and draft ID allocation
 	statsMu      sync.Mutex
 	statsAttempt time.Time
+	songsSeen    map[string]string
+	songsTried   map[string]string
 }
 
 func (s *server) start(title, key, kind string) *Job {
@@ -1349,6 +1351,30 @@ func (s *server) act(a action) (string, error) {
 			return "", err
 		}
 		return s.logPosted(meme.ID, meme.ID, a)
+	case "unpost", "meme-unpost":
+		id := ""
+		if a.Do == "meme-unpost" {
+			if err := needMeme(); err != nil {
+				return "", err
+			}
+			id = meme.ID
+		} else {
+			if err := needRow(); err != nil {
+				return "", err
+			}
+			id = row.ID
+		}
+		if err := plainID(id); err != nil {
+			return "", err
+		}
+		switch a.Platform {
+		case "youtube", "tiktok", "instagram":
+		default:
+			return "", fmt.Errorf("pick the platform the post was deleted from")
+		}
+		// The post was deleted on the platform: forget it so Post uploads the video again.
+		s.storypipe("unpost "+id+" "+a.Platform, a.Key, "posted", "unpost", id, "--platform", a.Platform)
+		return "forgetting " + id + " on " + a.Platform, nil
 	case "meme-posted-all":
 		var ids []string
 		for _, m := range scanMemes(s.root) {
@@ -1681,12 +1707,18 @@ func serve(root, addr string) error {
 	srv := &http.Server{Addr: addr, Handler: s.handler()}
 	done := make(chan error, 1)
 	go func() { done <- srv.ListenAndServe() }()
-	select {
-	case err := <-done:
-		return err
-	case <-s.stop:
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		return srv.Shutdown(ctx)
+	ticker := time.NewTicker(4 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			s.importSongs()
+		case err := <-done:
+			return err
+		case <-s.stop:
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			return srv.Shutdown(ctx)
+		}
 	}
 }

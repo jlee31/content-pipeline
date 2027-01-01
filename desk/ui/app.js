@@ -626,6 +626,7 @@ function panelSig(type, key) {
 }
 
 function openOverlay(type, key, editClip = false) {
+  saveOpenMemeDraft();
   S.open = { type, key, editClip, sig: panelSig(type, key) };
   if (type === "footage") {
     S.flags = (S.data?.footage.find((x) => x.file === key)?.flags || []).map((f) => ({ ...f }));
@@ -662,7 +663,16 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) pausePreviews();
 });
 
-function closeOverlay() {
+// Leaving a meme panel keeps its unsaved draft (dialogue lines, cues, edits) instead of dropping it.
+function saveOpenMemeDraft() {
+  const draft = $("#meme-draft");
+  if (S.open?.type !== "meme" || !draft) return;
+  const meme = S.data?.memes.find((m) => m.id === S.open.key);
+  if (meme && meme.status !== "posted" && draft.value !== meme.draft) act({ do: "meme-save", key: S.open.key, text: draft.value });
+}
+
+function closeOverlay(discard = false) {
+  if (!discard) saveOpenMemeDraft();
   pausePreviews();
   releasePreviewMedia($("#overlay"));
   S.open = null;
@@ -1065,6 +1075,69 @@ function setMemeMusic(draft, name, drop, muteGame) {
   return muteGame ? setMemeHeaderField(draft, "audio", "music") : removeMemeHeaderField(draft, "audio");
 }
 
+// Speed ranges: `ramp:` in the draft header, in footage seconds into the clip.
+function speedEditor() {
+  const rates = [0.5, 0.75, 1.25, 1.5, 2, 2.5, 3, 3.5, 4];
+  return `<div class="block meme-speed"><div class="sec">SPEED · slow-mo or fast-forward part of the clip</div>
+    <div class="meme-speed-form">
+      <label>From<input id="ramp-from" type="number" min="0" step="0.1" placeholder="0"></label>
+      <button class="btn tiny" data-ramp-mark="ramp-from" title="Use the player position">◉ Playhead</button>
+      <label>To<input id="ramp-to" type="number" min="0" step="0.1" placeholder="0"></label>
+      <button class="btn tiny" data-ramp-mark="ramp-to" title="Use the player position">◉ Playhead</button>
+      <select id="ramp-rate" class="cc-select" aria-label="Speed">
+        ${rates.map((r) => `<option value="${r}"${r === 0.5 ? " selected" : ""}>${r}x${r < 1 ? " slow" : " fast"}</option>`).join("")}
+      </select>
+      <button class="btn" data-ramp-add>ADD SPEED</button>
+    </div>
+    <p class="hint">Times are seconds into the clip at normal speed. Sounds, reactions and text keep their output times. Subtitles move with the speech.</p>
+    <div id="meme-ramps"></div>
+  </div>`;
+}
+
+function renderMemeRamps(timing) {
+  const list = $("#meme-ramps");
+  if (!list) return;
+  list.innerHTML = timing?.ramps.length ? timing.ramps.map((r, i) =>
+    `<div class="meme-speed-row"><span class="meme-speed-badge ${r.rate < 1 ? "slow" : "fast"}">${r.rate}x</span>
+      <span>clip ${r.start.toFixed(1)}–${r.end.toFixed(1)}s → plays ${hms(timing.at(r.start))}–${hms(timing.at(r.end))}</span>
+      <button class="btn tiny" data-ramp-seek="${i}">Play</button><button class="btn tiny" data-ramp-remove="${i}">Remove</button></div>`).join("")
+    : `<p class="hint">No speed changes. The whole clip plays at the draft's speed.</p>`;
+}
+
+function setMemeRamps(ramps) {
+  const draft = $("#meme-draft");
+  const previous = draft.value;
+  draft.value = ramps.length ? setMemeHeaderField(draft.value, "ramp", Ramp.format(ramps)) : removeMemeHeaderField(draft.value, "ramp");
+  retimeMemeDraft(draft, previous);
+  renderMemeTimeline();
+}
+
+// Raw draft edits may take several keystrokes to form a valid speed.
+// Convert once on commit, leaving pasted or explicitly edited cue lists alone.
+let draftBeforeEdit;
+document.addEventListener("focusin", ({ target }) => {
+  if (target.id === "meme-draft") draftBeforeEdit = target.value;
+});
+document.addEventListener("change", ({ target }) => {
+  if (target.id !== "meme-draft" || !draftBeforeEdit) return;
+  if (retimeMemeDraft(target, draftBeforeEdit)) renderMemeTimeline();
+  draftBeforeEdit = null;
+});
+
+function retimeMemeDraft(draft, previous) {
+  const before = memeTiming(previous), after = memeTiming(draft.value);
+  if (!before || !after || before.start !== after.start || before.length !== after.length) return false;
+  if (before.rate === after.rate && Ramp.format(before.ramps) === Ramp.format(after.ramps)) return false;
+  const body = text => text.split(/^---[ \t]*$/m)[1];
+  if (body(previous) !== body(draft.value)) return false;
+  draft.value = Ramp.retime(draft.value, before.ramps, after.ramps, before.rate, after.rate);
+  const locked = $("#line-time");
+  if (locked?.dataset.locked && Number.isFinite(locked.valueAsNumber)) {
+    locked.value = after.at(before.seek(locked.valueAsNumber)).toFixed(2);
+  }
+  return true;
+}
+
 function musicPicker(draft) {
   const tracks = S.data?.music || [];
   const f = memeDraftFields(draft);
@@ -1103,12 +1176,16 @@ function insertMemeCue(kind, asset, time) {
   renderMemeTimeline();
 }
 
-function memeTiming() {
-  const { start = "", end = "", speed = "1" } = memeDraftFields($("#meme-draft").value);
+// Clip timing from the draft. `at` maps a footage second into the clip to an output second; `seek` inverts it.
+function memeTiming(text = $("#meme-draft").value) {
+  const { start = "", end = "", speed = "1", ramp = "" } = memeDraftFields(text);
   const rate = Number(speed);
-  const duration = (clockSeconds(end) - clockSeconds(start)) / rate;
-  if (start && end && rate >= 0.5 && rate <= 2 && Number.isFinite(duration) && duration > 0) {
-    return { start: clockSeconds(start), rate, duration };
+  const length = clockSeconds(end) - clockSeconds(start);
+  const ramps = Ramp.parse(ramp).filter((r) => r.end <= length + 0.001);
+  const at = (t) => Ramp.output(ramps, t) / rate;
+  const duration = at(length);
+  if (start && end && rate >= Ramp.LOW && rate <= Ramp.HIGH && Number.isFinite(duration) && duration > 0) {
+    return { start: clockSeconds(start), rate, duration, length, ramps, at, seek: (out) => Ramp.footage(ramps, out * rate) };
   }
   return null;
 }
@@ -1125,10 +1202,15 @@ function renderMemeTimeline(keepLineFocus = false) {
   $("#meme-ticks").innerHTML = timing ? [0, 0.25, 0.5, 0.75, 1]
     .map((fraction) => `<span>${hms(timing.duration * fraction)}</span>`).join("") : "";
   const cues = $("#meme-draft").value.split(/^---[ \t]*$/m)[1] || "";
-  $("#meme-cues").innerHTML = timing ? Array.from(cues.matchAll(/^\s*([\d:.]+)(?:-[\d:.]+)?\s*\|\s*(sfx|reaction|M|F):\s*(.+)$/gmi), ([, time, kind, name]) => {
+  const bands = timing ? timing.ramps.map((r) => {
+    const a = timing.at(r.start), b = timing.at(r.end);
+    return `<span class="meme-ramp ${r.rate < 1 ? "slow" : "fast"}" title="${r.rate}x · ${hms(a)}–${hms(b)}" style="left:${100 * a / timing.duration}%;width:${100 * (b - a) / timing.duration}%"></span>`;
+  }).join("") : "";
+  renderMemeRamps(timing);
+  $("#meme-cues").innerHTML = bands + (timing ? Array.from(cues.matchAll(/^\s*([\d:.]+)(?:-[\d:.]+)?\s*\|\s*(sfx|reaction|M|F):\s*(.+)$/gmi), ([, time, kind, name]) => {
     const t = clockSeconds(time);
     return t < timing.duration ? `<span class="meme-cue ${kind.toLowerCase()}" title="${esc(name)} · ${esc(time)}s" style="left:${100 * t / timing.duration}%"></span>` : "";
-  }).join("") : "";
+  }).join("") : "");
   updateMemePlayhead();
 }
 
@@ -1137,7 +1219,13 @@ function updateMemePlayhead() {
   const video = $("#meme-preview-player");
   if (!marker || !video) return;
   const timing = memeTiming();
-  const seconds = timing ? (video.currentTime + Number(video.dataset.start) - timing.start) / timing.rate : 0;
+  const footage = timing ? video.currentTime + Number(video.dataset.start) - timing.start : 0;
+  const seconds = timing ? timing.at(footage) : 0;
+  if (timing) {
+    // Play speed ranges at their speed so the preview matches the render.
+    const rate = timing.rate * Ramp.rateAt(timing.ramps, footage);
+    if (video.playbackRate !== rate) video.playbackRate = rate;
+  }
   updateLineTime(seconds);
   marker.style.left = `${timing ? Math.max(0, Math.min(100, 100 * seconds / timing.duration)) : 0}%`;
 }
@@ -1194,6 +1282,8 @@ function memePanel(id) {
         <div class="block" id="ov-log"></div>
       </div>
       <div>
+        ${m.status !== "posted" ? `<div class="block meme-save-bar"><button class="btn primary" data-save-meme>SAVE DRAFT</button>
+          <span class="hint">Saves the caption, trim, speed and timed effects below.</span></div>` : ""}
         ${editing && !unjoined ? dialogueEditor() : ""}
         ${m.score != null ? `<div class="block"><div class="sec">RUBRIC ${m.score}/100</div><p class="moment-score-reason">Kept so this clip's views can be compared with the score. It is not part of the caption.</p></div>` : ""}
         ${m.status !== "posted" ? `<div class="block">
@@ -1211,6 +1301,11 @@ function memePanel(id) {
               ${[["auto", "Default"], ["white", "White text"], ["badge", "White label"], ["tweet", "Tweet"]].map(([value, label]) =>
                 `<option value="${value}"${value === (memeDraftFields(m.draft).caption_style || "auto").toLowerCase() ? " selected" : ""}>${label}</option>`).join("")}
             </select><button class="btn" data-caption-preview>Preview caption</button></div>
+            <div class="meme-caption-control">
+              <label for="meme-caption-seconds">Show for first (seconds)</label>
+              <input id="meme-caption-seconds" type="number" min="0.01" step="any" placeholder="Full clip"
+                style="width:100px" value="${esc(memeDraftFields(m.draft).caption_seconds || "")}">
+            </div>
             <div id="meme-caption-preview" aria-live="polite"></div>
             <label class="sec" for="meme-mic">Recorded mic · OBS track 2</label>
             <select id="meme-mic" class="cc-select">
@@ -1219,7 +1314,6 @@ function memePanel(id) {
             </select>
             <label class="sec" for="meme-draft">DRAFT · caption, trim, layout, and timed effects</label>
             <textarea id="meme-draft" rows="12" style="width:100%">${esc(m.draft)}</textarea>
-            <button class="btn primary" data-save-meme>SAVE DRAFT</button>
             <button class="btn" data-meme-tool="cc-preview">PREVIEW COLOR</button>
             <div id="meme-color-preview"></div>
           </div>
@@ -1227,7 +1321,7 @@ function memePanel(id) {
             <label for="sound-time">Cue time (seconds into the clip)</label>
             <input id="sound-time" type="number" min="0" step="0.1" value="0">
             ${trendingSidebar()}
-          </div>${musicPicker(m.draft)}${reactionSidebar()}` : ""}` : `
+          </div>${unjoined ? "" : speedEditor()}${musicPicker(m.draft)}${reactionSidebar()}` : ""}` : `
           <div class="block"><div class="sec">CAPTION</div><div class="script"><p class="hookp">${esc(m.caption)}</p></div></div>
           ${m.beats.length ? `<div class="block"><div class="sec">BEATS</div><pre class="pre">${esc(m.beats.join("\n"))}</pre></div>` : ""}`}
         <div class="block"><div class="sec">CLIP</div><pre class="pre">${esc(m.clip)}\n${esc(m.start)} → ${esc(m.end)} · ${secs(m.seconds)}</pre></div>
@@ -1250,6 +1344,8 @@ function trackingLine(item) {
   if (item.details_missing) bits.push("details missing");
   return bits.join(" · ");
 }
+
+const PLATFORM_LABEL = { youtube: "YouTube", tiktok: "TikTok", instagram: "Instagram" };
 
 function handPostForm(item) {
   const d = new Date();  // datetime-local holds local time, so shift before formatting
@@ -1280,6 +1376,9 @@ function handPostForm(item) {
       </label>
     </div>
     <button class="btn primary" data-hand-post>SAVE HAND POST</button>
+    ${(item.recorded || []).length ? `<p class="hint">Deleted a post on the platform? Forget it here so Post uploads the video again.</p>
+    <div class="actions">${item.recorded.map((platform) =>
+      `<button class="btn" data-unpost="${esc(platform)}">Deleted on ${esc(PLATFORM_LABEL[platform] || platform)}</button>`).join("")}</div>` : ""}
   </div>`;
 }
 
@@ -1451,6 +1550,13 @@ document.addEventListener("input", (e) => {
     if (count && footage) count.textContent = clipFloorLabel(footage, e.target.value);
     return;
   }
+  if (e.target.id === "meme-caption-seconds") {
+    const draft = $("#meme-draft");
+    draft.value = e.target.value
+      ? setMemeHeaderField(draft.value, "caption_seconds", e.target.value)
+      : removeMemeHeaderField(draft.value, "caption_seconds");
+    return;
+  }
   if (e.target.id === "meme-caption") {
     const draft = $("#meme-draft");
     draft.value = setMemeHeaderField(draft.value, "caption", e.target.value);
@@ -1463,6 +1569,7 @@ document.addEventListener("input", (e) => {
     if (caption) caption.value = memeDraftFields(e.target.value).caption || "";
     const style = (memeDraftFields(e.target.value).caption_style || "auto").toLowerCase();
     $("#meme-caption-style").value = style;
+    $("#meme-caption-seconds").value = memeDraftFields(e.target.value).caption_seconds || "";
     $("#meme-caption-preview").replaceChildren();
     if ($("#meme-music")) {
       const f = memeDraftFields(e.target.value);
@@ -1515,9 +1622,42 @@ document.addEventListener("click", async (e) => {
     const video = $("#meme-preview-player");
     const timing = memeTiming();
     if (!video || !timing) return toast("Set start and end in the draft first", true);
-    const t = (video.currentTime + Number(video.dataset.start) - timing.start) / timing.rate;
+    const t = timing.at(video.currentTime + Number(video.dataset.start) - timing.start);
     $("#meme-music-drop").value = Math.max(0, Math.min(timing.duration - 0.1, t)).toFixed(2);
     return applyMemeMusic();
+  }
+  const rampMark = e.target.closest("[data-ramp-mark]");
+  if (rampMark) {
+    const video = $("#meme-preview-player");
+    const timing = memeTiming();
+    if (!video || !timing) return toast("Set start and end in the draft first", true);
+    const t = video.currentTime + Number(video.dataset.start) - timing.start;
+    $("#" + rampMark.dataset.rampMark).value = Math.max(0, Math.min(timing.length, t)).toFixed(1);
+    return;
+  }
+  if (e.target.closest("[data-ramp-add]")) {
+    const timing = memeTiming();
+    if (!timing) return toast("Set start and end in the draft first", true);
+    const from = Number($("#ramp-from").value), to = Math.min(Number($("#ramp-to").value), timing.length);
+    try {
+      setMemeRamps(Ramp.add(timing.ramps, from, to, Number($("#ramp-rate").value)));
+    } catch (err) {
+      return toast(err.message, true);
+    }
+    return toast("Speed added. Save the draft and render to apply it.");
+  }
+  const rampRemove = e.target.closest("[data-ramp-remove]");
+  if (rampRemove) {
+    const timing = memeTiming();
+    return timing && setMemeRamps(timing.ramps.filter((_, i) => i !== Number(rampRemove.dataset.rampRemove)));
+  }
+  const rampSeek = e.target.closest("[data-ramp-seek]");
+  if (rampSeek) {
+    const timing = memeTiming(), video = $("#meme-preview-player");
+    const r = timing?.ramps[Number(rampSeek.dataset.rampSeek)];
+    if (!r || !video?.readyState) return;
+    video.currentTime = Math.max(0, timing.start - Number(video.dataset.start) + r.start - 1);
+    return void video.play();
   }
   const play = e.target.closest("[data-playsound]");
   if (play) return playSound(play.dataset.playsound);
@@ -1565,7 +1705,7 @@ document.addEventListener("click", async (e) => {
     const video = $("#meme-preview-player");
     if (timing && video?.readyState) {
       const cue = timing.duration * memeTimelineFraction(ruler, e.clientX);
-      video.currentTime = Math.max(0, Math.min(video.duration, timing.start - Number(video.dataset.start) + cue * timing.rate));
+      video.currentTime = Math.max(0, Math.min(video.duration, timing.start - Number(video.dataset.start) + timing.seek(cue)));
       $("#sound-time").value = cue.toFixed(2);
     }
     return;
@@ -1786,6 +1926,11 @@ document.addEventListener("click", async (e) => {
     if (draft.value !== saved && !await act({ do: "meme-save", key, text: draft.value })) return;
   }
   if (t.dataset.platform) return act({ do: t.dataset.do, key, platform: t.dataset.platform });
+  if (t.dataset.unpost) {
+    const platform = t.dataset.unpost;
+    if (!window.confirm(`Forget the ${PLATFORM_LABEL[platform] || platform} post for ${key}? Only do this after deleting it there. Post will upload it again.`)) return;
+    return act({ do: S.open?.type === "meme" ? "meme-unpost" : "unpost", key, platform });
+  }
   if (t.hasAttribute("data-hand-post")) {
     const platform = $("#hp-platform")?.value;
     const url = $("#hp-url")?.value.trim();
@@ -1813,7 +1958,7 @@ document.addEventListener("click", async (e) => {
     S.armed = null;
     const ok = await act({ do: t.dataset.arm, key });
     if (ok && t.dataset.arm === "meme-delete") {
-      closeOverlay();
+      closeOverlay(true);
       S.tab = "clips";
       store.set("tab", "clips");
       return render();
@@ -1941,9 +2086,13 @@ setInterval(() => {
 }, 1500);
 
 // menu-style hover tick when the pointer moves onto a new card or button
-let hoverEl = null;
-document.addEventListener("mouseover", (e) => {
+let hoverEl = null, hoverX, hoverY;
+document.addEventListener("mousemove", (e) => {
+  // WebKit can resend mouse events after a board refresh under a still cursor.
+  const moved = e.clientX !== hoverX || e.clientY !== hoverY;
+  hoverX = e.clientX;
+  hoverY = e.clientY;
   const el = e.target.closest(".card, .btn, .btn-new, .tabs button");
-  if (el && el !== hoverEl && !el.disabled) SFX.play("hover");
+  if (moved && el && el !== hoverEl && !el.disabled) SFX.play("hover");
   hoverEl = el;
 });

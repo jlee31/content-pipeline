@@ -161,6 +161,35 @@ def record(cfg, item_id, platform, url="", remote_id="", at=None, by=None):
     return result
 
 
+def forget(cfg, item_id, platform):
+    """Forget a post that was deleted on the platform, so `upload` posts the video again instead of skipping it.
+    Even with other receipts, forgetting one platform reopens the item. Returns what was on record."""
+    platform = (platform or "").strip().lower()
+    if platform not in PLATFORMS:
+        raise SystemExit("unpost needs a platform: youtube, tiktok, or instagram")
+    with publication.locked(cfg) as log:
+        entry = log.get(item_id) or {}
+        prior = entry.pop(platform, None)
+        if prior is not None:
+            if not entry:
+                log.pop(item_id)
+            publication.write(cfg, log)
+        # Inside the lock: the database re-imports published.json, so both must change together.
+        row = db.forget_upload(cfg, item_id, platform)
+        if prior is None and row is None:
+            raise SystemExit(f"{item_id} has no {platform} upload on record")
+        posted_file = Path(cfg["posted_file"])
+        if posted_file.exists():
+            ids = posted_file.read_text().split()
+            if item_id in ids:
+                publication.replace_text(posted_file, "".join(f"{i}\n" for i in ids if i != item_id))
+        if any(i["id"] == item_id and i["status"] == "posted" for i in db.items(cfg)):
+            rendered = (Path(cfg["review_dir"]) / f"{item_id}.mp4").exists()
+            db.set_status(cfg, item_id, "rendered" if rendered else "draft")
+        sync_tracking(cfg)
+    return prior or {"id": row["remote_id"], "url": row["url"]}
+
+
 def flag_missing(cfg, ids):
     """Mark ids as posted with details missing. The draft can be edited before the platforms are logged, so
     save the creative fields now; the snapshot is written from them later."""
@@ -178,6 +207,11 @@ def flag_missing(cfg, ids):
 
 
 def maybe_finish(cfg, item_id):
+    with publication.locked(cfg):
+        return _finish_locked(cfg, item_id)
+
+
+def _finish_locked(cfg, item_id):
     if missing_platforms(cfg, item_id):
         return False
     if not (Path(cfg["review_dir"]) / f"{item_id}.mp4").exists() and item_id not in (

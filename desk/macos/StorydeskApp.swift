@@ -204,6 +204,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if let hs = j["holes"] as? [[Double]] { holes = hs.compactMap { $0.count == 2 ? (CGFloat($0[0]), CGFloat($0[1])) : nil } }
     }
 
+    // Without this callback WKWebView silently answers false to window.confirm.
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "Confirm action"
+        alert.informativeText = message
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Continue")
+        alert.beginSheetModal(for: window) { response in
+            completionHandler(response == .alertSecondButtonReturn)
+        }
+    }
+
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         let panel = NSOpenPanel()

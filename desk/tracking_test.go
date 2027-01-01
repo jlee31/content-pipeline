@@ -104,6 +104,26 @@ func TestHandPostRequiresPlatformAndURL(t *testing.T) {
 	}
 }
 
+func TestUnpostNeedsAKnownPlatform(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{storiesDir, scriptsDir, reviewDir} {
+		os.MkdirAll(filepath.Join(root, d), 0o755)
+	}
+	os.WriteFile(filepath.Join(root, storiesDir, "hand.md"), []byte("Hand post story\nbody"), 0o644)
+	os.WriteFile(filepath.Join(root, scriptsDir, "hand.md"), []byte("title: Hand post story\nhook: Hook.\n---\nbody"), 0o644)
+	os.WriteFile(filepath.Join(root, reviewDir, "hand-post-story.mp4"), []byte("mp4"), 0o644)
+	s := &server{root: root, slots: make(chan struct{}, 3), durs: map[string]float64{}, token: testToken}
+
+	for _, platform := range []string{"", "vimeo", "--force"} {
+		if _, err := s.act(action{Do: "unpost", Key: "hand", Platform: platform}); err == nil {
+			t.Fatalf("unpost with platform %q should fail", platform)
+		}
+	}
+	if _, err := s.act(action{Do: "meme-unpost", Key: "nope", Platform: "youtube"}); err == nil {
+		t.Fatal("unpost of an unknown meme should fail")
+	}
+}
+
 func contains(list []string, want string) bool {
 	for _, v := range list {
 		if v == want {
