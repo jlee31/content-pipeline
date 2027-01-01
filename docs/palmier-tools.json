@@ -1,0 +1,14 @@
+{
+  "status": "Discovery blocked. PalmierPro exited 134 before the local MCP server accepted connections.",
+  "refresh": ".venv/bin/python -m storypipe.palmier_tools",
+  "capabilities": {
+    "vertical": "Existing manage_project takes aspectRatio. 9:16 unverified.",
+    "tracks": "Track naming and removal unverified",
+    "image": "Image import and placement unverified",
+    "transform": "Scale and position unverified",
+    "audio": "Independent audio placement unverified",
+    "speed": "Clip speed unverified",
+    "text": "Native text unverified"
+  },
+  "tools": null
+}
