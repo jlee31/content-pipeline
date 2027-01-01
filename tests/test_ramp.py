@@ -32,7 +32,16 @@ def test_draft_duration_counts_ramps_and_global_speed(draft):
     assert draft("ramp: 0:02-0:06 2x")["duration"] == pytest.approx(6)
 
 
-def test_cues_keep_output_time_but_subtitles_follow_speech(draft):
+@pytest.fixture
+def assets(tmp_path, monkeypatch):
+    """assets/ is gitignored, so a clean checkout has no sound effects or reactions. Use stand-ins."""
+    for folder, name in (("soundeffects", "vine-boom.mp3"), ("reactions", "son.png")):
+        (tmp_path / "assets" / folder).mkdir(parents=True)
+        (tmp_path / "assets" / folder / name).write_bytes(b"x")
+    monkeypatch.setattr(meme, "ROOT", tmp_path)
+
+
+def test_cues_keep_output_time_but_subtitles_follow_speech(draft, assets):
     parsed = draft("ramp: 0-2 0.5x", "5 | sfx:vine-boom.mp3\n3-3.5 | sub:hello")
     assert parsed["sfx"][0][0] == 5
     assert parsed["subwords"] == [dict(start=5, end=5.5, text="hello")]  # 0-2 doubles to 4s, then +1
@@ -44,7 +53,7 @@ def test_subtitles_use_source_time_and_effects_use_output_time(draft):
     assert parsed["effects"][0]["start"] == 1
 
 
-def test_reaction_can_run_into_the_slowed_tail(draft):
+def test_reaction_can_run_into_the_slowed_tail(draft, assets):
     parsed = draft("ramp: 6-8 0.5x", "8-10 | reaction:son.png")
     assert parsed["reactions"][0][:2] == (8, 10)
 
