@@ -87,7 +87,7 @@ def platform_name(raw):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["project", "add", "make", "batch", *STAGES, "scan", "find", "transcript", "peek", "sound", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
+    p.add_argument("command", choices=["editor-export", "project", "add", "make", "batch", *STAGES, "scan", "find", "transcript", "peek", "sound", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
                                        "posted-check", "snapshots", "provenance",
                                        "fetch", "auto", "automemes", "finish-memes", "flag-edit", "meme-revise", "meme-caption-preview", "meme-dialogue-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "winners", "usage", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
@@ -137,6 +137,8 @@ def main(argv=None):
     p.add_argument("--days", type=float, default=7, help="usage: lookback in days")
     p.add_argument("--track", type=int, default=1, help="transcript: audio track number (1-based)")
     p.add_argument("--query", help="transcript: search for a spoken phrase")
+    p.add_argument("--draft-file", type=Path)
+    p.add_argument("--out", type=Path)
     args = p.parse_args(argv)
     cfg = config.load()
     if args.command == "project":
@@ -343,6 +345,11 @@ def main(argv=None):
         return find(cfg, args.source, args.notes, args.llm, force=args.force)
     if args.command == "memes":
         return meme.batch(cfg, args.source)
+    if args.command == "editor-export":
+        from storypipe import editor
+        if not args.source:
+            p.error("editor-export requires a meme file")
+        return editor.command(cfg, args)
     if args.command == "meme":
         return meme.run(cfg, args.source)
     if args.command == "cuts":

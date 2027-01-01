@@ -114,6 +114,8 @@ def parse(path, cfg=None):
     if missing:
         raise SystemExit(f"{path}: missing {', '.join(sorted(missing))}")
     clip = Path(f["clip"])
+    if not clip.is_absolute() and not (ROOT / clip).exists():
+        clip = (Path(path).parent / clip).resolve() if (Path(path).parent / clip).is_file() else clip
     meme = {
         "id": Path(path).stem,
         "clip": clip if clip.is_absolute() else ROOT / clip,
@@ -924,7 +926,7 @@ def joined_path(path):
     return path.parent.parent / "cuts" / f"{path.stem}.mp4"
 
 
-def join_parts(cfg, path, ids):
+def join_parts(cfg, path, ids, scratch=None):
     """Render any stale part, then join the parts end to end into joined_path(path).
 
     The compilation draft then renders like any meme, with that file as its clip, so trims, captions,
@@ -933,11 +935,14 @@ def join_parts(cfg, path, ids):
     path = Path(path)
     videos = []
     for src in check_parts(path, ids):
+        if scratch is not None:
+            videos.append(render_only(cfg, src, scratch / src.stem)[1])
+            continue
         video = cfg["work_dir"] / "memes" / src.stem / "final.mp4"
         if not video.is_file() or video.stat().st_mtime < src.stat().st_mtime:
             run(cfg, src)
         videos.append(video)
-    out = joined_path(path)
+    out = joined_path(path) if scratch is None else scratch / "joined.mp4"
     out.parent.mkdir(parents=True, exist_ok=True)
     inputs = [arg for v in videos for arg in ("-i", str(v))]
     chains = "".join(f"[{i}:v]setsar=1[v{i}];" for i in range(len(videos)))
@@ -947,6 +952,8 @@ def join_parts(cfg, path, ids):
                     "-c:v", "libx264", "-preset", "medium", "-crf", "14", "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(out)], check=True)
     head, sep, body = path.read_text().partition("\n---")
+    if scratch is not None:
+        head = "\n".join(line for line in head.splitlines() if line.partition(":")[0].strip().lower() not in ("parts", "clip"))
     keys = {line.partition(":")[0].strip().lower() for line in head.splitlines()}
     clip = out.relative_to(ROOT) if out.is_relative_to(ROOT) else out
     missing = [f"{k}: {v}" for k, v in (("clip", clip), ("start", 0), ("end", f"{media_duration(out):.2f}"))
@@ -957,9 +964,6 @@ def join_parts(cfg, path, ids):
 
 
 def render_only(cfg, path, out_dir):
-    ids = compilation_parts(path)
-    if ids is not None:
-        join_parts(cfg, path, ids)
     meme = parse(path, cfg)
     if not meme["clip"].exists():
         raise SystemExit(f"{path}: clip not found: {meme['clip']}")
@@ -978,6 +982,8 @@ def render_only(cfg, path, out_dir):
 
 
 def run(cfg, path):
+    if (ids := compilation_parts(path)) is not None:
+        join_parts(cfg, path, ids)
     d = cfg["work_dir"] / "memes" / Path(path).stem
     meme, out, music = render_only(cfg, path, d)
     review = cfg["review_dir"]
