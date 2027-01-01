@@ -9,3 +9,9 @@ cc: natural
 score: 62
 note: Rank 2/3 for duo. Lucia drives the stolen Schafter through an intersection and T-bones an SUV (overhead crash cam with sparks), keeps driving; NPC yells 'you can't drive like that'
 ---
+3.1 | sfx:pump-shotgun-fortnite-loud.mp3
+3.1-4.4 | reaction:fah-fah.jpg
+6.2 | sfx:shut-up.mp3
+6.2-7.5 | reaction:airball.gif
+9.4 | sfx:rizz-sound-effect.mp3
+9.4-10.7 | reaction:shocked-dog.gif
