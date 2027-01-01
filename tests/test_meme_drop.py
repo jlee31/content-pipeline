@@ -53,6 +53,11 @@ def test_drop_zero_has_no_muffle_or_flash(command):
     assert "lowpass" not in graph(cmd) and "color=c=white" not in " ".join(cmd)
 
 
+def test_sound_without_drop_keeps_gameplay_under_the_song(command):
+    # The song is the main track from frame one; gameplay sits behind it the whole clip.
+    assert "volume=0.35[game]" in graph(command(""))
+
+
 def test_audio_music_with_sound_drops_game_audio(command):
     assert "[0:a:0]" not in graph(command("audio: music"))
 

@@ -12,6 +12,7 @@
   find <recording> --notes "..." [--force]   -> find stretches that match a description
   peek <file> <start> <end>                  -> frame sheet of one stretch (to fine-tune a clip)
   sound <url|file> <start> <end> [--name x] [--drop T] -> save a YouTube or local sound with a beat marker
+  sound                                       -> import every new song in assets/music/ (its loudest minute)
   meme <project>/memes/<name>.md                       -> render one captioned clip
   memes [project-slug]                       -> render unrendered memes across all projects and legacy drafts, or one project's
   automemes <recording> [--flags] [--min-score N]
@@ -27,6 +28,7 @@
   posted <id ...> | posted all               -> flag as posted with details missing; keep review files
   posted <id> --platform yt|tt|ig --url URL [--remote-id ID] [--at ISO] [--by NAME]
                                              -> log a hand post; review files leave only after every intended platform
+  unpost <id> --platform yt|tt|ig            -> forget a post deleted on that platform so upload posts it again
   posted-check                               -> report mismatches among uploads, published.json, and posted.txt
   snapshots backfill [--dry-run]             -> one-time publish snapshots for already-posted items
   snapshots export [--csv PATH]              -> export publish_snapshots_v (default work/publish_snapshots.csv)
@@ -87,10 +89,11 @@ def platform_name(raw):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="storypipe", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["palmier-edit", "editor-export", "project", "add", "make", "batch", *STAGES, "scan", "find", "transcript", "peek", "sound", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted",
+    p.add_argument("command", choices=["palmier-edit", "editor-export", "project", "add", "make", "batch", *STAGES, "scan", "find", "transcript", "peek", "sound", "flag-window", "meme", "memes", "cuts", "grade", "drives", "palmier", "posted", "unpost",
                                        "posted-check", "snapshots", "provenance",
                                        "fetch", "auto", "automemes", "finish-memes", "flag-edit", "meme-revise", "meme-caption-preview", "meme-dialogue-preview", "upload", "schedule", "tiktok-auth", "youtube-auth", "youtube-status", "instagram-status", "status", "stats", "winners", "usage", "leet", "llm-env", "llm"])
     p.add_argument("source", nargs="?", help="reddit URL, story id, or file")
+    p.add_argument("--settled-song", action="append", help=argparse.SUPPRESS)
     p.add_argument("times", nargs="*", help="peek: start end | posted: more ids")
     p.add_argument("--text", help="path to a text file: title on line 1, body below")
     p.add_argument("--force", action="store_true", help="scan: rescan files already scanned | youtube-auth: sign in again even if logged in")
@@ -177,8 +180,14 @@ def main(argv=None):
     if args.command == "sound":
         from storypipe import sound
 
-        if not args.source or len(args.times) != 2:
-            p.error("sound <url|file> <start> <end> [--name x] [--drop T] [--force]")
+        if not args.source:  # import every new song in assets/music/
+            return 1 if sound.sync(cfg, args.settled_song) else 0
+        if not args.times and Path(args.source).is_file():  # a local song: pick its loudest minute
+            start, end, drop = sound.best_part(sound.loudness(args.source), meme.media_duration(Path(args.source)))
+            args.times = [str(start), str(end)]
+            args.drop = drop if args.drop is None else args.drop
+        if len(args.times) != 2:
+            p.error("sound [<url|file> [<start> <end>]] [--name x] [--drop T] [--force]")
         try:
             start, end = map(meme.seconds, args.times)
         except ValueError:
@@ -391,6 +400,12 @@ def main(argv=None):
         row = snapshots.set_provenance(cfg, args.source, mode, provider=provider, model=model)
         return print(f"provenance: {args.source} -> {row['mode']}"
                      + (f" ({row['provider']}/{row['model']})" if row.get("provider") else ""))
+    if args.command == "unpost":
+        if not args.source or args.times or len(args.platforms or []) != 1:
+            p.error("unpost <id> --platform youtube|tiktok|instagram")
+        prior = handpost.forget(cfg, args.source, args.platforms[0])
+        return print(f"forgot {args.source} {args.platforms[0]} {prior.get('url') or prior.get('id') or ''}".rstrip()
+                     + f"; upload {args.source} posts it again")
     if args.command == "posted":
         ids = [args.source, *args.times] if args.source else []
         if ids == ["all"]:
