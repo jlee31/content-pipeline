@@ -81,12 +81,16 @@ func (s *server) launchEditor(j *Job) bool {
 		s.log(j, "invalid editor response")
 		return false
 	}
-	if err := exec.Command("open", "-a", "CapCut", result.Video).Run(); err != nil {
-		if err := exec.Command("open", "-R", result.Video).Run(); err != nil {
-			s.log(j, err.Error())
-			return false
-		}
-		s.log(j, "CapCut isn't installed as \"CapCut\"; revealed the cut clip in Finder instead")
+	// CapCut opens to its home screen and ignores a file handed to it, so reveal the export to drag in.
+	launched := exec.Command("open", "-a", "CapCut", result.Video).Run() == nil
+	if err := exec.Command("open", "-R", result.Video).Run(); err != nil {
+		s.log(j, err.Error())
+		return false
+	}
+	if launched {
+		s.log(j, "CapCut is open; drag "+filepath.Base(result.Video)+" from Finder into Create project")
+	} else {
+		s.log(j, "CapCut isn't installed as \"CapCut\"; revealed the edited clip in Finder instead")
 	}
 	return true
 }

@@ -34,7 +34,7 @@ func testEditedOpen(t *testing.T, editor string) {
 		t.Setenv("PYTHONPATH", s.root+":"+fixtures)
 		write(filepath.Join(s.root, "sitecustomize.py"), "from storypipe import palmier\nfrom fake_editor import FakePalmier\npalmier.Palmier = FakePalmier\nfrom storypipe import agent\nfrom pathlib import Path\nagent.revise_meme=lambda cfg,path,notes,draft,llm: Path(path).write_text(draft.replace('Hello','Changed'))\n")
 	}
-	write(filepath.Join(s.root, "open"), "#!/bin/sh\necho \"$@\" > \"$OPEN_LOG\"\n")
+	write(filepath.Join(s.root, "open"), "#!/bin/sh\necho \"$@\" >> \"$OPEN_LOG\"\n")
 	t.Setenv("OPEN_LOG", filepath.Join(s.root, "opened"))
 	t.Setenv("PATH", s.root+":"+os.Getenv("PATH"))
 	body, _ := json.Marshal(map[string]string{"draft": draft})
@@ -78,7 +78,10 @@ func testEditedOpen(t *testing.T, editor string) {
 		return
 	}
 	realRoot, _ := filepath.EvalSymlinks(s.root)
-	if !j.OK || !strings.HasPrefix(string(opened), "-a CapCut "+filepath.Join(realRoot, "work/editor-export/edit/edit-")) {
+	calls := strings.Split(strings.TrimSpace(string(opened)), "\n")
+	prefix := filepath.Join(realRoot, "work/editor-export/edit/edit-")
+	// CapCut ignores the file it is opened with, so the export is also revealed for dragging in.
+	if !j.OK || len(calls) != 2 || !strings.HasPrefix(calls[0], "-a CapCut "+prefix) || !strings.HasPrefix(calls[1], "-R "+prefix) {
 		t.Fatalf("%s %v", opened, j.Lines)
 	}
 }
