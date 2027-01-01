@@ -6,6 +6,8 @@ import re
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from storypipe.clean import human
+
 GUIDES = Path(__file__).resolve().parents[1] / "docs/guides"
 PATTERNS = ("hidden-detail", "character-moment", "curiosity-warning")
 MAX_EMOJIS = 3
@@ -43,6 +45,7 @@ def copies_example(text):
 
 def problem(title, pattern=""):
     """Why a title can't be uploaded, or None. Also applies to titles typed by hand."""
+    title = human(title)  # as uploaded: an unspaced dash becomes a comma and a space
     size = len(title.encode("utf-16-le")) // 2  # most emojis count as two, as in Storydesk's title box
     if size > LIMIT:
         return f"youtube_title is {size} characters, keep it to {LIMIT}"

@@ -219,7 +219,7 @@ function momentsStep(p) {
     return empty("No moments yet", failed && !failed.ok && !failed.canceled ? `The last try didn't work. ${esc(trouble(failed).why)}`
       : f.scanned ? "Nothing in this recording stood out. Watch it and mark the good parts yourself, or search again."
       : `The AI watches the recording and picks the parts worth clipping. For ${f.duration ? long(f.duration) + " of video" : "this recording"} it takes about ${Math.max(1, Math.round((f.duration || 3600) / 1200))} minutes.`,
-    `<div class="row center">${btn(f.scanned ? "Search again" : "Find the best moments", "scan", { cls: f.scanned ? "" : "primary", v: f.file })}${btn("Watch it myself", "watchHere", { cls: f.scanned ? "primary" : "", v: f.file })}</div>`);
+    `<div class="row center">${btn(f.scanned ? "Search again" : "Find the best moments", "scan", { cls: f.scanned ? "" : "primary", v: f.file })}${btn("Watch it myself", "watchHere", { cls: f.scanned ? "primary" : "", v: f.file })}${btn("Open Shorts Studio", "studio")}</div>`);
   }
   const cur = pickedMoment(f);
   const low = items.length - shown.length;
@@ -233,6 +233,7 @@ function momentsStep(p) {
         ${momentGroup("", shown.filter((m) => m.kind === "scored"), cur)}` : f.scanned ? "" : `<p class="sub">Not searched yet.</p>${btn("Find the best moments", "scan", { v: f.file, off: !!job })}`}
       ${low ? btn(S.showLow ? "Hide the low scores" : `Show ${low} that scored under ${floor()}`, "low", { cls: "link" }) : S.showLow ? btn("Hide the low scores", "low", { cls: "link" }) : ""}
       ${f.scanned ? btn("Let the AI add the best ones", "aiAdd", { v: f.file, off: !!job, tip: `Writes a caption for every moment scoring ${floor()} or more and puts it in Edit` }) : ""}
+      ${f.project ? btn("Cut by what's said in Shorts Studio", "studio", { off: !!job, tip: "Find a line in the transcript, join cuts, and add subtitles and effects" }) : ""}
       <div class="field"><label class="label" for="findq">Looking for something else?</label>
         <div class="row nowrap"><input id="findq" data-enter="find" maxlength="400" autocomplete="off" placeholder="Describe it: a car lands on its roof">${btn("Find", "find", { v: f.file, off: !!job })}</div></div>
     </section></div>`;

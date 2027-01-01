@@ -108,7 +108,7 @@ const Studio = (() => {
       <footer class="st-row">
         <div class="st-row" id="st-saved"></div><span class="st-fill"></span>
         <label>Draft name<input id="st-name" maxlength="60" placeholder="my-clip" autocomplete="off"></label>
-        ${button("preview","▶ Fast preview")}<button class="btn primary" data-op="save">Save to Clip to Edit</button>
+        ${button("preview","▶ Fast preview")}<button class="btn primary" data-op="save">Save to Edit</button>
       </footer>
     </fieldset>
     <div class="st-row st-status"><span id="st-status" role="status"></span><span class="st-fill"></span>
@@ -489,7 +489,7 @@ const Studio = (() => {
         this.saved = out;
         await poll();
         el("saved").innerHTML = button("draft","Open saved draft") + (out.srt ? button("srt","Show SRT") : "");
-        status(`Saved ${out.draft} in Clip to Edit · ${stamp(out.duration)}`);
+        status(`Saved ${out.draft} in Edit · ${stamp(out.duration)}`);
       }
     }
 
@@ -577,8 +577,7 @@ const Studio = (() => {
         case "srt": return post({do:"reveal",key:this.saved.srt});
         case "draft":
           dlg().close();
-          selectProject(this.project.slug);
-          return openOverlay("meme",this.saved.draft);
+          return openClip(this.project.slug, this.saved.draft);
         default: return;
       }
       this.changeCuts();
@@ -612,7 +611,7 @@ const Studio = (() => {
         this.video.pause();
         this.resume = this.video.currentTime;
         this.loaded = null;
-        releasePreviewMedia(dialog);
+        releaseMedia(dialog);
       };
       dialog.onkeydown = e => this.keydown(e);
       el("rail").onclick = e => {
@@ -639,11 +638,10 @@ const Studio = (() => {
     }
   }
 
-  async function open(key, draft) {
+  async function open(key, draft, at = 0) {
     const project = S.data.projects.find(p => p.video === key);
-    if (!project || project.missing) return toast("Select an available project recording.", true);
-    const start = S.open?.type === "footage" && S.open.key === key ? $("#player")?.currentTime || 0 : 0;
-    pausePreviews();
+    if (!project || project.missing) return toast("Select an available project recording.", {bad:true});
+    pauseMedia();
     if (!draft && current?.project.video === key && current.info) {
       dlg().showModal();
       current.showVideo(current.previewing, current.resume || 0);
@@ -654,7 +652,7 @@ const Studio = (() => {
     current.bind();
     dlg().showModal();
     try {
-      await current.load(start, draft);
+      await current.load(at || 0, draft);
     } catch (err) {
       failure(err);
     }

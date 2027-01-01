@@ -38,12 +38,7 @@ const pickedClip = () => {
   return list.find((m) => m.id === S.picked.edit) || list[0];
 };
 // Live trim while a handle is being dragged.
-const clipTiming = (m) => {
-  const t = Draft.timing(draftOf(m));
-  if (!t || S.drag?.id !== m.id) return t;
-  const d = { ...t, ...S.drag.range };
-  return { ...d, duration: (d.end - d.start) / d.rate };
-};
+const clipTiming = (m) => Draft.timing(draftOf(m), S.drag?.id === m.id ? S.drag.range : {});
 
 function editStep(p) {
   const list = editList(p);
@@ -64,7 +59,19 @@ function editStep(p) {
           name: clipName({ ...c, caption: Draft.fields(draftOf(c)).caption }), sub: job ? `${job.kind === "memes" ? "Making video" : "Changing"}, ${percent(job)}%` : failedTry(c) ? '<span class="warn">Didn\'t work</span>' : c.parts && !c.clip ? `${c.parts.length} clips joined` : t ? hms(t.duration) : "Needs a start and end" });
       }).join("")}</ul></section>
     ${clipPreview(m)}
-    <section class="col">${S.textMode ? textPane(m) : controls(m)}${clipActions(m, p)}</section></div>`;
+    <section class="col">${studioCut(m, p)}${S.textMode ? textPane(m) : controls(m)}${clipActions(m, p)}</section></div>`;
+}
+// A clip cut in Shorts Studio goes back there to reorder its cuts.
+const studioCut = (m, p) => (p.video && !p.missing && m.id.startsWith(`studio-${p.slug}-`) ? btn("Change the cuts in Shorts Studio", "studio", { v: m.id }) : "");
+ON.studio = async (t) => {
+  if (t.dataset.v && !await saveDraft(t.dataset.v)) return;
+  Studio.open(currentProject().video, t.dataset.v, S.step === "moments" ? $("#player")?.currentTime : 0);
+};
+// Shorts Studio saved a draft: show it in Edit.
+function openClip(slug, id) {
+  Object.assign(S, { tab: "clips", project: slug, step: "edit", textMode: false });
+  S.picked.edit = id;
+  render();
 }
 ON.clip = (t) => {
   pauseMedia();
@@ -85,7 +92,7 @@ function clipPreview(m) {
   const f = Draft.fields(draftOf(m)), t = clipTiming(m), v = previews[m.id];
   const size = +f.size || (f.caption_style === "tweet" ? 50 : 76);
   const half = (f.layout || "").toLowerCase() === "half";
-  const cues = Draft.cues(draftOf(m));
+  const cues = Draft.cues(draftOf(m)).filter((c) => c.kind !== "sub");
   const at = (time) => (v ? (100 * (time - v.start)) / (v.end - v.start) : 0);
   return `<section class="col-phone"><div class="phone${half ? " half" : ""}">
       ${v?.src ? `<video id="player" data-k="p-${esc(m.id)}" src="${esc(file(v.src))}" preload="auto" playsinline data-a="play" style="transform:scale(${+f.zoom || 1})${f.cc && !v.cc ? `;filter:${LOOKS[f.cc] || "none"}` : ""}"></video>`
@@ -94,7 +101,8 @@ function clipPreview(m) {
         : f.caption ? `<div class="caption ${esc(f.caption_style || "auto")}" style="font-size:${(size / 10.8).toFixed(2)}cqw"><span>${esc(f.caption)}</span></div>` : ""}</div>
     ${t && v?.src ? `<div class="row nowrap phone-bar">${playButton()}<div class="trim" id="trim" title="Drag the ends to trim. Drop a sound or photo to add it there.">
         <div class="range" style="left:${at(t.start)}%;right:${100 - at(t.end)}%"><i class="grip" data-grip="start"></i><i class="grip end" data-grip="end"></i></div>
-        ${cues.map((c) => `<i class="cue ${c.kind}" style="left:${at(t.start + c.at * t.rate)}%" title="${esc(c.value)}"></i>`).join("")}<b class="playhead" data-live></b></div>
+        ${t.ramps.map((r) => `<i class="ramp ${r.rate < 1 ? "slow" : "fast"}" style="left:${at(t.start + r.start)}%;width:${at(v.start + r.end - r.start)}%" title="${r.rate}× speed"></i>`).join("")}
+        ${cues.map((c) => `<i class="cue ${c.kind}" style="left:${at(t.start + t.seek(c.at))}%" title="${esc(c.value)}"></i>`).join("")}<b class="playhead" data-live></b></div>
         <span class="time">${hms(t.duration)}</span></div>` : ""}</section>`;
 }
 
@@ -103,8 +111,8 @@ function windowFor(m) {
   const t = Draft.timing(draftOf(m));
   if (!t || !m.clip || m.missing_recording || (m.parts && !m.clip)) return null;
   const length = S.data.footage.find((f) => f.file === m.clip)?.duration || Infinity;
-  const pad = Math.max(0, Math.min(10, (90 - (t.end - t.start)) / 2));
-  return { start: Math.max(0, t.start - pad), end: Math.min(t.end + pad, length, t.start - pad + 90) };
+  const pad = Math.max(0, Math.min(10, (90 - t.length) / 2)); // less around a long clip, which takes longer to cut
+  return { start: Math.max(0, t.start - pad), end: Math.min(t.end + pad, length) };
 }
 ON.previewAgain = () => delete previews[pickedClip().id];
 async function loadPreview(m) {
@@ -112,7 +120,6 @@ async function loadPreview(m) {
   if (!t || S.drag) return;
   const w = windowFor(m);
   if (!w || have?.waiting) return;
-  // a clip longer than the window shows as much as fits; moving its start later can show more of the end
   const covers = have && t.start >= have.start - 0.01 && Math.min(t.end, w.end) <= have.end + 0.01 && (!have.cc || have.cc === cc);
   if (covers) return;
   previews[m.id] = { ...have, waiting: true };
@@ -132,7 +139,6 @@ AFTER.push(() => {
   const m = pickedClip(), v = $("#player");
   if (!m) return;
   loadPreview(m);
-  if (v) v.playbackRate = clipTiming(m)?.rate || 1;
   moveClipHead();
 });
 
@@ -143,11 +149,15 @@ const clipNow = () => {
 // The paused spot, in seconds of the finished video.
 function pausedAt() {
   const { v, p, t } = clipNow() || {};
-  return v && p?.src && t ? Math.max(0, Math.min(t.duration - 0.05, (v.currentTime + p.start - t.start) / t.rate)) : 0;
+  return v && p?.src && t ? Math.max(0, Math.min(t.duration - 0.05, t.at(v.currentTime + p.start - t.start))) : 0;
 }
 function moveClipHead() {
   const { v, p, t } = clipNow() || {};
   if (!v || !p?.src || !t || !$("#trim")) return;
+  const rate = t.rate * Ramp.rateAt(t.ramps, v.currentTime + p.start - t.start);
+  if (v.playbackRate !== rate) v.playbackRate = rate;
+  const shown = Number(Draft.fields(draftOf(clipNow().m)).caption_seconds) || Infinity;
+  $(".phone .caption")?.classList.toggle("gone", pausedAt() >= shown);
   $("#trim .playhead").style.left = `${(100 * v.currentTime) / (p.end - p.start)}%`;
   for (const el of document.querySelectorAll(".paused-at")) el.textContent = Draft.clock(Math.round(pausedAt() * 10) / 10);
   if (!v.paused && v.currentTime + p.start >= t.end) {
@@ -168,7 +178,7 @@ document.addEventListener("loadedmetadata", (e) => {
   const at = S.resume?.id === m.id ? S.resume.at : t.start;
   S.resume = null;
   v.currentTime = Math.max(0, at - p.start);
-  v.playbackRate = t.rate;
+  moveClipHead();
 }, true);
 
 // Drag the ends of the bar, or click it to jump.
@@ -228,10 +238,20 @@ ON.editTab = (t) => (S.editTab = t.dataset.v);
 // Buttons and fields that set one line of the draft. An empty value takes the line out.
 const setLine = (name, value) => change(pickedClip(), (d) => {
   if (value !== "") return Draft.set(d, name, value);
-  d = Draft.remove(d, name);
-  // A blank YouTube title means YouTube gets the caption, so the title pattern no longer applies.
-  return name === "youtube_title" ? Draft.remove(d, "title_pattern") : d;
+  return Draft.remove(d, name);
 });
+// The pattern says what kind of title it is. Different words may be a different kind, so it has to be picked again.
+IN.youtubeTitle = (t) => {
+  if (t.value.trim() === (Draft.fields(draftOf(pickedClip())).youtube_title || "")) return;
+  setLine("youtube_title", t.value.trim());
+  setLine("title_pattern", "");
+};
+IN.captionSeconds = (t) => {
+  const at = Draft.typedNumber(t.value);
+  if (at > 0) setLine("caption_seconds", at);
+  else if (!t.value && !t.validity.badInput) setLine("caption_seconds", "");
+};
+const TITLE_PATTERNS = [["", "Not set"], ["hidden-detail", "Hidden detail"], ["character-moment", "Character moment"], ["curiosity-warning", "Warning or why"]]; // docs/guides/TITLES.md
 ON.line = (t) => setLine(t.dataset.name, t.dataset.v);
 IN.line = (t) => setLine(t.dataset.name, t.value);
 const lineChoices = (label, name, options, current) => choices(label, "line", options, current).replaceAll('data-a="line"', `data-a="line" data-name="${name}"`);
@@ -244,12 +264,17 @@ function captionTab(m, f) {
     <div class="field"><label class="label" for="caption-style">Caption style</label>${select("caption-style", [["", "White with black edges"], ["white", "White with a shadow"], ["badge", "White label"], ["tweet", "Tweet card"]],
       (f.caption_style || "").toLowerCase().replace("auto", ""), 'data-in="line" data-name="caption_style"')}</div>
     ${lineChoices("Caption size", "size", sizes.some(([v]) => v === size) ? sizes : [...sizes, [size, size]], size)}
+    <div class="field"><label class="label" for="caption-seconds">Take the words off after (seconds)</label>
+      <input id="caption-seconds" type="number" min="0.1" step="0.1" data-in="captionSeconds" placeholder="They stay the whole time" value="${esc(f.caption_seconds || "")}"></div>
     ${btn(S.exact === "loading" ? "Drawing it" : "See the exact caption", "exact", { cls: "link", off: S.exact === "loading" || !f.caption || !!m.missing_recording })}
     <div class="field"><label class="label" for="youtube-title">YouTube title</label>
-      <textarea id="youtube-title" rows="2" maxlength="91" data-in="line" data-name="youtube_title" placeholder="Blank uses the caption">${esc(f.youtube_title || "")}</textarea>
-      <p class="sub">YouTube only. Use 1 to 3 emojis at the end. TikTok and Instagram keep the caption. On a rendered clip, make the video again to apply a change.</p></div>
+      <textarea id="youtube-title" rows="2" maxlength="91" data-in="youtubeTitle" placeholder="${esc(f.title || f.caption || "")}">${esc(f.youtube_title || "")}</textarea>
+      ${Draft.titleLength(f.youtube_title || "") > 91 ? '<p class="warn">Too long once its dashes become commas. Shorten it or take out a dash.</p>' : ""}
+      <p class="sub">YouTube only. Use 1 to 3 emojis at the end. ${f.title ? "Left blank, YouTube gets this clip's post text, like TikTok and Instagram." : "Left blank, YouTube gets the words on the video, like TikTok and Instagram."} On a rendered clip, make the video again to apply a change.</p></div>
+    ${f.youtube_title ? `<div class="field"><label class="label" for="title-pattern">Kind of title, for comparing views in Stats</label>${select("title-pattern", TITLE_PATTERNS, f.title_pattern || "", 'data-in="line" data-name="title_pattern"')}</div>` : ""}
     <div class="field"><label class="label" for="ask-ai">Or ask the AI to change this clip</label>
       <textarea id="ask-ai" rows="2" maxlength="4000" data-enter="askAI" placeholder="Start two seconds later, add a laugh when she falls"></textarea></div>
+    <label class="check"><input type="checkbox" id="reopen-editor">Open it in CapCut or Palmier Pro again when it's done</label>
     ${btn("Ask the AI", "askAI")}
     ${m.score != null ? `<p class="sub">The AI scored this moment ${m.score} out of 100.</p>` : ""}`;
 }
@@ -270,7 +295,7 @@ ON.askAI = async () => {
   const m = pickedClip(), notes = $("#ask-ai").value.trim();
   if (!notes) return $("#ask-ai").focus();
   const text = draftOf(m);
-  if (await saveDraft(m.id) && await act({ do: "meme-revise", key: m.id, text, notes }, "The AI is changing this clip") && $("#ask-ai")) $("#ask-ai").value = "";
+  if (await saveDraft(m.id) && await act({ do: "meme-revise", key: m.id, text, notes, reopen: $("#reopen-editor").checked }, "The AI is changing this clip") && $("#ask-ai")) $("#ask-ai").value = "";
 };
 
 function trimTab(m, f) {
@@ -278,12 +303,13 @@ function trimTab(m, f) {
   if (!t) return `<p class="sub">This clip has no usable start and end. Use More, then Edit as text, to set them.</p>`;
   const nudge = (label, side, at) => `<div class="field grow" role="group" aria-label="${label}"><span class="label">${label}</span><span class="big plain">${Draft.clock(at)}</span>
     <span class="row nowrap">${btn("Earlier", "nudge", { cls: "grow", v: side + ":-0.5" })}${btn("Later", "nudge", { cls: "grow", v: side + ":0.5" })}</span></div>`;
-  const speeds = [["0.5", "Half"], ["0.75", "Slow"], ["1", "Normal"], ["1.5", "Fast"], ["2", "Double"]];
+  const speeds = [["0.5", "Half"], ["0.75", "Slow"], ["1", "Normal"], ["1.5", "Fast"], ["2", "Double"], ["4", "4×"]];
   const zooms = [["1", "Normal"], ["1.25", "Closer"], ["1.5", "Closest"]], zoom = String(+f.zoom || 1);
   const s = Math.round(t.duration * 10) / 10;
   return `<div class="row top">${nudge("Starts at", "start", t.start)}${nudge("Ends at", "end", t.end)}</div>
     <p class="sub">Each press moves it half a second. You can also drag the ends of the bar under the video. Sounds and voices stay with the picture.</p>
     ${choices("Speed", "speed", speeds.some(([v]) => +v === t.rate) ? speeds : [...speeds, [t.rate, t.rate + "×"]], t.rate)}
+    ${rampList(m, t)}
     ${lineChoices("Framing", "zoom", zooms.some(([v]) => v === zoom) ? zooms : [...zooms, [zoom, zoom + "×"]], zoom)}
     <div class="panel pad"><b>The video is ${s} seconds</b><span class="sub">${s < 8 ? "Short. 8 to 20 seconds usually works best." : s <= 20 ? "A good length." : s <= 60 ? "Long. Keep it only if something happens the whole way through." : "Very long for a clip."}</span></div>`;
 }
@@ -296,6 +322,39 @@ ON.nudge = (t) => {
   const { v, p } = clipNow();
   if (v && p?.src) v.pause(), (v.currentTime = Math.max(0, at - p.start - (side === "end" ? 1 : 0)));
 };
+// Parts of the clip with their own speed.
+function rampList(m, t) {
+  const rates = [["0.5", "Half speed"], ["0.75", "Slow"], ["1.5", "Fast"], ["2", "Double"], ["3", "3×"], ["4", "4×"]];
+  return `<div class="field"><span class="label">Slow down or speed up one part</span>
+    ${t.ramps.length ? `<div class="panel cues">${t.ramps.map((r, i) => `<div class="cue-row"><span class="grow">${Draft.clock(t.at(r.start))} to ${Draft.clock(t.at(r.end))}<br><span class="sub">${r.rate}× speed</span></span>
+      ${btn("Play", "rampPlay", { cls: "quiet", v: i })}${btn("Remove", "rampRemove", { cls: "quiet", v: i })}</div>`).join("")}</div>` : ""}
+    <div class="row">${rampStart(m) == null ? btn("Start it where the video is paused", "rampFrom") : `<span>From ${Draft.clock(t.at(rampStart(m) - t.start))} to <span class="paused-at">${Draft.clock(Math.round(pausedAt() * 10) / 10)}</span></span>
+      ${select("ramp-rate", rates, S.rampRate || "0.5", 'class="slim" data-in="rampRate" aria-label="Speed of this part"')}${btn("End it here", "rampAdd")}${btn("Cancel", "rampStop", { cls: "quiet" })}`}</div></div>`;
+}
+const setRamps = (ramps) => change(pickedClip(), (d) => Draft.retime(d, { ramps }));
+// The paused spot, in seconds of the recording, so it stays put when the clip is trimmed.
+const pausedFootage = () => {
+  const { v, p, t } = clipNow();
+  return Math.round(Math.max(t.start, Math.min(t.end, p?.src && v ? v.currentTime + p.start : t.start)) * 10) / 10;
+};
+// An unfinished range belongs to the clip it was started on.
+const rampStart = (m) => (S.rampFrom?.id === m.id ? S.rampFrom.at : null);
+ON.rampFrom = () => (S.rampFrom = { id: pickedClip().id, at: pausedFootage() });
+ON.rampStop = () => (S.rampFrom = null);
+IN.rampRate = (t) => (S.rampRate = t.value);
+ON.rampAdd = () => {
+  const { t } = clipNow(), [a, b] = [rampStart(pickedClip()), pausedFootage()].map((at) => Math.max(0, Math.min(t.length, at - t.start))).sort((x, y) => x - y);
+  if (b - a < Ramp.SHORTEST) return toast("Move the video to where that part ends first", { bad: true });
+  setRamps(Ramp.add(t.ramps, a, b, Number($("#ramp-rate").value)));
+  S.rampFrom = null;
+};
+ON.rampRemove = (t) => setRamps(clipNow().t.ramps.filter((_, i) => i !== Number(t.dataset.v)));
+ON.rampPlay = (el) => {
+  const { v, p, t } = clipNow();
+  if (!v || !p?.src) return;
+  v.currentTime = Math.max(0, t.start - p.start + Math.max(0, t.ramps[el.dataset.v].start - 1));
+  v.play().catch(() => {});
+};
 ON.speed = (t) => change(pickedClip(), (d) => Draft.retime(d, { rate: Number(t.dataset.v) }));
 
 function soundTab(m, f) {
@@ -303,8 +362,8 @@ function soundTab(m, f) {
   const list = [["", "None"], ...tracks.map((t) => [t.name, t.title || t.name])];
   if (name && !tracks.some((t) => t.name === name)) list.push([name, `${name} (missing)`]);
   const late = Draft.late(draftOf(m)).map((c) => c.line);
-  const label = { sfx: "Sound", reaction: "Photo", edit: "Glowing words", text: "Big words", m: "Voice", f: "Voice" };
-  const cues = Draft.cues(draftOf(m)).sort((a, b) => a.at - b.at);
+  const label = { sfx: "Sound", reaction: "Photo", fx: "Effect", edit: "Glowing words", text: "Big words", m: "Voice", f: "Voice" };
+  const all = Draft.cues(draftOf(m)).sort((a, b) => a.at - b.at), cues = all.filter((c) => c.kind !== "sub"), spoken = all.length - cues.length;
   const nice = (v) => v.replace(/\.\w+$/, "").replaceAll("-", " ");
   return `<div class="field"><label class="label" for="music">Music</label>${tracks.length || name ? `<div class="row nowrap">${select("music", list, name, 'data-in="music"')}${name ? btn("Listen", "listen") : ""}</div>`
       : `<p class="sub">No tracks yet. In Terminal, storypipe sound saves one from a YouTube link.</p>`}</div>
@@ -314,8 +373,9 @@ function soundTab(m, f) {
     <div class="field"><span class="label">Added to this clip</span>${cues.length ? `<div class="panel cues">${cues.map((c) => `<div class="cue-row" data-k="c${c.line}">
         <input type="number" min="0" step="0.1" data-in="cueAt" data-line="${c.line}" value="${c.at}" aria-label="Starts at, in seconds">
         ${/^[mf]$/.test(c.kind) ? `${select(`who${c.line}`, [["m", "Michael"], ["f", "Heart"]], c.kind, `data-in="cueWho" data-line="${c.line}" class="slim" aria-label="Voice"`)}<input class="grow" data-in="cueText" data-line="${c.line}" maxlength="120" value="${esc(c.value)}" aria-label="Spoken line">`
-          : `<span class="grow">${esc(["sfx", "reaction"].includes(c.kind) ? nice(c.value) : c.value)}<br><span class="sub">${label[c.kind]}</span></span>`}
-        ${btn("Remove", "cueRemove", { cls: "quiet", v: c.line })}${late.includes(c.line) ? '<p class="warn full">Starts after the video ends.</p>' : ""}</div>`).join("")}</div>` : '<p class="sub">Nothing yet. Pick something below.</p>'}</div>
+          : `<span class="grow">${esc(["sfx", "reaction"].includes(c.kind) ? nice(c.value) : c.kind === "fx" ? c.value.split(" ")[0].replaceAll("_", " ") : c.value)}<br><span class="sub">${label[c.kind]}</span></span>`}
+        ${btn("Remove", "cueRemove", { cls: "quiet", v: c.line })}${late.includes(c.line) ? '<p class="warn full">Starts after the video ends.</p>' : ""}</div>`).join("")}</div>` : '<p class="sub">Nothing yet. Pick something below.</p>'}
+      ${spoken ? `<p class="sub">Plus ${count(spoken, "line")} of spoken words from Shorts Studio. Change those in the Studio.</p>` : ""}</div>
     ${cues.some((c) => /^[mf]$/.test(c.kind)) ? btn(S.voices ? "Making the voices" : "Hear the voices", "voices", { off: !!S.voices }) : ""}
     <h2>Add at <span class="paused-at">${Draft.clock(Math.round(pausedAt() * 10) / 10)}</span>, where the video is paused</h2>
     ${adder("Sounds", S.data.trending, "sfx", nice)}${adder("Reaction photos", S.data.reactions, "reaction", nice)}
@@ -402,7 +462,7 @@ document.addEventListener("drop", (e) => {
   if (!e.target.closest?.("#trim") || !e.dataTransfer.types.includes("text/clip-effect")) return;
   e.preventDefault();
   const { t } = clipNow(), [kind, name] = e.dataTransfer.getData("text/clip-effect").split(/:(.*)/s);
-  addCue(kind, name, Math.max(0, Math.min(t.duration - 0.05, (barTime(e.clientX) - t.start) / t.rate)));
+  addCue(kind, name, Math.max(0, Math.min(t.duration - 0.05, t.at(barTime(e.clientX) - t.start))));
   render();
 });
 
@@ -418,7 +478,7 @@ ON.playColor = async () => {
   render();
   try {
     const { corrected } = JSON.parse(await post({ do: "cc-preview", key: m.clip, text: JSON.stringify({ t: t.start, end: t.end, preset: cc }) }));
-    previews[m.id] = { src: corrected, start: t.start, end: Math.min(t.end, t.start + 90), cc, full: t.end - t.start > 90 };
+    previews[m.id] = { src: corrected, start: t.start, end: t.end, cc };
     S.coloring = false;
     render();
     $("#player")?.play().catch(() => {});
@@ -441,20 +501,22 @@ ON.openEditor = async () => {
 };
 
 // ---------- the bottom row ----------
+const EDITORS = ["meme-open-capcut", "meme-open-palmier"]; // jobs that hand the edited clip to another app
 // The last try, if it failed and the clip hasn't been changed since.
 const failedTry = (m) => {
   const last = jobsFor(m.id)[0];
-  return last && !last.running && !last.ok && !last.canceled && Date.parse(last.ended) > m.modified / 1e6 && ["memes", "meme-revise"].includes(last.kind) ? last : null;
+  return last && !last.running && !last.ok && !last.canceled && Date.parse(last.ended) > m.modified / 1e6 && ["memes", "meme-revise", ...EDITORS].includes(last.kind) ? last : null;
 };
 function clipActions(m, p) {
   const job = liveJob(m.id), last = failedTry(m);
   const range = m.clip && !m.missing_recording;
-  return `${last ? `<div class="panel pad bad" role="alert"><b>${last.kind === "memes" ? "The video wasn't made" : "The AI couldn't change this clip"}</b><span>${esc(trouble(last).why)}</span><div class="row">${trouble(last).fix}${btn("Show details", "log", { cls: "link", v: last.id })}</div></div>` : ""}
-    <div class="row foot">${job ? `<div class="grow stack tight"><b>${job.kind === "memes" ? "Making the video" : "The AI is changing this clip"}</b><span class="sub">${left(job)}</span>${bar(job)}</div>${btn("Stop", "stop", { v: job.id })}`
+  return `${last ? `<div class="panel pad bad" role="alert"><b>${last.kind === "memes" ? "The video wasn't made" : EDITORS.includes(last.kind) ? "It didn't open in the other editor" : "The AI couldn't change this clip"}</b><span>${esc(trouble(last).why)}</span><div class="row">${trouble(last).fix}${btn("Show details", "log", { cls: "link", v: last.id })}</div></div>` : ""}
+    <div class="row foot">${job ? `<div class="grow stack tight"><b>${job.kind === "memes" ? "Making the video" : EDITORS.includes(job.kind) ? "Getting it ready for the other editor" : "The AI is changing this clip"}</b><span class="sub">${left(job)}</span>${bar(job)}</div>${btn("Stop", "stop", { v: job.id })}`
       : btn(m.status === "rendered" ? "Make the video again" : "Make the video", "make", { cls: "primary grow", v: m.id, off: !!m.missing_recording })}
       ${more("clip", [
         !S.textMode && ["Edit as text", "textMode"],
-        range && ["Open in CapCut", "tool", "open-capcut"], range && ["Open in Palmier Pro", "tool", "palmier"],
+        range && ["Open in CapCut with its edits", "openEdited", "meme-open-capcut"], range && ["Open in Palmier Pro with its edits", "openEdited", "meme-open-palmier"],
+        range && ["Open the raw clip in CapCut", "tool", "open-capcut"], range && ["Open the raw clip in Palmier Pro", "tool", "palmier"],
         !m.parts && p.memes.length > 1 && ["Join with other clips", "joinStart", m.id],
         range && ["Show in Finder", "reveal", m.clip],
         ["Delete clip", "deleteClip", m.id, { danger: true }],
@@ -489,6 +551,10 @@ ON.makeAll = async (t) => {
 ON.tool = (t) => {
   const m = pickedClip(), time = Draft.timing(draftOf(m));
   if (time) act({ do: t.dataset.v, key: m.clip, text: JSON.stringify({ t: time.start, end: time.end, preset: Draft.fields(draftOf(m)).cc || "" }) });
+};
+ON.openEdited = (t) => {
+  const m = pickedClip();
+  act({ do: t.dataset.v, key: m.id, text: JSON.stringify({ draft: draftOf(m) }) }, "Getting it ready. The other app opens when it's done.");
 };
 ON.joinStart = (t) => (S.joining = [t.dataset.v]);
 ON.joinStop = () => (S.joining = null);

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from storypipe import meme
+from storypipe.clean import human
 
 ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="the draft editor's logic requires Node")
@@ -161,3 +162,45 @@ def test_clearing_youtube_title_also_removes_title_pattern():
       const f = D.fields(d);
       console.log(JSON.stringify([f.youtube_title, f.title_pattern, /youtube_title:/.test(d), /title_pattern:/.test(d)]));""")
     assert got == [None, None, False, False]
+
+RAMPED = """clip: content/gta/recordings/x.mp4
+start: 1:00
+end: 1:12
+ramp: 2-4 0.5x, 8-10 2x
+caption: me when
+---
+6 | sfx:laugh.mp3
+3.000-3.500 | sub: look out
+6.000-7.250 | fx:punch_in 0.2000
+"""
+
+
+def test_speed_ranges_time_the_video_like_the_renderer(parse):
+    got = js("const t = D.timing(d); console.log(JSON.stringify({...t, cue: t.seek(6), back: t.at(t.seek(6))}));", RAMPED)
+    assert got["duration"] == pytest.approx(parse(RAMPED)["duration"]) == 13
+    assert (got["cue"], got["back"]) == (4, 6)  # the slow part puts second 6 of the video at second 4 of the footage
+
+
+def test_changing_a_speed_range_keeps_effects_on_their_footage(parse):
+    text = js("console.log(JSON.stringify(D.retime(d, {ramps: []})));", RAMPED)
+    assert "ramp:" not in text
+    assert "\n4 | sfx: laugh.mp3" in text
+    assert "\n3.000-3.500 | sub: look out" in text  # spoken words already count footage
+    assert "\n4-5.25 | fx: punch_in" in text
+    assert parse(text)["duration"] == 12
+
+
+def test_trimming_moves_speed_ranges_and_spoken_words_with_the_footage(parse):
+    text = js("console.log(JSON.stringify(D.retime(d, {start: 63, end: 69})));", RAMPED)
+    got = parse(text)
+    assert got["ramps"] == [(0, 1, 0.5), (5, 6, 2)]
+    assert "\n0-0.5 | sub: look out" in text
+    assert "\n2 | sfx: laugh.mp3" in text  # second 4 of the footage is now second 1, after the slow part
+    assert js("console.log(JSON.stringify(D.timing(d, {start: 63, end: 69})));", RAMPED)["duration"] == got["duration"]
+
+
+def test_title_length_matches_storypipe():
+    for title in ("a\u2014b", "2 \u2013 5 ways", "plain \u26a0\ufe0f", "one \u2014 two\u2014three \U0001F62D",
+                  "\u2014 he left \u2014", "wait \u2014, what \u2014!"):
+        size = len(human(title).encode("utf-16-le")) // 2
+        assert js(f"console.log(D.titleLength({json.dumps(title)}));") == size

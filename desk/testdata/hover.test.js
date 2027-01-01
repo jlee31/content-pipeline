@@ -6,8 +6,8 @@ const fs = require("node:fs");
 test("replacing a button beneath a stationary pointer stays silent", () => {
   const listeners = {}, sounds = [];
   const document = {addEventListener(type, fn) { listeners[type] = fn; }};
-  const source = fs.readFileSync("ui/app.js", "utf8");
-  vm.runInNewContext(source.slice(source.indexOf("let hoverEl")), {
+  const source = fs.readFileSync("ui/start.js", "utf8");
+  vm.runInNewContext(source.slice(source.indexOf("let hovered"), source.indexOf("\npoll();")), {
     document, SFX: {play: name => sounds.push(name)}
   });
   function enter(button, clientX) {

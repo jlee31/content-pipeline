@@ -182,17 +182,18 @@ do only the flags; a flagged recording doesn't need a scan.
 
 **Storydesk Clips:** the first page lists what to do next and the projects whose recording is on this Mac. Watch a new
 recording there, then **Start a project**. A project has four steps. **Moments**: play a scan moment, or press F to mark one,
-then **Add to Edit** saves it as a draft. **Let the AI add the best ones** runs `automemes --drafts-only`. **Edit**: caption,
-trim, sounds and voices, and color, with changes saved to the draft's `.md` as you go; **Make the video** renders it and opens the next clip.
-Its More menu edits the `.md` as text, joins clips, and sends the selected range to Palmier Pro or CapCut. **Post**: watch the
-video and upload it, or record a hand post. **Posted**: the project's videos with their views. Click the project's name to rename,
+then **Add to Edit** saves it as a draft. **Let the AI add the best ones** runs `automemes --drafts-only`. **Shorts Studio**
+(`docs/guides/OPENSHORTS.md`) cuts from the transcript and saves a draft. **Edit**: caption, YouTube title,
+trim, speed (`speed:` and `ramp:`), sounds and voices, and color, with changes saved to the draft's `.md` as you go; **Make the video** renders it and opens the next clip.
+Its More menu edits the `.md` as text, joins clips, and opens the clip in CapCut or Palmier Pro, with its edits or raw. **Post**: watch the
+video and upload it, or record a hand post. After deleting a post on a platform, More → "I deleted it on …" lets it be uploaded again. **Posted**: the project's videos with their views. Click the project's name to rename,
 archive or delete it. Unsorted holds legacy memes. Colors are `cc: natural`, `cc: punchy`, `cc: warm`, `cc: crisp` (denoise +
 sharpen + grade, the "4K edit" look; sharpened after the final resize) or `cc: ultra`. Sounds come from `assets/soundeffects/` and
 land where the video is paused. A mark's color and sounds carry over when it is added to Edit.
 
 **Captions:** read `docs/guides/CAPTIONS.md` and pick one format the frames support. The on-screen line is a hook, a reaction, or a setup the picture answers. It does not describe what happened. Set `format:` to that slug. Drop the clip when none of the formats fits. Several memes can use the same moment when they are different formats; give each its own file. Beats: at most 2, 1-3 words, ALL CAPS, timed on the payoff that format is about. No real people's names, no slurs, nothing about real tragedies.
 
-**YouTube titles:** read `docs/guides/TITLES.md`, pick the one pattern the footage supports, and write a new `youtube_title:` with its slug in `title_pattern:`. It must be true of the clip and must not repeat the caption or an example. Every title has 1-3 emojis at the end, chosen by the guide's emoji rules. TikTok and Instagram still get the post text. Storydesk's Edit Caption tab has a YouTube title box; titles typed there are not checked for emojis.
+**YouTube titles:** read `docs/guides/TITLES.md`, pick the one pattern the footage supports, and write a new `youtube_title:` with its slug in `title_pattern:`. It must be true of the clip and must not repeat the caption or an example. Every title has 1-3 emojis at the end, chosen by the guide's emoji rules. TikTok and Instagram still get the post text. Storydesk's Edit Caption tab has a YouTube title box; titles typed there are not checked for emojis. Rewording a title there clears its `title_pattern`; pick it again below the box.
 
 The same no-names, no-slurs and no-real-tragedies rules apply to plain-text `edit:` lines. Use output seconds for their ranges. Without an end they last up to 2.5 seconds or until the next edit.
 

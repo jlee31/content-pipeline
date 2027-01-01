@@ -25,8 +25,8 @@ function postingTo(p) {
 }
 
 const ACTS = {
-  meme: { upload: "meme-upload", posted: "meme-posted", hand: "meme-hand-post" },
-  story: { upload: "upload", posted: "posted", hand: "hand-post" },
+  meme: { upload: "meme-upload", posted: "meme-posted", hand: "meme-hand-post", unpost: "meme-unpost" },
+  story: { upload: "upload", posted: "posted", hand: "hand-post", unpost: "unpost" },
   leet: { upload: "leet-upload" },
 };
 function poster(kind, x) {
@@ -76,7 +76,7 @@ function postView(items, cur, { change = "", menu = [], below = "" }) {
       }).join("")}</div>
       ${job && !(job.kind === "upload" && to) ? `<div class="panel pad"><b>${esc(jobName(job))}</b><span class="sub">${left(job)}</span>${bar(job)}${btn("Stop", "stop", { v: job.id })}</div>` : ""}
       <p class="sub">When it's on all three, it moves to Posted and the next one opens.</p>
-      <div class="row">${change}${canLog ? btn("I posted it myself", "handOpen") : ""}${more("post", [...menu, canLog && ["Mark as posted without a link", "markPosted"]])}</div>
+      <div class="row">${change}${canLog ? btn("I posted it myself", "handOpen") : ""}${more("post", [...unpostItems(cur), ...menu, canLog && ["Mark as posted without a link", "markPosted"]])}</div>
       ${S.hand === cur.key && canLog ? handForm(cur) : ""}${below}</section></div>`;
 }
 ON.postPick = (t) => {
@@ -96,6 +96,14 @@ ON.upload = async (t) => {
   S.sending = { key: x.key, platform: p };
   act({ do: ACTS[x.kind].upload, key: x.key, platform: p }, `Sending it to ${name}`);
   render();
+};
+// A post deleted on the platform: forget it, so the video can be uploaded there again.
+const unpostItems = (x) => (ACTS[x.kind].unpost ? x.recorded.filter((p) => PLATFORMS[p]).map((p) => [`I deleted it on ${PLATFORMS[p].name}`, "unpost", `${x.kind}:${p}:${x.key}`]) : []);
+ON.unpost = async (t) => {
+  const [, kind, platform, key] = t.dataset.v.match(/^(\w+):(\w+):(.*)$/s), { name } = PLATFORMS[platform];
+  if (await ask({ title: `Forget the ${name} post?`, text: `Only do this after deleting it on ${name}. Then you can upload the video there again.`, ok: "Forget it", danger: true })) {
+    act({ do: ACTS[kind].unpost, key, platform }, `Forgetting the ${name} post`);
+  }
 };
 ON.markPosted = async () => {
   const x = posting;
@@ -164,7 +172,7 @@ function postedGrid(items, none) {
           const text = row?.privacy === "private" ? "Private" : row?.views != null ? views(row.views) : "";
           const inner = `${platformIcon(p, 18)}<span>${text}</span>`, label = `${PLATFORMS[p].name}${text ? ", " + text : ""}`;
           return link ? `<a href="${esc(link)}" target="_blank" rel="noreferrer" aria-label="Open on ${label}" title="Open on ${PLATFORMS[p].name}">${inner}</a>` : `<span class="flat" aria-label="${label}" title="${PLATFORMS[p].name}">${inner}</span>`;
-        }).join("")}</p></article>`;
+        }).join("")}</p>${unpostItems(x).length ? more("posted-" + x.id, unpostItems(x)) : ""}</article>`;
     }).join("")}</div>`;
 }
 IN.postedSort = (t) => (S.postedSort = t.value);

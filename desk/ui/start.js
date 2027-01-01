@@ -9,10 +9,14 @@ if (shell) {
   shell.postMessage(JSON.stringify({ h: 30, holes: [] }));
 }
 
-let hovered = null;
-document.addEventListener("mouseover", (e) => {
+let hovered = null, hoverX, hoverY;
+document.addEventListener("mousemove", (e) => {
+  // the board can redraw under a still pointer, and WebKit then sends the event again
+  const moved = e.clientX !== hoverX || e.clientY !== hoverY;
+  hoverX = e.clientX;
+  hoverY = e.clientY;
   const el = e.target.closest("button");
-  if (el && el !== hovered && !el.disabled) SFX.play("hover");
+  if (moved && el && el !== hovered && !el.disabled) SFX.play("hover");
   hovered = el;
 });
 

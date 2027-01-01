@@ -1,7 +1,8 @@
 # Shorts Studio in Storydesk
 
-Open **Clips**, choose a project with a recording, then click **Shorts Studio**
-beside **Render This Project**. You can also enter from the recording player.
+Open **Clips** and choose a project with a recording. In **Moments**, click
+**Cut by what's said in Shorts Studio**, or **Open Shorts Studio** before the
+recording has any moments.
 
 1. Set **In** and **Out** and click **Apply**. Use seconds or a time such
    as `0:51` to `3:21` for a 2 minute 30 second cut. Use **I** and **O** to
@@ -31,12 +32,12 @@ beside **Render This Project**. You can also enter from the recording player.
    estimates movement and can follow the wrong subject. Choose a grade,
    subtitle style and hook. Timed effects stay at their positions in the
    finished sequence when cuts move. Automatic punch-ins use audio peaks.
-6. **Save to Clip to Edit** creates a new draft. Use **Open saved draft**
+6. **Save to Edit** creates a new draft. Use **Open saved draft**
    for the standard editor. That player shows source footage. Choose
-   **Reopen in Shorts Studio** to preview styles or change the cuts.
+   **Change the cuts in Shorts Studio** to preview styles or change the cuts.
    Studio loads the original edit and suggests a new version name. Later
    changes to the text draft stay in the first file. Drafts with no hook
-   or timed text may stay in Clip to Edit during batch rendering.
+   or timed text may stay in Edit during batch rendering.
 
 Keep the project's `cuts/` and `scan/` folders with the recording. A draft
 uses the original recording for one cut or a joined MP4 for multiple cuts.

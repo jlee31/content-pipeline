@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v6
         with:
-          go-version-file: desk/go.mod
+          go-version: '1.26' # Staticcheck in scripts/check.sh needs it; desk/go.mod is only the oldest Go that builds the app
           cache: true
           cache-dependency-path: desk/go.sum
       - uses: actions/setup-python@v6

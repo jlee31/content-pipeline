@@ -87,6 +87,15 @@ def test_a_title_youtube_would_refuse_stops_the_render(tmp_path, line):
         meme.parse(draft(tmp_path, line + "\n"))
 
 
+def test_length_counts_the_title_as_it_is_uploaded(tmp_path):
+    title = "a" * 40 + "\u2014" + "b" * 47 + " \U0001F62D"
+    assert len(title) == 90
+    with pytest.raises(ValueError, match="92 characters"):
+        titles.check(title, "hidden-detail", "")
+    with pytest.raises(SystemExit, match="92 characters"):
+        meme.parse(draft(tmp_path, f"youtube_title: {title}\n"))
+
+
 def test_hand_posts_match_by_title_or_caption(tmp_path):
     cfg = {**CFG, "review_dir": tmp_path, "work_dir": tmp_path / "work"}
     (tmp_path / "clip.txt").write_text(f"he had one job\n\n#gta6\n\n{publish.YOUTUBE_TITLE}{GOOD[0]}\n")
