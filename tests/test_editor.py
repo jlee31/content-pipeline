@@ -41,3 +41,17 @@ def test_export(scene, capsys):
     assert render() != video
     assert not cfg["review_dir"].exists() and not cfg["posted_file"].exists()
     assert not list(path.parent.glob(".*.editor-*.md"))
+
+
+def test_plan(scene):
+    from storypipe.palmier_layers import plan
+    cfg, path = scene
+    cue = path.with_suffix(".wav")
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=0.2", str(cue)], check=True)
+    text = path.read_text() + f"0.1-0.3 | GO\n0.3-0.9 | edit:OH NO\n0.5 | sfx:{cue}\n"
+    result = plan(cfg, path, text)
+    assert [(x["track"], x["start"], x["end"]) for x in result["overlays"]] == [
+        ("sd:caption", 0, 60), ("sd:beat", 6, 18), ("sd:edit", 18, 54)]
+    assert len(result["overlays"][-1]["frames"]) == 2
+    assert all(Path(x["png"]).is_file() for x in result["overlays"])
+    assert [(x["track"], x["start"]) for x in result["audio"]] == [("sd:sfx", 30)]
