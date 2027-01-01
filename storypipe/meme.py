@@ -956,7 +956,7 @@ def join_parts(cfg, path, ids):
     return out
 
 
-def run(cfg, path):
+def render_only(cfg, path, out_dir):
     ids = compilation_parts(path)
     if ids is not None:
         join_parts(cfg, path, ids)
@@ -965,9 +965,8 @@ def run(cfg, path):
         raise SystemExit(f"{path}: clip not found: {meme['clip']}")
     if meme["end"] > probe_duration(meme["clip"]) + 0.5:
         raise SystemExit(f"{path}: end is past the end of {meme['clip'].name}")
-    d = cfg["work_dir"] / "memes" / meme["id"]
-    shutil.rmtree(d, ignore_errors=True)
-    d.mkdir(parents=True)
+    d = Path(out_dir)
+    d.mkdir(parents=True, exist_ok=True)
     tracks = audio_track_count(meme["clip"])
     if meme["mic"] != "off" and tracks < 2:
         raise SystemExit("Mic effects need an isolated mic on OBS audio track 2. Set Mic to Off for this recording.")
@@ -975,6 +974,12 @@ def run(cfg, path):
     music = pick_music(cfg) if not meme["sound"] and meme["audio"] in ("music", "both") else None
     out = d / "final.mp4"
     encode(cfg, build_cmd(cfg, meme, d, out, src_size(meme["clip"]), game_audio, music))
+    return meme, out, music
+
+
+def run(cfg, path):
+    d = cfg["work_dir"] / "memes" / Path(path).stem
+    meme, out, music = render_only(cfg, path, d)
     review = cfg["review_dir"]
     review.mkdir(exist_ok=True)
     shutil.copy(out, review / f"{meme['id']}.mp4")
