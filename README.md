@@ -1,6 +1,6 @@
 # content pipeline
 
-Turns GTA 6 gameplay recordings into captioned vertical clips, and Reddit stories into narrated short-form videos. Storydesk is the Mac app for the clip flow.
+to be open-source, pipeline to build clips or videos from simple prompts. built using open-sourced libraries
 
 ## Setup
 
