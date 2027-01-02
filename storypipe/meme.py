@@ -912,7 +912,10 @@ def preview_caption(cfg, draft):
             raise SystemExit("Add a caption before previewing it")
         parsed["mic"] = "off"
         out = directory / "preview.mp4"
-        cmd = build_cmd(cfg, parsed, directory, out, src_size(parsed["clip"]), game_audio=False)
+        # One still frame: always use libx264. Hardware VideoToolbox options (allow_sw)
+        # are unrecognized on Linux ffmpeg and this path does not go through encode().
+        small = {**cfg, "memes": {**(cfg.get("memes") or {}), "encoder": "software"}}
+        cmd = build_cmd(small, parsed, directory, out, src_size(parsed["clip"]), game_audio=False)
         try:
             subprocess.run([*cmd[:-1], "-frames:v", "1", str(out)], check=True, capture_output=True)
             still = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(out), "-frames:v", "1",
@@ -1036,7 +1039,7 @@ def run(cfg, path):
     d = cfg["work_dir"] / "memes" / Path(path).stem
     meme, out, music = render_only(cfg, path, d)
     review = cfg["review_dir"]
-    review.mkdir(exist_ok=True)
+    review.mkdir(parents=True, exist_ok=True)
     shutil.copy(out, review / f"{meme['id']}.mp4")
     cues = meme["beats"] + meme["edits"] + meme["dialogue"]
     first_beat = min(cue[0] for cue in cues) + 0.3 if cues else meme["duration"] / 2

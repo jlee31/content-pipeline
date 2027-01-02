@@ -353,6 +353,49 @@ def test_preview_allows_empty_reaction_face_caption(tmp_path, monkeypatch):
         meme.preview_caption(cfg, "clip: a.mp4\nstart: 0\nend: 1\ncaption:\n")
 
 
+def test_preview_caption_forces_software_encoder(tmp_path, monkeypatch, clip_config):
+    """Hardware VideoToolbox flags break Linux ffmpeg; caption preview must not use them."""
+    from storypipe import meme
+    import subprocess
+
+    clip = tmp_path / "clip.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=white:s=320x180:d=1",
+                    "-pix_fmt", "yuv420p", clip], check=True)
+    monkeypatch.setattr(meme, "ROOT", tmp_path)
+    monkeypatch.setattr(meme, "src_size", lambda path: (320, 180))
+    cfg = {**clip_config, "work_dir": tmp_path / "work",
+           "memes": {**clip_config["memes"], "encoder": "hardware", "bitrate": "8M"}}
+    seen = {}
+
+    def capture(cmd, **kw):
+        seen["cmd"] = cmd
+        raise SystemExit("stopped-before-ffmpeg")
+
+    monkeypatch.setattr(meme.subprocess, "run", capture)
+    with pytest.raises(SystemExit, match="stopped-before-ffmpeg"):
+        meme.preview_caption(cfg, f"clip: {clip.name}\nstart: 0\nend: 1\ncaption: hello\n")
+    assert "libx264" in seen["cmd"]
+    assert "h264_videotoolbox" not in seen["cmd"]
+    assert "allow_sw" not in seen["cmd"]
+
+
+def test_run_creates_nested_review_dir(tmp_path, monkeypatch, clip_config):
+    from storypipe import meme
+    import subprocess
+
+    clip = tmp_path / "clip.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=320x180:d=1",
+                    "-f", "lavfi", "-i", "sine=f=440:d=1", "-pix_fmt", "yuv420p", clip], check=True)
+    draft = tmp_path / "clip.md"
+    draft.write_text(f"clip: {clip.name}\nstart: 0\nend: 0.8\ncaption: hi\n---\n")
+    monkeypatch.setattr(meme, "ROOT", tmp_path)
+    cfg = {**clip_config, "work_dir": tmp_path / "work", "review_dir": tmp_path / "output" / "review",
+           "memes": {**clip_config["memes"], "encoder": "software"}}
+    assert not (tmp_path / "output").exists()
+    meme.run(cfg, draft)
+    assert (tmp_path / "output" / "review" / "clip.mp4").is_file()
+
+
 def test_clean_keeps_rn_the_nurse():
     from storypipe import clean
     ab = CFG["abbreviations"]
