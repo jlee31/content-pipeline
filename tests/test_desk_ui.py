@@ -168,3 +168,46 @@ def test_show_the_folder_opens_one_the_server_makes():
     made = set(re.findall(r'"([\w/]+)": true', re.search(r"^var dropFolders = .*$", (ROOT / "desk" / "server.go").read_text(), re.M)[0]))
     assert made <= asked
     assert asked - made <= {a for a in asked if (ROOT / a).is_dir()}
+
+
+def js(name, pattern):
+    return re.search(pattern, (UI / name).read_text(), re.M | re.S)[0]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node")
+def test_add_all_saves_each_listed_moment_that_is_not_in_edit_once():
+    clips = "clips.js"
+    code = "\n".join([
+        js("app.js", r"^const count = .*?$"), js("app.js", r"^const sentence = .*?$"),
+        js(clips, r"^const sameMoment = .*?$"), js(clips, r"^function momentItems.*?^}"), js(clips, r"^const floor = .*?$"),
+        js(clips, r"^const visible = .*?$"), js(clips, r"^const notAdded = .*?$"), js(clips, r"^function addAllButton.*?^}"),
+        js(clips, r"^ON\.addAll = .*?^};")])
+    script = f"""
+      const Draft = require('./desk/ui/draft.js'), ON = {{}}, sent = [], seen = []; let said, n = 0;
+      const moment = (start, clip_score) => ({{ start, end: start + 24, clip_score }});
+      const f = {{ file: "a.mov", project: "p", moments: [moment(0, 90), moment(100, 80), moment(200, 70), moment(300, 60), moment(400, 20), moment(500, 50)] }};
+      // the clip at 100 was trimmed in Edit, the one at 520 only touches the last moment
+      const S = {{ sort: "score", floor: "", gone: new Map(), data: {{ memes: [
+        {{ id: "x", clip: "a.mov", start: "1:45.5", end: "1:53" }}, {{ id: "y", clip: "a.mov", start: "520", end: "550" }}, {{ id: "z", clip: "b.mov", start: "0", end: "24" }}] }} }};
+      const flagsOf = () => [], openFootage = () => f, poll = async () => {{}}, btn = (label) => label;
+      const render = () => seen.push(addAllButton(f, visible(momentItems(f))));
+      const toast = (text, o) => (said = [text, o]);
+      const post = async (body) => {{
+        sent.push(body);
+        if (body.do === "meme-make" && ++n === 2) throw new Error("disk is full");
+        return `made clip-${{n}} in Memes`;
+      }};
+      {code}
+      render();
+      ON.addAll().then(async () => {{
+        const added = said[0];
+        await said[1].undo();
+        console.log(JSON.stringify({{ seen, added, undone: said[0], sent }}));
+      }});"""
+    out = json.loads(subprocess.check_output(["node", "-e", script], cwd=ROOT, text=True))
+    assert out["seen"][:5] == ["Add all 4 to Edit", *(f"Adding {i} of 4" for i in range(1, 5))]
+    made = [json.loads(b["text"]) for b in out["sent"] if b["do"] == "meme-make"]
+    assert made == [{"t": t, "end": t + 24} for t in (0, 200, 300, 500)]  # not the trimmed one, not the low score
+    assert out["added"] == "3 clips added, 1 didn't work. Disk is full"
+    assert [(b["key"], b["text"]) for b in out["sent"] if b["do"] == "meme-delete"] == [(f"clip-{i}", "undo") for i in (1, 3, 4)]
+    assert out["undone"] == "3 clips taken back out of Edit"
