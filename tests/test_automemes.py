@@ -75,6 +75,50 @@ def test_meme_revision_rejects_a_compilation_with_a_missing_part(tmp_path, monke
     assert (tmp_path / "memes" / "all.md").read_text() == "parts: a, b\n" + part
 
 
+def test_meme_revision_strips_noop_1x_ramps_instead_of_failing(tmp_path, monkeypatch):
+    """AI often writes `20-28 1x` to 'reset' speed; that used to raise Invalid revised draft."""
+    original = "clip: test.mov\nstart: 0\nend: 40\nramp: 2-4 0.5x, 20-28 2x\ncaption: before\n---\n"
+    revised = "clip: test.mov\nstart: 0\nend: 40\nramp: 2-4 0.5x, 20-28 1x\ncaption: after\n---\n"
+    drafts = _revise_with_reply(
+        tmp_path, monkeypatch, {"test.md": original},
+        f"<meme-draft>\n{revised}</meme-draft>\n",
+    )
+    saved = (drafts / "test.md").read_text()
+    assert "ramp: 2-4 0.5x\n" in saved
+    assert "1x" not in saved
+    assert "caption: after" in saved
+
+
+def test_meme_revision_drops_ramp_line_when_only_1x_remains(tmp_path, monkeypatch):
+    original = "clip: test.mov\nstart: 0\nend: 40\nramp: 20-28 2x\ncaption: before\n---\n"
+    revised = "clip: test.mov\nstart: 0\nend: 40\nramp: 20-28 1x\ncaption: after\n---\n"
+    drafts = _revise_with_reply(
+        tmp_path, monkeypatch, {"test.md": original},
+        f"<meme-draft>\n{revised}</meme-draft>\n",
+    )
+    saved = (drafts / "test.md").read_text()
+    assert "ramp:" not in saved
+    assert "caption: after" in saved
+
+
+def test_meme_revision_still_rejects_speeds_outside_range(tmp_path, monkeypatch):
+    original = "clip: test.mov\nstart: 0\nend: 40\n---\n"
+    revised = "clip: test.mov\nstart: 0\nend: 40\nramp: 2-4 10x\n---\n"
+    with pytest.raises(SystemExit, match="Invalid revised draft"):
+        _revise_with_reply(
+            tmp_path, monkeypatch, {"test.md": original},
+            f"<meme-draft>\n{revised}</meme-draft>\n",
+        )
+    assert (tmp_path / "memes" / "test.md").read_text() == original
+
+
+def test_meme_revise_prompt_tells_model_to_omit_1x_ramps():
+    import inspect
+    source = inspect.getsource(agent.revise_meme)
+    assert "Omit any\nnormal-speed (1x) segment from `ramp:`" in source
+    assert "instead of writing `1x`" in source
+
+
 def test_automemes_runs_claude_with_the_meme_prompt(tmp_path, monkeypatch):
     (tmp_path / "scan").mkdir()
     (tmp_path / "scan" / "rec.json").write_text('{"moments":[{"peak":10,"score":3.5}]}')
