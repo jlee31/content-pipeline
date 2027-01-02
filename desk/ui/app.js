@@ -74,12 +74,8 @@ function jobsEnded(d) {
   const failed = ended.find((j) => !j.ok && !j.canceled && !["stats-pull", "studio"].includes(j.kind)); // the Studio says so itself
   if (failed) toast(`Didn't work: ${jobName({ ...failed, running: true }).replace(/^./, (c) => c.toLowerCase())}`, { bad: true });
   if (ended.some((j) => !j.ok)) SFX.play("fail");
-  else if (ended.some((j) => !["posted", "stage"].includes(j.kind))) SFX.play("win");
+  else if (ended.some((j) => !["posted", "stage"].includes(j.kind))) SFX.play("done");
 }
-
-// Actions that open or write something instead of starting a job.
-const QUIET = ["cancel", "project-new", "project-rename", "project-archive", "project-unarchive", "project-delete", "edit", "meme-edit", "leet-folder",
-  "reveal", "flags", "llm", "open-capcut", "meme-open-capcut", "meme-open-palmier", "meme-save", "meme-make", "meme-merge", "meme-delete", "rank-label"];
 
 async function post(body) {
   const r = await fetch("/api/act", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -93,8 +89,6 @@ async function act(body, say) {
   try {
     const message = await post(body);
     if (say ?? message) toast(say ?? sentence(message));
-    if (/upload/.test(body.do)) SFX.play("boom");
-    else if (!QUIET.includes(body.do)) SFX.play("shoot");
     setTimeout(poll, 250);
     return true;
   } catch (e) {
@@ -228,7 +222,7 @@ function trouble(job) {
   if (/youtube/i.test(text) && /invalid_grant|expired|revoked|no saved login|sign in again/i.test(text)) {
     return { why: "YouTube signed you out.", fix: `<button class="btn primary" type="button" data-a="ytLogin" data-v="${ytAccount(job.key)}">Sign in again</button>` };
   }
-  if (/tiktok-auth/i.test(text)) return { why: "TikTok signed you out. In Terminal, run storypipe tiktok-auth.", fix: "" };
+  if (/tiktok-auth/i.test(text)) return { why: "TikTok signed you out.", fix: btn("How to sign in", "signInHelp", { v: "tiktok" }) };
   if (/IG_USER_ID|IG_ACCESS_TOKEN|access token/i.test(text) && /instagram/i.test(text)) return { why: "Instagram's login stopped working.", fix: go("settings", "Open Settings") };
   if (/recording missing/i.test(text)) return { why: "The recording isn't on this Mac.", fix: "" };
   if (/rate.?limit|usage limit|quota/i.test(text)) return { why: "The AI helper has reached its limit for now.", fix: go("settings", "Switch AI helper") };
@@ -239,9 +233,12 @@ const go = (tab, label) => `<button class="btn" type="button" data-a="tab" data-
 // ---------- shared pieces ----------
 const ICONS = {
   menu: '<path d="M2 4h14M2 9h14M2 14h14"/>', close: '<path d="M4 4l10 10M14 4L4 14"/>', down: '<path d="M4 7l5 5 5-5"/>', check: '<path d="M3 9.5l4 4 8-9"/>',
+  clips: '<rect x="2" y="3.5" width="14" height="11" rx="2"/><path d="M7.5 6.8v4.4l3.6-2.2z"/>', stories: '<path d="M3 3h12v9H8l-4 3v-3H3z"/>', leet: '<path d="M6 5L2 9l4 4M12 5l4 4-4 4"/>',
+  dots: '<path d="M4 9h.01M9 9h.01M14 9h.01"/>', stats: '<path d="M3 15V9M9 15V3M15 15V6"/>', activity: '<path d="M2 9h3l2.5-6 3.5 12L13.5 9H16"/>', settings: '<path d="M2 5h6M12 5h4M2 13h2M8 13h8"/><circle cx="10" cy="5" r="2"/><circle cx="6" cy="13" r="2"/>',
 };
 const icon = (name, size = 18) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 
+const DOTS = `<span role="img" aria-label="More">${icon("dots")}</span>`;
 const menuButton = () => {
   if (S.nav) return "";
   const n = (S.data?.jobs || []).filter((j) => j.running).length;
@@ -274,7 +271,9 @@ const listItem = ({ k, a, v, on, img, tall = false, name, sub, mark = "" }) => `
 const picture = (src, words = "") => (src ? `<span class="pic"><img src="${esc(src)}" alt="" loading="lazy"></span>` : `<span class="pic blank">${esc(words)}</span>`);
 
 const steps = (list, current, a) => `<nav class="steps" aria-label="Steps">${list.map(([id, name, n], i) =>
-  `<button type="button" data-a="${a}" data-v="${id}" aria-current="${id === current ? "step" : "false"}"><span>${i + 1}. ${name}</span><span class="n">${n}</span></button>`).join("")}</nav>`;
+  `<button type="button" data-a="${a}" data-v="${id}" aria-current="${id === current ? "step" : "false"}"><span>${i + 1}. ${name}</span>${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")}</nav>`;
+// a screen with steps keeps its name, the steps and its actions in one row
+const stepTitle = (text, list, current, right = "") => `<header class="head project"><div class="row">${menuButton()}<h1 class="small">${esc(text)}</h1></div>${steps(list, current, "step")}${right}</header>`;
 
 const log = (job) => `<pre class="log">${esc(job.lines.join("\n")) || "Nothing yet"}</pre>`;
 
@@ -286,14 +285,16 @@ const playButton = () => `<button class="play" type="button" data-a="play" aria-
 const NAV = [["clips", "Clips"], ["stories", "Stories"], ["leet", "LeetCode"], ["stats", "Stats"]];
 const NAV_END = [["activity", "Activity"], ["settings", "Settings"]];
 
+const LOADING = `<div class="wait-page" role="status" aria-label="Opening Storydesk"><i></i><i class="tall"></i><div class="cards">${"<i></i>".repeat(4)}</div></div>`;
+
 function render() {
   const running = (S.data?.jobs || []).filter((j) => j.running).length;
-  const link = ([id, name]) => `<button type="button" data-a="tab" data-v="${id}"${S.tab === id ? ' aria-current="page"' : ""}><span>${name}</span>${id === "activity" && running ? `<span class="n">${running} running</span>` : ""}</button>`;
+  const link = ([id, name]) => `<button type="button" data-a="tab" data-v="${id}"${S.tab === id ? ' aria-current="page"' : ""}><span class="nav-name">${icon(id)}${name}</span>${id === "activity" && running ? `<span class="n">${running} running</span>` : ""}</button>`;
   $("#nav").hidden = !S.nav;
   if (S.nav) morph($("#nav"), `<div class="nav-top"><span class="mark">STORYDESK</span><button class="icon-btn" type="button" data-a="nav" aria-label="Hide menu">${icon("close")}</button></div>
     ${NAV.map(link).join("")}<span class="grow"></span>${NAV_END.map(link).join("")}`);
   const lost = S.err ? `<p class="notice" role="alert">Storydesk lost its connection. Trying again.</p>` : "";
-  morph($("#main"), lost + (S.data ? SCREENS[S.tab]() : S.err ? "" : '<p class="sub">Opening your clips</p>'));
+  morph($("#main"), lost + (S.data ? SCREENS[S.tab]() : S.err ? "" : LOADING));
   for (const f of AFTER) f();
 }
 
@@ -314,7 +315,6 @@ document.addEventListener("click", (e) => {
   if (!t || t.disabled) return menu !== S.menu ? render() : undefined;
   if (t.dataset.a === "menu") S.menu = menu === t.dataset.v ? null : t.dataset.v;
   else if (menu && t.closest(".menu-list")) S.menu = null;
-  SFX.play(t.dataset.a === "tab" || t.dataset.a === "step" ? "tab" : "click");
   ON[t.dataset.a]?.(t, e);
   render();
 });
@@ -358,7 +358,7 @@ document.addEventListener("keydown", (e) => {
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
   if (KEYS.some((f) => f(e))) return e.preventDefault(), render();
   if (e.key === "/" && $("#search")) e.preventDefault(), $("#search").focus();
-  else if ("1234".includes(e.key)) SFX.play("tab"), openTab(["stories", "leet", "clips", "stats"][e.key - 1]);
+  else if ("1234".includes(e.key)) openTab(["stories", "leet", "clips", "stats"][e.key - 1]);
   else if (e.key === "n") openTab("leet"), newLeet();
   else if (e.key === "r") poll();
 });

@@ -25,7 +25,7 @@ SCREENS.stories = () => {
     by.post.length > 1 && ["Mark every finished video as posted", "postedAll", ""],
   ]);
   const running = S.data.jobs.filter((j) => j.running && ["fetch", "batch", "auto"].includes(j.kind));
-  return title("Stories", actions) + steps(list, step, "step") + running.map((j) => `<div class="panel pad"><b>${esc(jobName(j))}</b><span class="sub">${left(j)}</span>${bar(j)}${btn("Stop", "stop", { v: j.id })}</div>`).join("") +
+  return stepTitle("Stories", list, step, actions) + running.map((j) => `<div class="panel pad"><b>${esc(jobName(j))}</b><span class="sub">${left(j)}</span>${bar(j)}${btn("Stop", "stop", { v: j.id })}</div>`).join("") +
     { new: storyNew, script: storyScript, post: storyPost, posted: () => postedGrid(items.map((s) => poster("story", s)), empty("Nothing posted yet", "Once a video is on YouTube, TikTok and Instagram, its views show up here.")) }[step](items);
 };
 
@@ -47,7 +47,7 @@ const storyMenu = (s) => more("story", [["Open in your text editor", "storyEdit"
 ON.storyEdit = (t) => act({ do: "edit", key: t.dataset.v }, "Opened in your text editor");
 
 function storyNew(items) {
-  if (!items.length) return empty("No new stories", "Get the top posts from Reddit, or drop a post into content/reddit/stories.", btn("Get new stories", "act", { cls: "primary", v: "fetch", off: busy("fetch") }));
+  if (!items.length) return empty("No new stories", "Get the top posts from Reddit, or add one to the stories folder yourself.", btn("Get new stories", "act", { cls: "primary", v: "fetch", off: busy("fetch") }) + btn("Show the folder", "reveal", { v: "content/reddit/stories" }));
   const s = pick("stories", items, (x) => x.key);
   return `<div class="cols edit">${storyList(items, s, "New stories")}<section class="col-wide">${storyText(s)}</section>
     <section class="col">${storyJob(s)}<div class="row">${storyAct("Write the script", "write", s, { cls: "primary grow", off: !!liveJob(s.key) })}${storyMenu(s)}</div>
@@ -67,7 +67,8 @@ function storyScript(items) {
   return `<div class="cols edit">${storyList(items, s, "Scripts")}<section class="col-wide">${s.video ? `<p class="sub">You changed this script after its video was made.</p>` : ""}${storyText(s)}</section>
     <section class="col">${storyJob(s)}<div class="row">${storyAct(s.video ? "Make the video again" : "Make the video", "rerender", s, { cls: "primary grow", off })}${storyMenu(s)}</div>
       ${bad.length ? `<div class="row"><h2 class="grow">${count(bad.length, "thing")} to fix</h2>${storyAct("Let the AI fix it", "fix", s, { off })}</div>` : "<h2>Ready to make</h2>"}
-      <ul class="checks">${s.checks.map((c) => `<li class="l${c.level}"><b>${LEVEL[c.level]}</b><span>${esc(sentence(c.label))}</span></li>`).join("")}</ul>
+      <ul class="checks">${bad.map((c) => `<li class="l${c.level}"><b>${LEVEL[c.level]}</b><span>${esc(sentence(c.label.replace(" (bg: gta6)", "")))}</span></li>`).join("")}</ul>
+      ${s.checks.length > bad.length ? `<details class="fold"><summary>${count(s.checks.length - bad.length, "check")} passed</summary><ul class="checks">${s.checks.filter((c) => !c.level).map((c) => `<li><span>${esc(sentence(c.label))}</span></li>`).join("")}</ul></details>` : ""}
       ${storyAsk(s, "Or ask the AI to change it", "Punchier first line, cut the gym backstory")}
       ${s.status === "stale" ? `<details class="fold"><summary>Post the old video anyway</summary><div class="row">${Object.keys(PLATFORMS).map((p) => btn(PLATFORMS[p].name, "uploadStale", { v: p, off })).join("")}</div></details>` : ""}</section></div>`;
 }
@@ -93,7 +94,7 @@ SCREENS.leet = () => {
   const list = [["make", "Making", by.make.length + waiting.length], ["check", "Check", by.check.length], ["post", "Post", by.post.length], ["posted", "Posted", by.posted.length]];
   const step = stepOf("leet", list), items = by[step];
   const add = btn("New video", "newLeet", { cls: "primary", tip: "Shortcut: N" });
-  const head = title("LeetCode", items.length || waiting.length ? add : "") + steps(list, step, "step");
+  const head = stepTitle("LeetCode", list, step, items.length || waiting.length ? add : "");
   if (step === "posted") return head + postedGrid(items.map((l) => poster("leet", l)), empty("Nothing posted yet", "Posted videos and their views show up here.", add));
   if (!items.length && !(step === "make" && waiting.length)) return head + empty(step === "make" ? "Nothing being made" : step === "check" ? "Nothing to check" : "Nothing to post yet", "Give the AI a LeetCode question and it writes, narrates and draws the explanation.", add);
   const l = pick("leet", items, (x) => x.slug);

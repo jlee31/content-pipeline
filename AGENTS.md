@@ -182,7 +182,7 @@ do only the flags; a flagged recording doesn't need a scan.
 
 **Storydesk Clips:** the first page lists what to do next and the projects whose recording is on this Mac. Watch a new
 recording there, then **Start a project**. A project has four steps. **Moments**: play a scan moment, or press F to mark one,
-then **Add to Edit** saves it as a draft. **Let the AI add the best ones** runs `automemes --drafts-only`. **Shorts Studio**
+then **Add to Edit** saves it as a draft. **Add all to Edit** does that for every best moment in the list. **Let the AI add the best ones** runs `automemes --drafts-only`. **Shorts Studio**
 (`docs/guides/OPENSHORTS.md`) cuts from the transcript and saves a draft. **Edit**: caption, YouTube title,
 trim, speed (`speed:` and `ramp:`), sounds and voices, and color, with changes saved to the draft's `.md` as you go; **Make the video** renders it and opens the next clip.
 Its More menu edits the `.md` as text, joins clips, and opens the clip in CapCut or Palmier Pro, with its edits or raw. **Post**: watch the

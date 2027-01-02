@@ -9,7 +9,7 @@ const projectOf = (m) => m.project || UNSORTED;
 
 function clipProjects() {
   const d = S.data;
-  const all = d.projects.map((p) => ({ ...p }));
+  const all = d.projects.map((p) => ({ ...p, name: niceDate(p.name) }));
   const loose = d.memes.filter((m) => !m.project);
   if (loose.length) all.push({ slug: UNSORTED, name: "Unsorted", recording: "", status: "active", moments: 0 });
   for (const p of all) {
@@ -81,7 +81,7 @@ function homeScreen() {
       ${away && !S.archived ? `<label class="check"><input type="checkbox" data-in="missing"${S.missing ? " checked" : ""}>Show ${away} not on this Mac</label>` : ""}
       ${archived || S.archived ? btn(S.archived ? "Back to projects" : `Archived (${archived})`, "archived", { cls: "link" }) : ""}</div>
     ${shown.length ? `<div class="cards">${shown.map(projectCard).join("")}</div>`
-      : `<p class="sub">${S.q ? "No project matches that." : S.archived ? "Nothing archived." : inbox.length ? "No projects yet. Choose a recording above to start one." : "No projects yet. Put a recording in content/gta/recordings and it shows up here."}</p>`}</section>`;
+      : `<p class="sub">${S.q ? "No project matches that." : S.archived ? "Nothing archived." : inbox.length ? "No projects yet. Choose a recording above to start one." : `No projects yet. Put a recording in the recordings folder and it shows up here.</p><p>${recordingsFolder()}`}</p>`}</section>`;
 }
 IN.missing = (t) => {
   S.missing = t.checked;
@@ -120,11 +120,14 @@ function projectCard(p) {
 }
 
 // ---------- new recordings ----------
-// "2026-12-03 01-14-12.mov" reads as "Dec 3 01:14", the name its project gets. The file name stays as the tooltip.
+// "Dec 3 01:14", the name a project gets from its recording, reads as "Dec 3, 1:14 AM". Names people typed stay as typed.
+const niceDate = (name) => name.replace(/^([A-Z][a-z]{2} \d{1,2}) ([01]\d|2[0-3]):([0-5]\d)$/, (_, day, h, m) => `${day}, ${h % 12 || 12}:${m} ${h < 12 ? "AM" : "PM"}`);
+// "2026-12-03 01-14-12.mov" reads as "Dec 3, 1:14 AM" too. The file name stays as the tooltip.
 const recordingName = (file) => {
   const m = file.match(/^\d{4}-(\d\d)-(\d\d)[ _](\d\d)-(\d\d)-\d\d\.\w+$/);
-  return m ? `${new Date(2000, m[1] - 1, 1).toLocaleString("en-US", { month: "short" })} ${+m[2]} ${m[3]}:${m[4]}` : file;
+  return m ? niceDate(`${new Date(2000, m[1] - 1, 1).toLocaleString("en-US", { month: "short" })} ${+m[2]} ${m[3]}:${m[4]}`) : file;
 };
+const recordingsFolder = () => btn("Show the folder", "reveal", { v: "content/gta/recordings" });
 ON.inbox = () => (S.inbox = true, S.nav = false);
 ON.home = () => openProject(null);
 const crumbs = (name) => `<header class="head"><div class="row">${menuButton()}${btn("Clips", "home", { cls: "link" })}<span class="sub" aria-hidden="true">/</span><h1 class="small">${esc(name)}</h1></div></header>`;
@@ -134,7 +137,7 @@ function inboxScreen() {
   return crumbs("New recordings") + (inbox.length ? `<div class="panel">${inbox.map((f) => `<div class="line" data-k="${esc(f.file)}">
       ${picture(recordingPicture(f))}<span class="line-text"><b title="${esc(f.name)}">${esc(recordingName(f.name))}</b><span class="sub">${f.duration ? long(f.duration) : "Length unknown"}</span></span>
       ${btn("Watch", "watch", { v: f.file })}${btn("Start a project", "newProject", { v: f.file, off: !!liveJob(f.file) })}</div>`).join("")}</div>`
-    : empty("No new recordings", "Put a recording in content/gta/recordings and it shows up here."));
+    : empty("No new recordings", "Put a recording in the recordings folder and it shows up here.", recordingsFolder()));
 }
 ON.watch = (t) => (S.rec = t.dataset.v);
 ON.newProject = async (t) => {
@@ -185,9 +188,13 @@ ON.deleteProject = async () => {
 const PRESETS = [["", "Original"], ["natural", "Natural"], ["punchy", "Punchy"], ["warm", "Warm"], ["crisp", "Crisp"], ["ultra", "Ultra"]];
 const SIZES = [[48, "Tiny"], [60, "Small"], [0, "Normal"], [96, "Large"], [120, "Huge"]];
 
+// Trimming a clip moves its start, so one that shares at least half of the shorter range still counts as that moment.
+const sameMoment = (m, start, end) => Math.min(m.end, end) - Math.max(m.start, start) >= Math.min(m.end - m.start, end - start) / 2 && end > start;
+
 // Everything in one list: marks made by hand, matches for a description, and the moments the AI scored.
 function momentItems(f) {
-  const added = (m) => S.data.memes.some((c) => c.clip === f.file && !S.gone.has(c.id) && c.start && Math.abs(Draft.seconds(c.start) - m.start) < 1);
+  const clips = S.data.memes.filter((c) => c.clip === f.file && !S.gone.has(c.id) && c.start).map((c) => [Draft.seconds(c.start), Draft.seconds(c.end || 0)]);
+  const added = (m) => clips.some(([start, end]) => Math.abs(start - m.start) < 1 || (m.kind === "scored" && sameMoment(m, start, end)));
   const marks = flagsOf(f).map((m, i) => ({ k: "mark" + i, mark: i, kind: "mark", start: m.t, end: m.end, name: m.note || `Mark ${i + 1}`, note: "your mark" }));
   const scored = f.moments.map((m) => ({ ...m, k: `${m.kind || "m"}${m.start}`, kind: m.kind === "found" ? "found" : "scored",
     name: m.clip_reason || (m.kind === "found" ? "Match" : "Moment"), note: m.clip_score == null ? "match" : `score ${m.clip_score}` }));
@@ -229,7 +236,7 @@ function momentsStep(p) {
       ${marksList(f)}
       ${momentGroup(`Matches for “${esc(f.find_query)}”`, shown.filter((m) => m.kind === "found"), cur)}
       ${f.find_query && !items.some((m) => m.kind === "found") ? `<p class="sub">Nothing in the recording matches “${esc(f.find_query)}”.</p>` : ""}
-      ${items.some((m) => m.kind === "scored") ? `<div class="row"><h2 class="grow">Best moments</h2>${select("moment-sort", [["score", "Best first"], ["time", "In order"]], S.sort, 'data-in="sort" aria-label="Order" class="slim"')}</div>
+      ${items.some((m) => m.kind === "scored") ? `<div class="row"><h2 class="grow">Best moments</h2>${addAllButton(f, shown)}${select("moment-sort", [["score", "Best first"], ["time", "In order"]], S.sort, 'data-in="sort" aria-label="Order" class="slim"')}</div>
         ${momentGroup("", shown.filter((m) => m.kind === "scored"), cur)}` : f.scanned ? "" : `<p class="sub">Not searched yet.</p>${btn("Find the best moments", "scan", { v: f.file, off: !!job })}`}
       ${low ? btn(S.showLow ? "Hide the low scores" : `Show ${low} that scored under ${floor()}`, "low", { cls: "link" }) : S.showLow ? btn("Hide the low scores", "low", { cls: "link" }) : ""}
       ${f.scanned ? btn("Let the AI add the best ones", "aiAdd", { v: f.file, off: !!job, tip: `Writes a caption for every moment scoring ${floor()} or more and puts it in Edit` }) : ""}
@@ -237,6 +244,13 @@ function momentsStep(p) {
       <div class="field"><label class="label" for="findq">Looking for something else?</label>
         <div class="row nowrap"><input id="findq" data-enter="find" maxlength="400" autocomplete="off" placeholder="Describe it: a car lands on its roof">${btn("Find", "find", { v: f.file, off: !!job })}</div></div>
     </section></div>`;
+}
+// The listed best moments that aren't in Edit yet, which is what one press adds.
+const notAdded = (items) => items.filter((m) => m.kind === "scored" && !m.added);
+function addAllButton(f, shown) {
+  const n = notAdded(shown).length, busy = S.addingAll?.file === f.file && S.addingAll.say;
+  if (!f.project || (n < 2 && !busy)) return ""; // "Add to Edit" does a single one
+  return btn(busy || `Add all ${n} to Edit`, "addAll", { off: S.adding, tip: "Saves every moment in this list as a clip in Edit" });
 }
 const momentGroup = (head, items, cur) => (items.length ? `${head ? `<h2>${head}</h2>` : ""}<ul class="items">${items.map((m) => momentRow(m, cur)).join("")}</ul>` : "");
 const momentRow = (m, cur) => {
@@ -360,7 +374,6 @@ ON.addMoment = async () => {
   try {
     if (flag) await saveFlags(f);
     const id = (await post({ do: "meme-make", key: f.file, text: JSON.stringify(range) })).match(/^made (\S+)/)?.[1];
-    SFX.play("shoot");
     await poll();
     toast(rest.length ? "Added to Edit. Here is the next moment." : "Added. That was the last moment.", { undo: id && (async () => {
       S.picked[f.file] = m.k;
@@ -377,6 +390,33 @@ ON.addMoment = async () => {
     S.adding = false;
     render();
   }
+};
+
+// The same save as "Add to Edit", once for each best moment in the list. One that fails doesn't stop the rest.
+ON.addAll = async () => {
+  const f = openFootage(), todo = notAdded(visible(momentItems(f))), ids = [];
+  if (S.adding || !todo.length) return;
+  let failed = 0, why = "";
+  S.adding = true;
+  for (const [i, m] of todo.entries()) {
+    S.addingAll = { file: f.file, say: `Adding ${i + 1} of ${todo.length}` };
+    render();
+    try {
+      ids.push((await post({ do: "meme-make", key: f.file, text: JSON.stringify({ t: m.start, end: m.end }) })).match(/^made (\S+)/)[1]);
+    } catch (e) {
+      failed++, why = e.message;
+    }
+  }
+  await poll();
+  S.adding = false, S.addingAll = null;
+  render();
+  const undo = ids.length && (async () => {
+    let left = 0;
+    for (const id of ids) await post({ do: "meme-delete", key: id, text: "undo" }).catch(() => left++);
+    await poll();
+    toast(left ? `${count(left, "clip")} couldn't be taken out of Edit` : `${count(ids.length, "clip")} taken back out of Edit`, { bad: !!left });
+  });
+  toast(failed ? `${count(ids.length, "clip")} added, ${failed} didn't work. ${sentence(why)}` : `${count(ids.length, "clip")} added to Edit`, { bad: !!failed, undo });
 };
 
 // ---------- marks (flags.json) ----------
@@ -408,7 +448,6 @@ ON.mark = () => {
   flagsOf(f).sort((a, b) => a.t - b.t);
   S.picked[f.file] = "mark" + flagsOf(f).indexOf(mark);
   if (f.project) S.watching = f.file;
-  SFX.play("arm");
   saveFlagsSoon(f);
   toast(`Marked ${hms(mark.t)}`);
 };

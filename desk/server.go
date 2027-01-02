@@ -463,6 +463,9 @@ var quietActs = map[string]bool{"edit": true, "meme-edit": true, "leet-folder": 
 	"meme-make": true, "meme-merge": true, "meme-save": true, "meme-preview": true, "meme-caption-preview": true, "meme-dialogue-preview": true, "cc-preview": true, "open-capcut": true,
 	"rank-label": true, "youtube-status": true, "instagram-status": true, "stats-enter": true, "stats-import": true}
 
+// dropFolders are the folders the empty screens ask people to put files in.
+var dropFolders = map[string]bool{"content/gta/recordings": true, "content/reddit/stories": true, "assets/music": true, "assets/soundeffects": true}
+
 // llmSwitch is the app-wide LLM choice (work/llm.txt, storypipe/llm.py); "" = config.yaml decides (Claude).
 func (s *server) llmSwitch() string {
 	b, _ := os.ReadFile(filepath.Join(s.root, "work", "llm.txt"))
@@ -1482,6 +1485,11 @@ func (s *server) act(a action) (string, error) {
 		return "deleted " + meme.ID, nil
 	case "reveal":
 		if p := s.safe(a.Key); p != "" {
+			if dropFolders[a.Key] { // "Show the folder" on an empty screen: git doesn't keep empty folders
+				if err := os.MkdirAll(p, 0o755); err != nil {
+					return "", err
+				}
+			}
 			return "", exec.Command("open", "-R", p).Run()
 		}
 		return "", fmt.Errorf("bad path")

@@ -364,9 +364,9 @@ function soundTab(m, f) {
   const late = Draft.late(draftOf(m)).map((c) => c.line);
   const label = { sfx: "Sound", reaction: "Photo", fx: "Effect", edit: "Glowing words", text: "Big words", m: "Voice", f: "Voice" };
   const all = Draft.cues(draftOf(m)).sort((a, b) => a.at - b.at), cues = all.filter((c) => c.kind !== "sub"), spoken = all.length - cues.length;
-  const nice = (v) => v.replace(/\.\w+$/, "").replaceAll("-", " ");
+  const nice = (v) => sentence(v.replace(/\.\w+$/, "").replaceAll("-", " "));
   return `<div class="field"><label class="label" for="music">Music</label>${tracks.length || name ? `<div class="row nowrap">${select("music", list, name, 'data-in="music"')}${name ? btn("Listen", "listen") : ""}</div>`
-      : `<p class="sub">No tracks yet. In Terminal, storypipe sound saves one from a YouTube link.</p>`}</div>
+      : `<p class="sub">No songs yet. Put an MP3 in the music folder and it shows up here.</p>${btn("Show the folder", "reveal", { v: "assets/music" })}`}</div>
     ${name ? `<div class="field"><label class="label" for="drop">The beat drops at (seconds)</label><div class="row nowrap"><input id="drop" type="number" min="0" step="0.1" data-in="drop" value="${esc(f.drop || "0")}">${btn("Use the paused spot", "dropHere")}</div></div>
       <label class="check"><input type="checkbox" id="keep-game" data-in="music"${(f.audio || "").toLowerCase() === "music" ? "" : " checked"}>Keep the game sound</label>` : ""}
     <div class="field"><label class="label" for="mic">Your microphone, if you recorded it</label>${select("mic", [["", "Off"], ["normal", "Your voice"], ["chipmunk", "Chipmunk voice"]], (f.mic || "").toLowerCase().replace("off", ""), 'data-in="line" data-name="mic"')}</div>
@@ -384,7 +384,7 @@ function soundTab(m, f) {
 }
 const adder = (label, items, kind) => (items?.length ? `<div class="field"><span class="label">${label}</span><div class="adds">${items.map((x) => `<span class="add" draggable="true" data-drag="${kind}:${esc(x.file.split("/").pop())}">
     ${kind === "sfx" ? `<button type="button" class="icon-btn" data-a="hear" data-v="${esc(x.file)}" aria-label="Listen to ${esc(x.name)}">${PLAY}</button>` : `<img src="${esc(file(x.file))}" alt="" draggable="false">`}
-    <button type="button" data-a="cueAdd" data-v="${kind}:${esc(x.file.split("/").pop())}" aria-label="Add ${esc(x.name)}">${esc(x.name)}</button></span>`).join("")}</div></div>` : "");
+    <button type="button" data-a="cueAdd" data-v="${kind}:${esc(x.file.split("/").pop())}" aria-label="Add ${esc(x.name)}">${esc(sentence(x.name))}</button></span>`).join("")}</div></div>` : "");
 
 IN.music = () => {
   const mute = $("#keep-game") ? !$("#keep-game").checked : false;
@@ -511,7 +511,7 @@ function clipActions(m, p) {
   const job = liveJob(m.id), last = failedTry(m);
   const range = m.clip && !m.missing_recording;
   return `${last ? `<div class="panel pad bad" role="alert"><b>${last.kind === "memes" ? "The video wasn't made" : EDITORS.includes(last.kind) ? "It didn't open in the other editor" : "The AI couldn't change this clip"}</b><span>${esc(trouble(last).why)}</span><div class="row">${trouble(last).fix}${btn("Show details", "log", { cls: "link", v: last.id })}</div></div>` : ""}
-    <div class="row foot">${job ? `<div class="grow stack tight"><b>${job.kind === "memes" ? "Making the video" : EDITORS.includes(job.kind) ? "Getting it ready for the other editor" : "The AI is changing this clip"}</b><span class="sub">${left(job)}</span>${bar(job)}</div>${btn("Stop", "stop", { v: job.id })}`
+    <div class="foot"><div class="row">${job ? `<div class="grow stack tight"><b>${job.kind === "memes" ? "Making the video" : EDITORS.includes(job.kind) ? "Getting it ready for the other editor" : "The AI is changing this clip"}</b><span class="sub">${left(job)}</span>${bar(job)}</div>${btn("Stop", "stop", { v: job.id })}`
       : btn(m.status === "rendered" ? "Make the video again" : "Make the video", "make", { cls: "primary grow", v: m.id, off: !!m.missing_recording })}
       ${more("clip", [
         !S.textMode && ["Edit as text", "textMode"],
@@ -521,7 +521,7 @@ function clipActions(m, p) {
         range && ["Show in Finder", "reveal", m.clip],
         ["Delete clip", "deleteClip", m.id, { danger: true }],
       ])}</div>
-    <p class="sub">${m.missing_recording ? "The recording isn't on this Mac, so the video can't be made here. Your changes still save." : "Changes save as you go. The next clip opens while this one is made."}</p>`;
+    <p class="sub">${m.missing_recording ? "The recording isn't on this Mac, so the video can't be made here. Your changes still save." : "Changes save as you go. The next clip opens while this one is made."}</p></div>`;
 }
 
 const lateCue = (m) => Draft.late(draftOf(m))[0];
