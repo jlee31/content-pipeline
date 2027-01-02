@@ -67,7 +67,8 @@ function storyScript(items) {
   return `<div class="cols edit">${storyList(items, s, "Scripts")}<section class="col-wide">${s.video ? `<p class="sub">You changed this script after its video was made.</p>` : ""}${storyText(s)}</section>
     <section class="col">${storyJob(s)}<div class="row">${storyAct(s.video ? "Make the video again" : "Make the video", "rerender", s, { cls: "primary grow", off })}${storyMenu(s)}</div>
       ${bad.length ? `<div class="row"><h2 class="grow">${count(bad.length, "thing")} to fix</h2>${storyAct("Let the AI fix it", "fix", s, { off })}</div>` : "<h2>Ready to make</h2>"}
-      <ul class="checks">${s.checks.map((c) => `<li class="l${c.level}"><b>${LEVEL[c.level]}</b><span>${esc(sentence(c.label))}</span></li>`).join("")}</ul>
+      <ul class="checks">${bad.map((c) => `<li class="l${c.level}"><b>${LEVEL[c.level]}</b><span>${esc(sentence(c.label.replace(" (bg: gta6)", "")))}</span></li>`).join("")}</ul>
+      ${s.checks.length > bad.length ? `<details class="fold"><summary>${count(s.checks.length - bad.length, "check")} passed</summary><ul class="checks">${s.checks.filter((c) => !c.level).map((c) => `<li><span>${esc(sentence(c.label))}</span></li>`).join("")}</ul></details>` : ""}
       ${storyAsk(s, "Or ask the AI to change it", "Punchier first line, cut the gym backstory")}
       ${s.status === "stale" ? `<details class="fold"><summary>Post the old video anyway</summary><div class="row">${Object.keys(PLATFORMS).map((p) => btn(PLATFORMS[p].name, "uploadStale", { v: p, off })).join("")}</div></details>` : ""}</section></div>`;
 }
