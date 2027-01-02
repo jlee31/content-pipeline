@@ -143,7 +143,9 @@ def main(argv=None):
     p.add_argument("--export", action="store_true")
     p.add_argument("--draft-file", type=Path)
     p.add_argument("--out", type=Path)
-    args = p.parse_args(argv)
+    # Intermixed so `meme-revise --notes=... --draft=... path` works: plain parse_args
+    # drops the path when options sit between the command and an optional positional.
+    args = p.parse_intermixed_args(argv)
     cfg = config.load()
     if args.command == "project":
         action = args.source

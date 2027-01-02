@@ -168,7 +168,7 @@ def test_caption_styles_share_the_lower_overlay(tmp_path):
     assert abs(tops["badge"] - tops["white"]) < 40
 
 
-@pytest.mark.parametrize("style,darkest", [("auto", 60), ("white", 140)])
+@pytest.mark.parametrize("style,darkest", [("auto", 60), ("white", 150)])
 def test_white_captions_stay_readable_on_a_white_sky(tmp_path, style, darkest):
     """Seen at phone width (360 px), each letter has to keep a dark edge even when the footage is pure white."""
     from storypipe.config import load

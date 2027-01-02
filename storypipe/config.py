@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def load(path=ROOT / "config.yaml"):
+    from storypipe import fonts
+
     load_dotenv(ROOT / ".env")
     cfg = yaml.safe_load(Path(path).read_text())
     cfg["root"] = ROOT
@@ -24,7 +26,7 @@ def load(path=ROOT / "config.yaml"):
     pools = cfg["footage"] if isinstance(cfg["footage"], dict) else {"default": cfg["footage"]}
     cfg["footage"] = {name: [ROOT / p for p in paths] for name, paths in pools.items()}
     cfg["music"]["paths"] = [ROOT / p for p in cfg["music"]["paths"]]
-    return cfg
+    return fonts.resolve_cfg(cfg)
 
 
 def story_dir(cfg, story_id):

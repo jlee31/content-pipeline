@@ -769,10 +769,13 @@ def build_cmd(cfg, meme, d, out, src=(1920, 1080), game_audio=True, music=None):
         last = "flash"
         next_in += 1
         duck = f",volume='if(lt(t,{drop:.3f}),1,{POST_DROP_GAME_VOL})':eval=frame"
-    game = f"{game_in}asetpts=PTS-STARTPTS,{atempo(sp)}loudnorm=I={mc['loudness']}:TP=-1.5:LRA=11{duck}[game]"
+    # loudnorm can shrink a stream (especially multi-cut AAC); pad back to the clip
+    # length so amix duration=first does not cut the mic / music beds short.
+    game = (f"{game_in}asetpts=PTS-STARTPTS,{atempo(sp)}loudnorm=I={mc['loudness']}:TP=-1.5:LRA=11"
+            f"{duck},apad,atrim=0:{dur:.3f}[game]")
     if cfg.get("joined_editor_audio"):
         # Joined parts already passed through loudnorm. Normalizing a silent join can produce NaNs.
-        game = f"{game_in}asetpts=PTS-STARTPTS,{atempo(sp)}anull{duck}[game]"
+        game = f"{game_in}asetpts=PTS-STARTPTS,{atempo(sp)}anull{duck},apad,atrim=0:{dur:.3f}[game]"
     if music:
         inputs += ["-stream_loop", "-1", "-ss", str(music["start"]), "-i", music["file"]]
         mus = cfg["music"]

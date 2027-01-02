@@ -119,6 +119,27 @@ def test_meme_revise_prompt_tells_model_to_omit_1x_ramps():
     assert "instead of writing `1x`" in source
 
 
+def test_cli_accepts_meme_revise_flags_before_or_after_the_path(monkeypatch):
+    """Storydesk used to put --notes/--draft before the path; plain parse_args dropped it."""
+    from storypipe import cli
+
+    seen = {}
+
+    def fake_revise(cfg, source, notes, draft=None, use=None):
+        seen.update(source=source, notes=notes, draft=draft)
+        return 0
+
+    monkeypatch.setattr(agent, "revise_meme", fake_revise)
+    draft = "clip: x\nstart: 0\nend: 1\ncaption: hi\n---\n"
+    for argv in (
+        ["meme-revise", "--notes=n", f"--draft={draft}", "memes/a.md"],
+        ["meme-revise", "memes/a.md", "--notes=n", f"--draft={draft}"],
+    ):
+        seen.clear()
+        assert cli.main(argv) == 0
+        assert seen == {"source": "memes/a.md", "notes": "n", "draft": draft}
+
+
 def test_automemes_runs_claude_with_the_meme_prompt(tmp_path, monkeypatch):
     (tmp_path / "scan").mkdir()
     (tmp_path / "scan" / "rec.json").write_text('{"moments":[{"peak":10,"score":3.5}]}')

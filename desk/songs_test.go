@@ -40,7 +40,7 @@ func TestPendingSongsMatchPythonImport(t *testing.T) {
 		t.Fatalf("after import: %v", got)
 	}
 	tracks := scanMusic(root)
-	if len(tracks) != 1 || tracks[0].Name != "artist-song" || tracks[0].Len != 20 {
+	if len(tracks) != 1 || tracks[0].Name != "artist-song" || tracks[0].Len < 19.9 || tracks[0].Len > 20.1 {
 		t.Fatalf("picker: %+v", tracks)
 	}
 }

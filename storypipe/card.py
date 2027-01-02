@@ -5,9 +5,10 @@ from PIL import Image, ImageDraw, ImageFont
 
 from storypipe.clean import human
 from storypipe.config import read_json
+from storypipe.fonts import resolve
 
-FONT_BOLD = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
-FONT = "/System/Library/Fonts/Supplemental/Arial.ttf"
+FONT_BOLD = resolve("/System/Library/Fonts/Supplemental/Arial Bold.ttf")
+FONT = resolve("/System/Library/Fonts/Supplemental/Arial.ttf")
 CARD_W, PAD = 940, 44
 ORANGE, GREY, BLACK = (255, 69, 0), (120, 124, 126), (26, 26, 27)
 
