@@ -177,7 +177,7 @@ compatible revision. Switching revisions does not convert existing data.
 
 Jobs run in the app's background server, so they keep going after the window closes. It's app-only: the server
 holds a secret token only the app reads (`~/Library/Application Support/Storydesk/token`), so a browser is refused.
-Click sounds: a bundled arcade button (`desk/ui/sfx/`) when a job starts, small synth blips otherwise.
+Sounds: a chime when a job finishes and `desk/ui/sfx/fail.mp3` when one fails. Turn them off in Settings.
 
 ## LeetCode explainer videos
 

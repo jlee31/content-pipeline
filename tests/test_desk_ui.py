@@ -148,3 +148,8 @@ def test_forgetting_a_post_asks_first():
     assert re.search(r"if \(await ask\(.*act\(", unpost, re.S)
     for action in ("unpost", "meme-unpost"):
         assert f'"{action}"' in (ROOT / "desk" / "server.go").read_text()
+
+
+def test_every_sound_is_one_storydesk_makes():
+    made = set(re.findall(r"^    (\w+): \(\) =>", (UI / "sfx.js").read_text(), re.M))
+    assert {c[0].strip("\"") for c in calls(r"SFX\.play")} == made == {"done", "fail"}

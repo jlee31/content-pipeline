@@ -74,12 +74,8 @@ function jobsEnded(d) {
   const failed = ended.find((j) => !j.ok && !j.canceled && !["stats-pull", "studio"].includes(j.kind)); // the Studio says so itself
   if (failed) toast(`Didn't work: ${jobName({ ...failed, running: true }).replace(/^./, (c) => c.toLowerCase())}`, { bad: true });
   if (ended.some((j) => !j.ok)) SFX.play("fail");
-  else if (ended.some((j) => !["posted", "stage"].includes(j.kind))) SFX.play("win");
+  else if (ended.some((j) => !["posted", "stage"].includes(j.kind))) SFX.play("done");
 }
-
-// Actions that open or write something instead of starting a job.
-const QUIET = ["cancel", "project-new", "project-rename", "project-archive", "project-unarchive", "project-delete", "edit", "meme-edit", "leet-folder",
-  "reveal", "flags", "llm", "open-capcut", "meme-open-capcut", "meme-open-palmier", "meme-save", "meme-make", "meme-merge", "meme-delete", "rank-label"];
 
 async function post(body) {
   const r = await fetch("/api/act", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -93,8 +89,6 @@ async function act(body, say) {
   try {
     const message = await post(body);
     if (say ?? message) toast(say ?? sentence(message));
-    if (/upload/.test(body.do)) SFX.play("boom");
-    else if (!QUIET.includes(body.do)) SFX.play("shoot");
     setTimeout(poll, 250);
     return true;
   } catch (e) {
@@ -314,7 +308,6 @@ document.addEventListener("click", (e) => {
   if (!t || t.disabled) return menu !== S.menu ? render() : undefined;
   if (t.dataset.a === "menu") S.menu = menu === t.dataset.v ? null : t.dataset.v;
   else if (menu && t.closest(".menu-list")) S.menu = null;
-  SFX.play(t.dataset.a === "tab" || t.dataset.a === "step" ? "tab" : "click");
   ON[t.dataset.a]?.(t, e);
   render();
 });
@@ -358,7 +351,7 @@ document.addEventListener("keydown", (e) => {
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
   if (KEYS.some((f) => f(e))) return e.preventDefault(), render();
   if (e.key === "/" && $("#search")) e.preventDefault(), $("#search").focus();
-  else if ("1234".includes(e.key)) SFX.play("tab"), openTab(["stories", "leet", "clips", "stats"][e.key - 1]);
+  else if ("1234".includes(e.key)) openTab(["stories", "leet", "clips", "stats"][e.key - 1]);
   else if (e.key === "n") openTab("leet"), newLeet();
   else if (e.key === "r") poll();
 });

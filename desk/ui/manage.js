@@ -108,7 +108,7 @@ SCREENS.settings = () => {
     <section class="block"><h2>Look and sound</h2><div class="panel">
       ${setting("Brightness", "", select("theme", [["dark", "Dark"], ["light", "Light"]], store.get("theme", "dark"), 'data-in="theme"'))}
       ${setting("Main color", "", select("main-color", COLORS.map((c) => [c, sentence(c)]), store.get("mainColor", "cyan"), 'data-in="mainColor"'))}
-      ${setting("Click sounds", "", `<input type="checkbox" data-in="sfx"${SFX.on ? " checked" : ""}>`)}</div></section>
+      ${setting("Sounds", "Play one when a video or search finishes or fails.", `<input type="checkbox" data-in="sfx"${SFX.on ? " checked" : ""}>`)}</div></section>
     <section class="block"><h2>Testing</h2><div class="panel">${line("", "Compare two AI versions", "Watch clips without knowing which tool made them, and vote on each one.", `<button class="btn" type="button" data-blind-open>Start</button>`)}</div></section>
     <p class="sub">Storydesk ${esc(S.data.version || "")}</p></div>`;
 };

@@ -360,7 +360,6 @@ ON.addMoment = async () => {
   try {
     if (flag) await saveFlags(f);
     const id = (await post({ do: "meme-make", key: f.file, text: JSON.stringify(range) })).match(/^made (\S+)/)?.[1];
-    SFX.play("shoot");
     await poll();
     toast(rest.length ? "Added to Edit. Here is the next moment." : "Added. That was the last moment.", { undo: id && (async () => {
       S.picked[f.file] = m.k;
@@ -408,7 +407,6 @@ ON.mark = () => {
   flagsOf(f).sort((a, b) => a.t - b.t);
   S.picked[f.file] = "mark" + flagsOf(f).indexOf(mark);
   if (f.project) S.watching = f.file;
-  SFX.play("arm");
   saveFlagsSoon(f);
   toast(`Marked ${hms(mark.t)}`);
 };
