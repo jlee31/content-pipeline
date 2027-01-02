@@ -148,9 +148,9 @@ def normalize_revised_draft(text):
             lines.append(line)
             continue
         raw, comment = value, ""
-        if "  #" in value:
-            raw, _, rest = value.partition("  #")
-            comment = "  #" + rest
+        if "#" in value:
+            raw, _, rest = value.partition("#")
+            comment = "  #" + rest  # meme.parse only strips two-space comments
         cleaned = ramp.drop_noop_ramps(raw.strip())
         if cleaned:
             lines.append(f"ramp: {cleaned}{comment}")

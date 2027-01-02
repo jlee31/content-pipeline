@@ -39,8 +39,13 @@ def drop_noop_ramps(text):
     kept = []
     for item in filter(None, (part.strip() for part in (text or "").split(","))):
         span, _, rate = item.rpartition(" ")
+        a, dash, b = span.strip().partition("-")
         try:
-            if abs(_rate(rate) - 1) < 1e-9:
+            # Only drop a well-formed start-end range at 1x. Malformed items stay
+            # so parse() can reject them instead of silently dropping a real speed.
+            if dash and abs(_rate(rate) - 1) < 1e-9:
+                _seconds(a)
+                _seconds(b)
                 continue
         except ValueError:
             pass
