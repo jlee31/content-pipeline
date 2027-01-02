@@ -21,7 +21,7 @@ Recordings stay out of git. Put new footage in `content/gta/recordings/` (Replay
 1. Open **Clips**. Choose a new recording, then **Start a project**. That moves the file into `content/gta/projects/<slug>/`.
 2. On **Moments**, press **Find the best moments**. The scan finds loud and busy seconds, then each candidate is scored from 0 to 100 against `docs/guides/SCORING.md`. Moments scoring 45 or more show by default. Change the floor in **Settings → Hide moments scoring under**.
 3. Watch the recording and mark anything the scan missed: **F** marks the current time, **E** sets where the mark ends. A note on the mark becomes the caption. Marks live in `content/gta/projects/<slug>/flags.json`. A mark's color and caption size carry over when you add it to Edit.
-4. **Add to Edit** saves the selected moment as a draft. **Add all to Edit** does that for every listed best moment.
+4. **Add to Edit** saves the selected moment as a draft. **Add all N to Edit** does that for every listed best moment that is not in Edit yet.
 5. On **Edit**, set the caption, then **Make the video**.
 
 The Caption tab has **Caption size** (Tiny, Small, Normal, Large, Huge) and **Caption style**:
