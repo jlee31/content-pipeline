@@ -172,7 +172,7 @@ function postedGrid(items, none) {
           const text = row?.privacy === "private" ? "Private" : row?.views != null ? views(row.views) : "";
           const inner = `${platformIcon(p, 18)}<span>${text}</span>`, label = `${PLATFORMS[p].name}${text ? ", " + text : ""}`;
           return link ? `<a href="${esc(link)}" target="_blank" rel="noreferrer" aria-label="Open on ${label}" title="Open on ${PLATFORMS[p].name}">${inner}</a>` : `<span class="flat" aria-label="${label}" title="${PLATFORMS[p].name}">${inner}</span>`;
-        }).join("")}</p>${unpostItems(x).length ? more("posted-" + x.id, unpostItems(x)) : ""}</article>`;
+        }).join("")}</p>${unpostItems(x).length ? more("posted-" + x.id, unpostItems(x), DOTS) : ""}</article>`;
     }).join("")}</div>`;
 }
 IN.postedSort = (t) => (S.postedSort = t.value);

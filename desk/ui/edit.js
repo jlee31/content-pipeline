@@ -511,7 +511,7 @@ function clipActions(m, p) {
   const job = liveJob(m.id), last = failedTry(m);
   const range = m.clip && !m.missing_recording;
   return `${last ? `<div class="panel pad bad" role="alert"><b>${last.kind === "memes" ? "The video wasn't made" : EDITORS.includes(last.kind) ? "It didn't open in the other editor" : "The AI couldn't change this clip"}</b><span>${esc(trouble(last).why)}</span><div class="row">${trouble(last).fix}${btn("Show details", "log", { cls: "link", v: last.id })}</div></div>` : ""}
-    <div class="row foot">${job ? `<div class="grow stack tight"><b>${job.kind === "memes" ? "Making the video" : EDITORS.includes(job.kind) ? "Getting it ready for the other editor" : "The AI is changing this clip"}</b><span class="sub">${left(job)}</span>${bar(job)}</div>${btn("Stop", "stop", { v: job.id })}`
+    <div class="foot"><div class="row">${job ? `<div class="grow stack tight"><b>${job.kind === "memes" ? "Making the video" : EDITORS.includes(job.kind) ? "Getting it ready for the other editor" : "The AI is changing this clip"}</b><span class="sub">${left(job)}</span>${bar(job)}</div>${btn("Stop", "stop", { v: job.id })}`
       : btn(m.status === "rendered" ? "Make the video again" : "Make the video", "make", { cls: "primary grow", v: m.id, off: !!m.missing_recording })}
       ${more("clip", [
         !S.textMode && ["Edit as text", "textMode"],
@@ -521,7 +521,7 @@ function clipActions(m, p) {
         range && ["Show in Finder", "reveal", m.clip],
         ["Delete clip", "deleteClip", m.id, { danger: true }],
       ])}</div>
-    <p class="sub">${m.missing_recording ? "The recording isn't on this Mac, so the video can't be made here. Your changes still save." : "Changes save as you go. The next clip opens while this one is made."}</p>`;
+    <p class="sub">${m.missing_recording ? "The recording isn't on this Mac, so the video can't be made here. Your changes still save." : "Changes save as you go. The next clip opens while this one is made."}</p></div>`;
 }
 
 const lateCue = (m) => Draft.late(draftOf(m))[0];

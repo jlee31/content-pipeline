@@ -233,9 +233,12 @@ const go = (tab, label) => `<button class="btn" type="button" data-a="tab" data-
 // ---------- shared pieces ----------
 const ICONS = {
   menu: '<path d="M2 4h14M2 9h14M2 14h14"/>', close: '<path d="M4 4l10 10M14 4L4 14"/>', down: '<path d="M4 7l5 5 5-5"/>', check: '<path d="M3 9.5l4 4 8-9"/>',
+  clips: '<rect x="2" y="3.5" width="14" height="11" rx="2"/><path d="M7.5 6.8v4.4l3.6-2.2z"/>', stories: '<path d="M3 3h12v9H8l-4 3v-3H3z"/>', leet: '<path d="M6 5L2 9l4 4M12 5l4 4-4 4"/>',
+  dots: '<path d="M4 9h.01M9 9h.01M14 9h.01"/>', stats: '<path d="M3 15V9M9 15V3M15 15V6"/>', activity: '<path d="M2 9h3l2.5-6 3.5 12L13.5 9H16"/>', settings: '<path d="M2 5h6M12 5h4M2 13h2M8 13h8"/><circle cx="10" cy="5" r="2"/><circle cx="6" cy="13" r="2"/>',
 };
 const icon = (name, size = 18) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 
+const DOTS = `<span role="img" aria-label="More">${icon("dots")}</span>`;
 const menuButton = () => {
   if (S.nav) return "";
   const n = (S.data?.jobs || []).filter((j) => j.running).length;
@@ -268,7 +271,9 @@ const listItem = ({ k, a, v, on, img, tall = false, name, sub, mark = "" }) => `
 const picture = (src, words = "") => (src ? `<span class="pic"><img src="${esc(src)}" alt="" loading="lazy"></span>` : `<span class="pic blank">${esc(words)}</span>`);
 
 const steps = (list, current, a) => `<nav class="steps" aria-label="Steps">${list.map(([id, name, n], i) =>
-  `<button type="button" data-a="${a}" data-v="${id}" aria-current="${id === current ? "step" : "false"}"><span>${i + 1}. ${name}</span><span class="n">${n}</span></button>`).join("")}</nav>`;
+  `<button type="button" data-a="${a}" data-v="${id}" aria-current="${id === current ? "step" : "false"}"><span>${i + 1}. ${name}</span>${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")}</nav>`;
+// a screen with steps keeps its name, the steps and its actions in one row
+const stepTitle = (text, list, current, right = "") => `<header class="head project"><div class="row">${menuButton()}<h1 class="small">${esc(text)}</h1></div>${steps(list, current, "step")}${right}</header>`;
 
 const log = (job) => `<pre class="log">${esc(job.lines.join("\n")) || "Nothing yet"}</pre>`;
 
@@ -280,14 +285,16 @@ const playButton = () => `<button class="play" type="button" data-a="play" aria-
 const NAV = [["clips", "Clips"], ["stories", "Stories"], ["leet", "LeetCode"], ["stats", "Stats"]];
 const NAV_END = [["activity", "Activity"], ["settings", "Settings"]];
 
+const LOADING = `<div class="wait-page" role="status" aria-label="Opening Storydesk"><i></i><i class="tall"></i><div class="cards">${"<i></i>".repeat(4)}</div></div>`;
+
 function render() {
   const running = (S.data?.jobs || []).filter((j) => j.running).length;
-  const link = ([id, name]) => `<button type="button" data-a="tab" data-v="${id}"${S.tab === id ? ' aria-current="page"' : ""}><span>${name}</span>${id === "activity" && running ? `<span class="n">${running} running</span>` : ""}</button>`;
+  const link = ([id, name]) => `<button type="button" data-a="tab" data-v="${id}"${S.tab === id ? ' aria-current="page"' : ""}><span class="nav-name">${icon(id)}${name}</span>${id === "activity" && running ? `<span class="n">${running} running</span>` : ""}</button>`;
   $("#nav").hidden = !S.nav;
   if (S.nav) morph($("#nav"), `<div class="nav-top"><span class="mark">STORYDESK</span><button class="icon-btn" type="button" data-a="nav" aria-label="Hide menu">${icon("close")}</button></div>
     ${NAV.map(link).join("")}<span class="grow"></span>${NAV_END.map(link).join("")}`);
   const lost = S.err ? `<p class="notice" role="alert">Storydesk lost its connection. Trying again.</p>` : "";
-  morph($("#main"), lost + (S.data ? SCREENS[S.tab]() : S.err ? "" : '<p class="sub">Opening your clips</p>'));
+  morph($("#main"), lost + (S.data ? SCREENS[S.tab]() : S.err ? "" : LOADING));
   for (const f of AFTER) f();
 }
 

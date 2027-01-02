@@ -25,7 +25,7 @@ SCREENS.stories = () => {
     by.post.length > 1 && ["Mark every finished video as posted", "postedAll", ""],
   ]);
   const running = S.data.jobs.filter((j) => j.running && ["fetch", "batch", "auto"].includes(j.kind));
-  return title("Stories", actions) + steps(list, step, "step") + running.map((j) => `<div class="panel pad"><b>${esc(jobName(j))}</b><span class="sub">${left(j)}</span>${bar(j)}${btn("Stop", "stop", { v: j.id })}</div>`).join("") +
+  return stepTitle("Stories", list, step, actions) + running.map((j) => `<div class="panel pad"><b>${esc(jobName(j))}</b><span class="sub">${left(j)}</span>${bar(j)}${btn("Stop", "stop", { v: j.id })}</div>`).join("") +
     { new: storyNew, script: storyScript, post: storyPost, posted: () => postedGrid(items.map((s) => poster("story", s)), empty("Nothing posted yet", "Once a video is on YouTube, TikTok and Instagram, its views show up here.")) }[step](items);
 };
 
@@ -94,7 +94,7 @@ SCREENS.leet = () => {
   const list = [["make", "Making", by.make.length + waiting.length], ["check", "Check", by.check.length], ["post", "Post", by.post.length], ["posted", "Posted", by.posted.length]];
   const step = stepOf("leet", list), items = by[step];
   const add = btn("New video", "newLeet", { cls: "primary", tip: "Shortcut: N" });
-  const head = title("LeetCode", items.length || waiting.length ? add : "") + steps(list, step, "step");
+  const head = stepTitle("LeetCode", list, step, items.length || waiting.length ? add : "");
   if (step === "posted") return head + postedGrid(items.map((l) => poster("leet", l)), empty("Nothing posted yet", "Posted videos and their views show up here.", add));
   if (!items.length && !(step === "make" && waiting.length)) return head + empty(step === "make" ? "Nothing being made" : step === "check" ? "Nothing to check" : "Nothing to post yet", "Give the AI a LeetCode question and it writes, narrates and draws the explanation.", add);
   const l = pick("leet", items, (x) => x.slug);
