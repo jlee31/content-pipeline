@@ -364,7 +364,7 @@ function soundTab(m, f) {
   const late = Draft.late(draftOf(m)).map((c) => c.line);
   const label = { sfx: "Sound", reaction: "Photo", fx: "Effect", edit: "Glowing words", text: "Big words", m: "Voice", f: "Voice" };
   const all = Draft.cues(draftOf(m)).sort((a, b) => a.at - b.at), cues = all.filter((c) => c.kind !== "sub"), spoken = all.length - cues.length;
-  const nice = (v) => v.replace(/\.\w+$/, "").replaceAll("-", " ");
+  const nice = (v) => sentence(v.replace(/\.\w+$/, "").replaceAll("-", " "));
   return `<div class="field"><label class="label" for="music">Music</label>${tracks.length || name ? `<div class="row nowrap">${select("music", list, name, 'data-in="music"')}${name ? btn("Listen", "listen") : ""}</div>`
       : `<p class="sub">No songs yet. Put an MP3 in the music folder and it shows up here.</p>${btn("Show the folder", "reveal", { v: "assets/music" })}`}</div>
     ${name ? `<div class="field"><label class="label" for="drop">The beat drops at (seconds)</label><div class="row nowrap"><input id="drop" type="number" min="0" step="0.1" data-in="drop" value="${esc(f.drop || "0")}">${btn("Use the paused spot", "dropHere")}</div></div>
@@ -384,7 +384,7 @@ function soundTab(m, f) {
 }
 const adder = (label, items, kind) => (items?.length ? `<div class="field"><span class="label">${label}</span><div class="adds">${items.map((x) => `<span class="add" draggable="true" data-drag="${kind}:${esc(x.file.split("/").pop())}">
     ${kind === "sfx" ? `<button type="button" class="icon-btn" data-a="hear" data-v="${esc(x.file)}" aria-label="Listen to ${esc(x.name)}">${PLAY}</button>` : `<img src="${esc(file(x.file))}" alt="" draggable="false">`}
-    <button type="button" data-a="cueAdd" data-v="${kind}:${esc(x.file.split("/").pop())}" aria-label="Add ${esc(x.name)}">${esc(x.name)}</button></span>`).join("")}</div></div>` : "");
+    <button type="button" data-a="cueAdd" data-v="${kind}:${esc(x.file.split("/").pop())}" aria-label="Add ${esc(x.name)}">${esc(sentence(x.name))}</button></span>`).join("")}</div></div>` : "");
 
 IN.music = () => {
   const mute = $("#keep-game") ? !$("#keep-game").checked : false;
