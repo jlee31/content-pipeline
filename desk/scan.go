@@ -200,7 +200,7 @@ func checkScript(r *Row, text, story string, hasGTA bool) {
 		add(male, "male voice", "poster reads male, no voice: male", warn)
 	}
 	if hasGTA {
-		add(f["bg"] == "gta6", "bg gta6", "GTA recordings available, set bg: gta6", warn)
+		add(f["bg"] == "gta6", "bg gta6", "GTA gameplay isn't the background yet (bg: gta6)", warn)
 	}
 
 	r.TTS = f["tts"]

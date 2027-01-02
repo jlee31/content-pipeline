@@ -84,6 +84,14 @@ ON.checkAccounts = () => (ytCheck(), igCheck());
 ON.ytLogin = (t) => act({ do: "youtube-login", text: t.dataset.v }, "Finish signing in in your browser");
 
 // ---------- Settings ----------
+const SIGN_IN = {
+  tiktok: ["Sign in to TikTok", ["Open Terminal in the Storydesk folder.", "Run <code>.venv/bin/python -m storypipe tiktok-auth</code>", "Approve Storydesk in the browser window that opens."]],
+  instagram: ["Sign in to Instagram", ["Make a new access token, following the Instagram steps in the README.", "Put it after <code>IG_ACCESS_TOKEN=</code> in the .env file in the Storydesk folder.", "Come back here and choose Check again."]],
+};
+ON.signInHelp = (t) => {
+  const [name, list] = SIGN_IN[t.dataset.v];
+  show(`<h2>${name}</h2><ol class="parts">${list.map((x) => `<li>${x}</li>`).join("")}</ol>`);
+};
 const HELPERS = [["claude", "Claude"], ["codex", "Codex"], ["openrouter", "OpenRouter"]];
 SCREENS.settings = () => {
   const signingIn = (a) => !!liveJob("youtube-" + a);
@@ -99,12 +107,12 @@ SCREENS.settings = () => {
         return line(platformIcon("youtube"), `YouTube for ${name}`, signingIn(a) ? "Finish signing in in your browser" : out ? "Signed out. Videos can't upload until you sign in again." : postingTo("youtube").note,
           state(YT.checking.has(a), row?.status, row?.message) + (signingIn(a) ? "" : btn(out ? "Sign in again" : "Switch account", "ytLogin", { cls: out ? "primary" : "quiet", v: a })));
       }).join("")}
-      ${line(platformIcon("tiktok"), "TikTok", `${postingTo("tiktok").note} To sign in again, run storypipe tiktok-auth in Terminal.`, "")}
-      ${line(platformIcon("instagram"), "Instagram", IG.status === "signin" ? `${esc(sentence(IG.message))}. The steps are in the README.` : postingTo("instagram").note, state(IG.checking, IG.status, IG.message) + (IG.status === "signin" ? '<b class="warn">Signed out</b>' : ""))}</div></section>
+      ${line(platformIcon("tiktok"), "TikTok", postingTo("tiktok").note, btn("How to sign in", "signInHelp", { cls: "quiet", v: "tiktok" }))}
+      ${line(platformIcon("instagram"), "Instagram", IG.status === "signin" ? "Signed out. Videos can't upload until you sign in again." : postingTo("instagram").note, state(IG.checking, IG.status, IG.message) + (IG.status === "signin" ? btn("How to sign in", "signInHelp", { cls: "primary", v: "instagram" }) : ""))}</div></section>
     <section class="block"><h2>Making clips</h2><div class="panel">
       ${setting("AI helper", "Finds moments and writes captions. OpenRouter charges for each use.", select("helper", HELPERS, helper, 'data-in="helper"'))}
       ${setting("Hide moments scoring under", "Lower shows more moments, higher shows only the best.", `<input type="number" min="0" max="100" step="1" data-in="floor" value="${esc(S.floor)}">`)}
-      ${line("", "Sound effects", sounds.length ? `${count(sounds.length, "sound")} to add in Edit.` : "None yet. Put sounds in assets/soundeffects.", sounds.length ? btn("Show them in Finder", "reveal", { v: sounds[0].file }) : "")}</div></section>
+      ${line("", "Sound effects", sounds.length ? `${count(sounds.length, "sound")} to add in Edit.` : "None yet. Put sounds in this folder to add them in Edit.", btn(sounds.length ? "Show them in Finder" : "Show the folder", "reveal", { v: sounds[0]?.file || "assets/soundeffects" }))}</div></section>
     <section class="block"><h2>Look and sound</h2><div class="panel">
       ${setting("Brightness", "", select("theme", [["dark", "Dark"], ["light", "Light"]], store.get("theme", "dark"), 'data-in="theme"'))}
       ${setting("Main color", "", select("main-color", COLORS.map((c) => [c, sentence(c)]), store.get("mainColor", "cyan"), 'data-in="mainColor"'))}

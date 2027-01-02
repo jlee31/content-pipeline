@@ -222,7 +222,7 @@ function trouble(job) {
   if (/youtube/i.test(text) && /invalid_grant|expired|revoked|no saved login|sign in again/i.test(text)) {
     return { why: "YouTube signed you out.", fix: `<button class="btn primary" type="button" data-a="ytLogin" data-v="${ytAccount(job.key)}">Sign in again</button>` };
   }
-  if (/tiktok-auth/i.test(text)) return { why: "TikTok signed you out. In Terminal, run storypipe tiktok-auth.", fix: "" };
+  if (/tiktok-auth/i.test(text)) return { why: "TikTok signed you out.", fix: btn("How to sign in", "signInHelp", { v: "tiktok" }) };
   if (/IG_USER_ID|IG_ACCESS_TOKEN|access token/i.test(text) && /instagram/i.test(text)) return { why: "Instagram's login stopped working.", fix: go("settings", "Open Settings") };
   if (/recording missing/i.test(text)) return { why: "The recording isn't on this Mac.", fix: "" };
   if (/rate.?limit|usage limit|quota/i.test(text)) return { why: "The AI helper has reached its limit for now.", fix: go("settings", "Switch AI helper") };

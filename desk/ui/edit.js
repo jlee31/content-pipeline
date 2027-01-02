@@ -366,7 +366,7 @@ function soundTab(m, f) {
   const all = Draft.cues(draftOf(m)).sort((a, b) => a.at - b.at), cues = all.filter((c) => c.kind !== "sub"), spoken = all.length - cues.length;
   const nice = (v) => v.replace(/\.\w+$/, "").replaceAll("-", " ");
   return `<div class="field"><label class="label" for="music">Music</label>${tracks.length || name ? `<div class="row nowrap">${select("music", list, name, 'data-in="music"')}${name ? btn("Listen", "listen") : ""}</div>`
-      : `<p class="sub">No tracks yet. In Terminal, storypipe sound saves one from a YouTube link.</p>`}</div>
+      : `<p class="sub">No songs yet. Put an MP3 in the music folder and it shows up here.</p>${btn("Show the folder", "reveal", { v: "assets/music" })}`}</div>
     ${name ? `<div class="field"><label class="label" for="drop">The beat drops at (seconds)</label><div class="row nowrap"><input id="drop" type="number" min="0" step="0.1" data-in="drop" value="${esc(f.drop || "0")}">${btn("Use the paused spot", "dropHere")}</div></div>
       <label class="check"><input type="checkbox" id="keep-game" data-in="music"${(f.audio || "").toLowerCase() === "music" ? "" : " checked"}>Keep the game sound</label>` : ""}
     <div class="field"><label class="label" for="mic">Your microphone, if you recorded it</label>${select("mic", [["", "Off"], ["normal", "Your voice"], ["chipmunk", "Chipmunk voice"]], (f.mic || "").toLowerCase().replace("off", ""), 'data-in="line" data-name="mic"')}</div>

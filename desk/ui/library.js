@@ -47,7 +47,7 @@ const storyMenu = (s) => more("story", [["Open in your text editor", "storyEdit"
 ON.storyEdit = (t) => act({ do: "edit", key: t.dataset.v }, "Opened in your text editor");
 
 function storyNew(items) {
-  if (!items.length) return empty("No new stories", "Get the top posts from Reddit, or drop a post into content/reddit/stories.", btn("Get new stories", "act", { cls: "primary", v: "fetch", off: busy("fetch") }));
+  if (!items.length) return empty("No new stories", "Get the top posts from Reddit, or add one to the stories folder yourself.", btn("Get new stories", "act", { cls: "primary", v: "fetch", off: busy("fetch") }) + btn("Show the folder", "reveal", { v: "content/reddit/stories" }));
   const s = pick("stories", items, (x) => x.key);
   return `<div class="cols edit">${storyList(items, s, "New stories")}<section class="col-wide">${storyText(s)}</section>
     <section class="col">${storyJob(s)}<div class="row">${storyAct("Write the script", "write", s, { cls: "primary grow", off: !!liveJob(s.key) })}${storyMenu(s)}</div>

@@ -81,7 +81,7 @@ function homeScreen() {
       ${away && !S.archived ? `<label class="check"><input type="checkbox" data-in="missing"${S.missing ? " checked" : ""}>Show ${away} not on this Mac</label>` : ""}
       ${archived || S.archived ? btn(S.archived ? "Back to projects" : `Archived (${archived})`, "archived", { cls: "link" }) : ""}</div>
     ${shown.length ? `<div class="cards">${shown.map(projectCard).join("")}</div>`
-      : `<p class="sub">${S.q ? "No project matches that." : S.archived ? "Nothing archived." : inbox.length ? "No projects yet. Choose a recording above to start one." : "No projects yet. Put a recording in content/gta/recordings and it shows up here."}</p>`}</section>`;
+      : `<p class="sub">${S.q ? "No project matches that." : S.archived ? "Nothing archived." : inbox.length ? "No projects yet. Choose a recording above to start one." : `No projects yet. Put a recording in the recordings folder and it shows up here.</p><p>${recordingsFolder()}`}</p>`}</section>`;
 }
 IN.missing = (t) => {
   S.missing = t.checked;
@@ -127,6 +127,7 @@ const recordingName = (file) => {
   const m = file.match(/^\d{4}-(\d\d)-(\d\d)[ _](\d\d)-(\d\d)-\d\d\.\w+$/);
   return m ? niceDate(`${new Date(2000, m[1] - 1, 1).toLocaleString("en-US", { month: "short" })} ${+m[2]} ${m[3]}:${m[4]}`) : file;
 };
+const recordingsFolder = () => btn("Show the folder", "reveal", { v: "content/gta/recordings" });
 ON.inbox = () => (S.inbox = true, S.nav = false);
 ON.home = () => openProject(null);
 const crumbs = (name) => `<header class="head"><div class="row">${menuButton()}${btn("Clips", "home", { cls: "link" })}<span class="sub" aria-hidden="true">/</span><h1 class="small">${esc(name)}</h1></div></header>`;
@@ -136,7 +137,7 @@ function inboxScreen() {
   return crumbs("New recordings") + (inbox.length ? `<div class="panel">${inbox.map((f) => `<div class="line" data-k="${esc(f.file)}">
       ${picture(recordingPicture(f))}<span class="line-text"><b title="${esc(f.name)}">${esc(recordingName(f.name))}</b><span class="sub">${f.duration ? long(f.duration) : "Length unknown"}</span></span>
       ${btn("Watch", "watch", { v: f.file })}${btn("Start a project", "newProject", { v: f.file, off: !!liveJob(f.file) })}</div>`).join("")}</div>`
-    : empty("No new recordings", "Put a recording in content/gta/recordings and it shows up here."));
+    : empty("No new recordings", "Put a recording in the recordings folder and it shows up here.", recordingsFolder()));
 }
 ON.watch = (t) => (S.rec = t.dataset.v);
 ON.newProject = async (t) => {

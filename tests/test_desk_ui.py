@@ -161,3 +161,10 @@ def test_a_projects_date_reads_like_a_date():
     code = re.search(r"^const niceDate = .*$", (UI / "clips.js").read_text(), re.M)[0]
     out = subprocess.check_output(["node", "-e", f"{code} console.log(JSON.stringify({json.dumps([*names, 'Duo night 21:30'])}.map(niceDate)))"], text=True)
     assert json.loads(out) == ["Dec 3, 1:14 AM", "Dec 21, 12:02 AM", "Dec 21, 4:02 PM", "Duo night 21:30"]
+
+
+def test_show_the_folder_opens_one_the_server_makes():
+    asked = set(re.findall(r'"((?:content|assets)/[\w/]+)"', CODE))
+    made = set(re.findall(r'"([\w/]+)": true', re.search(r"^var dropFolders = .*$", (ROOT / "desk" / "server.go").read_text(), re.M)[0]))
+    assert made <= asked
+    assert asked - made <= {a for a in asked if (ROOT / a).is_dir()}
