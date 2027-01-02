@@ -2,6 +2,10 @@
 
 Instructions for any coding agent (Codex reads this file directly; Claude Code reads `CLAUDE.md`, which imports it).
 
+Judgment that is not format-specific lives in short skills (same files under `.agents/skills/` and
+`.claude/skills/`): `design-principles`, `project-goals`, `empirical-research`. Mechanics that can be
+enforced live in `scripts/check.sh`, `scripts/ci.sh`, and the stop/push hooks — do not restate them here.
+
 Turns Reddit stories into vertical short-form videos (TTS over gameplay, Reddit card, word-by-word captions)
 and GTA 6 gameplay into viral gameplay clips. Goal: **views**. Retention is the metric. Every decision
 serves "does the viewer keep watching?" but the two formats earn that differently:
@@ -12,13 +16,10 @@ serves "does the viewer keep watching?" but the two formats earn that differentl
   (crash, ragdoll, fail) and nothing else. If it needs setup to land, it's the wrong clip.
 
 ## Definition of done
-- Run `make check` yourself from the repository root. Paste the real output from the Go and Python suites, never a summary count.
-- Any JSON written to work/ must have a test that feeds real Python output through Go's reader. No hand-typed fixtures for cross-layer data.
-- New folder under work/ that the UI displays? Add it to the /file/ allowlist in server.go.
-- Before saying done: change one line the feature depends on, confirm a test goes red, revert.
-- UI changes need the verifier's marked-up screenshot from the running app.
-- List what the tests do NOT cover.
-- A Cursor stop hook (`.cursor/hooks/verify-on-stop.py`) runs the same `scripts/check.sh` as CI when an agent finishes and sends it back if they fail.
+
+Verification bars (paste real check output, fault-injection before done, UI screenshot, cross-layer JSON,
+`work/` allowlist) are in `.agents/skills/project-goals/SKILL.md`. Run `make check` before finishing;
+hooks re-run the same gate on stop and before push.
 
 ## Commits
 
@@ -220,11 +221,10 @@ url = "http://127.0.0.1:19789/mcp"
 
 ## Commands
 
-- `make check` runs the tracked secret guard, Go formatting, vet, Staticcheck, Go tests, Ruff, pytest and ShellCheck.
-  Install Go, macOS Command Line Tools, ffmpeg, ShellCheck and the Python requirements first.
-- `make ci` runs what GitHub Actions runs (`make check`, the Go build and the Swift type-check) on this Mac, against a clean
-  checkout of the last commit. Actions runs only on main, so run it before every push. Claude Code runs it by itself
-  before `git push` (`.claude/hooks/ci-before-push.py`) and stops the push when it fails. Other agents and people: `make ci && git push`.
+- `make check` → `scripts/check.sh` (secret scan, gofmt, vet, staticcheck, go test, ruff, pytest, shellcheck;
+  fail-closed if pytest or go test do zero work). Install Go, macOS Command Line Tools, ffmpeg, ShellCheck and the Python requirements first.
+- `make ci` → `scripts/ci.sh`: same checks plus the Go build and Swift type-check on a clean checkout of HEAD.
+  Actions runs only on main; run `make ci && git push` (Claude Code's pre-push hook does this automatically).
 - `make install` checks the checkout and installs Storydesk.app and the terminal binary together.
   `make version` reports the installed app build. The running server's build is at the bottom of Settings.
 - `make rollback` swaps both binaries with the previous pair. Python and work files stay on the current checkout.
@@ -296,7 +296,7 @@ url = "http://127.0.0.1:19789/mcp"
 - `stats schedule [status|off]`: launchd job (macOS) that runs `stats pull --if-due` hourly, so 24h/72h/7d snapshots
   are on time with Storydesk closed. `--if-due` skips platforms with nothing new to record; tries are kept in
   `work/stats-pull.json`. One job per Mac: installing from another checkout replaces it
-- Run `make check` before finishing. For focused debugging use `.venv/bin/python -m pytest -q tests` or run `go test ./...` in `desk/`.
+- Focused debugging: `.venv/bin/python -m pytest -q tests` or `go test ./...` in `desk/`.
 
 ## Layout
 
