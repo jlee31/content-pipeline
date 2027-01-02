@@ -8,6 +8,7 @@ const ST_FIELDS = [
   ["likes", "Likes"], ["comments", "Comments"], ["shares", "Shares"], ["source", "Source"],
 ];
 const ST_GROUPS = { kind: "Format", voice: "Voice", speed: "Speed", words: "Word count", duration_s: "Length", score_band: "AI score", title_pattern: "YouTube title pattern" };
+const ST_KINDS = { meme: "Clips", story: "Stories", leet: "LeetCode" };
 const ST_METRICS = { views: "Views", engaged_views: "Engaged views", avg_view_pct: "Average viewed", kept_3s: "Watched past 3 seconds" };
 
 async function loadStats() {
@@ -93,10 +94,11 @@ SCREENS.stats = () => {
     return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * (ST.reverse ? -1 : 1);
   });
   const groupBars = (data?.groups?.[ST.group] || []).filter((g) => Number.isFinite(g[ST.metric]))
-    .map((g) => ({ name: g.label, value: g[ST.metric], detail: count(g.n, "video") }));
+    .map((g) => ({ name: ST_KINDS[g.label] || g.label, value: g[ST.metric], detail: count(g.n, "video") }));
   const videoBars = rows.filter((r) => r.privacy === "public" && Number.isFinite(r[ST.metric]))
     .sort((a, b) => b[ST.metric] - a[ST.metric]).slice(0, 5)
     .map((r) => ({ name: statsName(r), detail: PLATFORMS[r.platform]?.name || r.platform, value: r[ST.metric] }));
+  const fields = ST_FIELDS.filter(([key], i) => i < 3 || rows.some((r) => r[key] != null && r[key] !== "")); // no empty columns
   const table = rows.map((r) => {
     const retention = r.retention?.length > 0;
     const name = esc(statsName(r));
@@ -104,8 +106,8 @@ SCREENS.stats = () => {
     return `<tr data-k="${esc(curveKey)}"${r.privacy && r.privacy !== "public" ? ' class="stats-muted"' : ""}>
       <th scope="row">${retention ? `<button class="stats-video" data-a="statsCurve" data-v="${esc(curveKey)}" aria-expanded="${ST.curve === curveKey}">${name}</button>` : name}</th>
       <td>${esc(PLATFORMS[r.platform]?.name || r.platform || "")}</td><td>${esc(sentence(r.privacy || "") || "Not known")}</td>
-      ${ST_FIELDS.slice(3).map(([key]) => `<td>${statsNumber(key, r[key])}</td>`).join("")}</tr>
-      ${retention && ST.curve === curveKey ? `<tr data-k="${esc(curveKey)}-curve"><td class="stats-curve" colspan="${ST_FIELDS.length}">How many are still watching ${retentionChart(r)}</td></tr>` : ""}`;
+      ${fields.slice(3).map(([key]) => `<td>${statsNumber(key, r[key])}</td>`).join("")}</tr>
+      ${retention && ST.curve === curveKey ? `<tr data-k="${esc(curveKey)}-curve"><td class="stats-curve" colspan="${fields.length}">How many are still watching ${retentionChart(r)}</td></tr>` : ""}`;
   }).join("");
   const search = data?.rows.length ? `<input id="search" type="search" data-in="search" aria-label="Search videos" placeholder="Search videos" autocomplete="off" value="">` : "";
   return title("Stats", `${search}${btn(pulling ? "Updating" : "Update now", "act", { cls: "primary", v: "stats-pull", off: !!pulling })}`) + `
@@ -118,10 +120,10 @@ SCREENS.stats = () => {
         ${statsBars("Top public videos", videoBars, "No public videos have this number yet.")}
         ${statsBars("Average for public videos", groupBars, "Nothing to compare yet.")}
       </div>
-      <div class="stats-table"><table><thead><tr>${ST_FIELDS.map(([key, label]) =>
+      <div class="stats-table"><table><thead><tr>${fields.map(([key, label]) =>
         `<th scope="col" aria-sort="${key !== ST.sort ? "none" : ST.reverse ? "descending" : "ascending"}">
           <button data-a="statsSort" data-v="${key}">${label}${key === ST.sort ? ST.reverse ? " ↓" : " ↑" : ""}</button></th>`).join("")}
-      </tr></thead><tbody>${table || `<tr><td colspan="${ST_FIELDS.length}">No video matches that.</td></tr>`}</tbody></table></div>
+      </tr></thead><tbody>${table || `<tr><td colspan="${fields.length}">No video matches that.</td></tr>`}</tbody></table></div>
       ${rows.some((r) => r.platform === "youtube" && r.privacy === "public" && r.analytics_status === "unavailable") ?
         `<div class="row"><p class="sub">YouTube isn't sharing watch time. Signing in again turns it on.</p>${go("settings", "Open Settings")}</div>` : ""}` :
       ST.loading || !data && !ST.error ? '<p class="sub">Getting your numbers</p>' : empty("No numbers yet", "Post a video and its views show up here.")}
