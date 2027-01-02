@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from storypipe import titles
+from storypipe import projects, titles
 
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / "desk" / "ui"
@@ -153,3 +153,11 @@ def test_forgetting_a_post_asks_first():
 def test_every_sound_is_one_storydesk_makes():
     made = set(re.findall(r"^    (\w+): \(\) =>", (UI / "sfx.js").read_text(), re.M))
     assert {c[0].strip("\"") for c in calls(r"SFX\.play")} == made == {"done", "fail"}
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node")
+def test_a_projects_date_reads_like_a_date():
+    names = [projects.default_name(f"2026-12-{day} {clock}-12") for day, clock in (("03", "01-14"), ("21", "00-02"), ("21", "16-02"))]
+    code = re.search(r"^const niceDate = .*$", (UI / "clips.js").read_text(), re.M)[0]
+    out = subprocess.check_output(["node", "-e", f"{code} console.log(JSON.stringify({json.dumps([*names, 'Duo night 21:30'])}.map(niceDate)))"], text=True)
+    assert json.loads(out) == ["Dec 3, 1:14 AM", "Dec 21, 12:02 AM", "Dec 21, 4:02 PM", "Duo night 21:30"]

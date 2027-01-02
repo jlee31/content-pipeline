@@ -9,7 +9,7 @@ const projectOf = (m) => m.project || UNSORTED;
 
 function clipProjects() {
   const d = S.data;
-  const all = d.projects.map((p) => ({ ...p }));
+  const all = d.projects.map((p) => ({ ...p, name: niceDate(p.name) }));
   const loose = d.memes.filter((m) => !m.project);
   if (loose.length) all.push({ slug: UNSORTED, name: "Unsorted", recording: "", status: "active", moments: 0 });
   for (const p of all) {
@@ -120,10 +120,12 @@ function projectCard(p) {
 }
 
 // ---------- new recordings ----------
-// "2026-12-03 01-14-12.mov" reads as "Dec 3 01:14", the name its project gets. The file name stays as the tooltip.
+// "Dec 3 01:14", the name a project gets from its recording, reads as "Dec 3, 1:14 AM". Names people typed stay as typed.
+const niceDate = (name) => name.replace(/^([A-Z][a-z]{2} \d{1,2}) ([01]\d|2[0-3]):([0-5]\d)$/, (_, day, h, m) => `${day}, ${h % 12 || 12}:${m} ${h < 12 ? "AM" : "PM"}`);
+// "2026-12-03 01-14-12.mov" reads as "Dec 3, 1:14 AM" too. The file name stays as the tooltip.
 const recordingName = (file) => {
   const m = file.match(/^\d{4}-(\d\d)-(\d\d)[ _](\d\d)-(\d\d)-\d\d\.\w+$/);
-  return m ? `${new Date(2000, m[1] - 1, 1).toLocaleString("en-US", { month: "short" })} ${+m[2]} ${m[3]}:${m[4]}` : file;
+  return m ? niceDate(`${new Date(2000, m[1] - 1, 1).toLocaleString("en-US", { month: "short" })} ${+m[2]} ${m[3]}:${m[4]}`) : file;
 };
 ON.inbox = () => (S.inbox = true, S.nav = false);
 ON.home = () => openProject(null);
