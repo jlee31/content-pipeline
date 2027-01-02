@@ -55,7 +55,7 @@ def test_drop_zero_has_no_muffle_or_flash(command):
 
 def test_sound_without_drop_keeps_gameplay_under_the_song(command):
     # The song is the main track from frame one; gameplay sits behind it the whole clip.
-    assert "volume=0.35[game]" in graph(command(""))
+    assert "volume=0.35,apad,atrim=0:" in graph(command(""))
 
 
 def test_audio_music_with_sound_drops_game_audio(command):
@@ -72,8 +72,9 @@ def test_plain_meme_command_unchanged(tmp_path, clip_config):
         'ffmpeg -y -hide_banner -loglevel error -ss 0.000 -t 8.000 -i x -loop 1 -i DIR/caption.png '
         '-filter_complex [0:v]setpts=(PTS-STARTPTS)/1.0,fps=24,setsar=1,scale=360:640:force_original_aspect_r'
         'atio=increase,crop=360:640[base];[base][1:v]overlay=0:0[v0];[0:a:0]asetpts=PTS-'
-        'STARTPTS,loudnorm=I=-14:TP=-1.5:LRA=11[game];[game]anull[a] -map [v0] -map [a] -c:v libx264 -preset '
-        'medium -crf 23 -pix_fmt yuv420p -c:a aac -b:a 192k -ar 48000 -t 8.000 -movflags +faststart out'
+        'STARTPTS,loudnorm=I=-14:TP=-1.5:LRA=11,apad,atrim=0:8.000[game];[game]anull[a] -map [v0] -map [a] '
+        '-c:v libx264 -preset medium -crf 23 -pix_fmt yuv420p -c:a aac -b:a 192k -ar 48000 -t 8.000 '
+        '-movflags +faststart out'
     )
 
 

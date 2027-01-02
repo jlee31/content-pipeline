@@ -17,10 +17,64 @@ def test_output_and_footage_are_inverse():
 
 
 @pytest.mark.parametrize("text", ["2-4", "4-2 0.5x", "2-4 1x", "2-4 4.1x", "2-2.1 0.5x", "9-12 0.5x",
-                                  "1-4 0.5x, 3-5 2x", "a-b 0.5x"])
+                                  "1-4 0.5x, 3-5 2x", "a-b 0.5x", "2-4 0.1x", "2-4 10x"])
 def test_bad_ranges_are_refused(text):
     with pytest.raises(SystemExit):
         ramp.parse(text, 10)
+
+
+@pytest.mark.parametrize("raw, cleaned", [
+    ("20-28 1x", ""),
+    ("20-28 1.0x", ""),
+    ("20-28 1.00X", ""),
+    (" 20-28  1x ", ""),
+    ("2-4 0.5x, 20-28 1x", "2-4 0.5x"),
+    ("2-4 0.5x, 20-28 1x, 30-32 2x", "2-4 0.5x, 30-32 2x"),
+    ("2-4 0.5x", "2-4 0.5x"),
+    ("", ""),
+])
+def test_drop_noop_ramps_strips_normal_speed(raw, cleaned):
+    assert ramp.drop_noop_ramps(raw) == cleaned
+
+
+def test_drop_noop_ramps_keeps_genuinely_invalid_speeds_for_parse():
+    assert ramp.drop_noop_ramps("2-4 0.1x, 5-6 1x, 7-8 10x") == "2-4 0.1x, 7-8 10x"
+    with pytest.raises(SystemExit, match="0.1x"):
+        ramp.parse(ramp.drop_noop_ramps("2-4 0.1x"), 10)
+    with pytest.raises(SystemExit, match="10x"):
+        ramp.parse(ramp.drop_noop_ramps("2-4 10x"), 10)
+
+
+@pytest.mark.parametrize("raw", [
+    "2-4 0.5x # reset 1x",
+    "2-4 0.5x 1",
+    "not-a-range 1x",
+])
+def test_drop_noop_ramps_leaves_malformed_items_for_parse(raw):
+    assert ramp.drop_noop_ramps(raw) == raw
+    with pytest.raises(SystemExit):
+        ramp.parse(raw, 10)
+
+
+def test_normalize_revised_draft_rewrites_or_removes_ramp_header():
+    from storypipe import agent
+
+    only_noop = agent.normalize_revised_draft(
+        "clip: test.mov\nstart: 0\nend: 40\nramp: 20-28 1x  # reset\ncaption: hi\n---\n"
+    )
+    assert "ramp:" not in only_noop
+    assert "caption: hi" in only_noop
+
+    commented = agent.normalize_revised_draft(
+        "clip: test.mov\nstart: 0\nend: 40\nramp: 2-4 0.5x # keep this 1x\n---\n"
+    )
+    assert "ramp: 2-4 0.5x  #" in commented
+    assert ramp.parse("2-4 0.5x", 40) == [(2.0, 4.0, 0.5)]
+
+    mixed = agent.normalize_revised_draft(
+        "clip: test.mov\nstart: 0\nend: 40\nramp: 2-4 0.5x, 20-28 1.0x, 30-32 2x\n---\n"
+    )
+    assert "ramp: 2-4 0.5x, 30-32 2x\n" in mixed
 
 
 def test_draft_duration_counts_ramps_and_global_speed(draft):

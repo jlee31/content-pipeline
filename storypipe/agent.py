@@ -130,6 +130,35 @@ def set_score_line(text, score):
     return updated if updated.endswith("\n") else updated + "\n"
 
 
+def normalize_revised_draft(text):
+    """Drop no-op `1x` ramp entries from an agent draft before validation.
+
+    Writing `20-28 1x` to return a segment to normal speed is a common LLM mistake;
+    omit those entries (or the whole ramp: line) instead of failing the revision.
+    """
+    from storypipe import ramp
+
+    if not text.endswith("\n"):
+        text += "\n"
+    head, sep, body = text.partition("\n---")
+    lines = []
+    for line in head.splitlines():
+        key, _, value = line.partition(":")
+        if key.strip().lower() != "ramp":
+            lines.append(line)
+            continue
+        raw, comment = value, ""
+        if "#" in value:
+            raw, _, rest = value.partition("#")
+            comment = "  #" + rest  # meme.parse only strips two-space comments
+        cleaned = ramp.drop_noop_ramps(raw.strip())
+        if cleaned:
+            lines.append(f"ramp: {cleaned}{comment}")
+        # Empty after stripping 1x → remove the ramp: line entirely.
+    updated = "\n".join(lines) + (sep + body if sep else "")
+    return updated if updated.endswith("\n") else updated + "\n"
+
+
 def stamp_scores(memes_dir, video, moments):
     """Write each draft's rubric score from the moment it came from, so a later post can be compared with it."""
     if not memes_dir or not moments:
@@ -263,8 +292,7 @@ def apply_finished_draft(path, revised, original):
     before = _header_fields(original)
     if before.get("score", "") != "":
         revised = set_score_line(revised if revised.endswith("\n") else revised + "\n", int(before["score"]))
-    if not revised.endswith("\n"):
-        revised += "\n"
+    revised = normalize_revised_draft(revised)
     with NamedTemporaryFile("w", dir=path.parent, suffix=".tmp", delete=False) as temp:
         temp.write(revised)
         candidate = Path(temp.name)
@@ -550,6 +578,9 @@ not on-screen text, unless the user explicitly asks to add that text.
 Use the existing clip path and source-relative start/end in the header. Cues below --- use seconds
 into the output after playback speed. Use `time | sfx: filename` and `time | reaction: filename`
 for effects. Reactions default to two seconds, or use `start-end | reaction: filename`.
+`ramp:` lists footage ranges that play slower or faster than normal (0.5-4x, never 1x). Omit any
+normal-speed (1x) segment from `ramp:` — to return a part to normal speed, remove that ramp entry
+entirely instead of writing `1x`. Leave `ramp:` out when nothing is sped or slowed.
 `youtube_title:` is the title on YouTube only, at most 91 characters with 1-3 emojis. If asked to write one, follow docs/guides/TITLES.md
 and set `title_pattern:`.
 Available sounds: {', '.join(sounds) or 'none'}
@@ -584,7 +615,7 @@ Current draft:
     blocks = re.findall(r"^<meme-draft>[ \t]*\r?\n(.+?)\r?\n</meme-draft>[ \t]*$", result.stdout, re.S | re.M)
     if not blocks:
         raise SystemExit(f"Agent did not return a complete meme draft. See {shown}.")
-    revised = blocks[-1].strip() + "\n"
+    revised = normalize_revised_draft(blocks[-1].strip() + "\n")
     with NamedTemporaryFile("w", dir=path.parent, suffix=".tmp", delete=False) as temp:
         temp.write(revised)
         candidate = Path(temp.name)

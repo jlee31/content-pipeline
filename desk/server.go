@@ -919,7 +919,7 @@ func (s *server) act(a action) (string, error) {
 		if strings.TrimSpace(a.Notes) == "" {
 			return "", fmt.Errorf("type the notes to add")
 		}
-		s.storypipe("leet: revise "+leet.Slug, leet.Slug, "leet", "leet", "--notes="+a.Notes, "--", leet.Slug)
+		s.storypipe("leet: revise "+leet.Slug, leet.Slug, "leet", "leet", leet.Slug, "--notes="+a.Notes)
 		return "a headless agent is revising " + leet.Slug, nil
 	case "leet-stage":
 		if err := needLeet(); err != nil {
@@ -1337,7 +1337,9 @@ func (s *server) act(a action) (string, error) {
 		if len(notes) > 16000 || len(a.Text) > 32000 || strings.ContainsRune(notes+a.Text, 0) {
 			return "", fmt.Errorf("revision notes or draft are too large or contain invalid text")
 		}
-		args := []string{"meme-revise", "--notes=" + notes, "--draft=" + a.Text, "--", meme.File}
+		// Source before flags so argparse always binds the draft path (and so a
+		// draft body that starts with "-" cannot be mistaken for an option).
+		args := []string{"meme-revise", meme.File, "--notes=" + notes, "--draft=" + a.Text}
 		if a.Reopen {
 			return s.reviseAndOpen(meme, args)
 		}

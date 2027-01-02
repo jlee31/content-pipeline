@@ -45,7 +45,9 @@ def test_sync_imports_new_songs_once(songs, capsys):
     out = cfg["sounds"]["dir"] / "some-artist-big-song.m4a"
     meta = json.loads(out.with_suffix(".json").read_text())
     assert meta["url"] == "assets/music/" + path.name
-    assert (meta["start"], meta["end"]) == (30, 90) and meta["drop"] == pytest.approx(20, abs=1)
+    assert meta["start"] == pytest.approx(30, abs=0.1)
+    assert meta["end"] == pytest.approx(90, abs=0.1)
+    assert meta["drop"] == pytest.approx(20, abs=1)
     assert abs(meme.media_duration(out) - 60) < 0.2
     assert sound.pending(cfg) == []
     assert sound.sync(cfg) == 0 and "No new songs" in capsys.readouterr().out

@@ -25,6 +25,34 @@ def _seconds(text):
     return t
 
 
+def _rate(text):
+    return float(text.strip().lower().removesuffix("x"))
+
+
+def drop_noop_ramps(text):
+    """Strip no-op normal-speed ranges (`1x` / `1.0x`) from a ramp header value.
+
+    Agents often write `20-28 1x` to "reset" a segment to normal speed. Those entries
+    are meaningless (everything between real ramps is already 1x) and must be omitted,
+    not rejected. Genuinely invalid speeds stay so parse() can refuse them.
+    """
+    kept = []
+    for item in filter(None, (part.strip() for part in (text or "").split(","))):
+        span, _, rate = item.rpartition(" ")
+        a, dash, b = span.strip().partition("-")
+        try:
+            # Only drop a well-formed start-end range at 1x. Malformed items stay
+            # so parse() can reject them instead of silently dropping a real speed.
+            if dash and abs(_rate(rate) - 1) < 1e-9:
+                _seconds(a)
+                _seconds(b)
+                continue
+        except ValueError:
+            pass
+        kept.append(item)
+    return ", ".join(kept)
+
+
 def parse(text, length):
     """`3-5 0.5x, 9-10 2` -> [(3.0, 5.0, 0.5), (9.0, 10.0, 2.0)], sorted and checked against the clip."""
     ramps = []
@@ -32,7 +60,7 @@ def parse(text, length):
         span, _, rate = item.rpartition(" ")
         a, dash, b = span.strip().partition("-")
         try:
-            a, b, rate = _seconds(a), _seconds(b), float(rate.strip().lower().removesuffix("x"))
+            a, b, rate = _seconds(a), _seconds(b), _rate(rate)
         except ValueError:
             raise SystemExit(f"ramp: write each range as start-end speed, like 3-5 0.5x (got {item!r})") from None
         if not dash:

@@ -17,13 +17,14 @@ from PIL import Image, ImageDraw, ImageFont
 from storypipe import projects
 from storypipe.background import VIDEO_EXTS, collect, probe_duration
 from storypipe.config import read_json, write_json
+from storypipe.fonts import resolve
 
 FPS = 2                # motion is sampled at 2 frames per second
 SMALL = (64, 36)       # ...on tiny greyscale frames
 DEAD_MOTION = 0.8      # mean abs pixel change (0-255) below this = static screen
 DEAD_BRIGHT = 14       # mean brightness below this = black / fade
 SHEET_W, SHEET_COLS = 480, 4
-FONT = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
+FONT = resolve("/System/Library/Fonts/Supplemental/Arial Bold.ttf")
 
 
 def scan_path(cfg, video):

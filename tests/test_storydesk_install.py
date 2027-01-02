@@ -52,6 +52,8 @@ def test_incomplete_build_preserves_installed_pair(home):
 
 
 def test_rollback_twice_swaps_both_binaries(home):
+    if sys.platform != "darwin":
+        pytest.skip("make version needs plutil on macOS")
     for version in ("old", "new"):
         subprocess.run([sys.executable, INSTALL, stage(home, version)], check=True)
     for version in ("old", "new"):

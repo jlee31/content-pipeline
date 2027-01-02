@@ -22,6 +22,12 @@ test("adding a range replaces the ones it overlaps and writes the header format"
   assert.throws(() => Ramp.add(ramps, 7, 8, 1), /speed/);
 });
 
+test("normal-speed 1x ranges are dropped when reading a draft", () => {
+  assert.deepEqual(Ramp.parse("2-4 0.5x, 20-28 1x, 30-32 2x").map((r) => [r.start, r.end, r.rate]),
+    [[2, 4, 0.5], [30, 32, 2]]);
+  assert.deepEqual(Ramp.parse("20-28 1.0x"), []);
+});
+
 test("the editor's header matches what the renderer parses", () => {
   assert.equal(Ramp.format(Ramp.parse("0:02-0:06.5 2X")), "2-6.5 2x");
 });

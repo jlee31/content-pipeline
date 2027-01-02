@@ -11,7 +11,7 @@ const Ramp = (() => {
     return String(text || "").split(",").map((item) => item.trim()).filter(Boolean).map((item) => {
       const match = item.match(/^([\d:.]+)\s*-\s*([\d:.]+)\s+([\d.]+)x?$/i);
       return match && { start: secs(match[1]), end: secs(match[2]), rate: Number(match[3]) };
-    }).filter((r) => r && Number.isFinite(r.start) && r.end > r.start && r.rate >= LOW && r.rate <= HIGH)
+    }).filter((r) => r && Number.isFinite(r.start) && r.end > r.start && r.rate >= LOW && r.rate <= HIGH && r.rate !== 1)
       .sort((a, b) => a.start - b.start);
   }
 
